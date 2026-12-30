@@ -11,7 +11,6 @@ import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
 import { HI, LO, LOOKUP } from "@effect-tavern/runtime/src/decision.ts"
-import { isGenerated } from "@effect-tavern/runtime/src/generated-media.ts"
 import { labels } from "@effect-tavern/runtime/src/phrase.ts"
 import {
   createEffect,
@@ -42,7 +41,6 @@ import {
   List,
   Model,
   Next,
-  Picture,
   Play,
   Prev,
   Read,
@@ -162,7 +160,7 @@ const STAGE = {
   polish: Reword,
   record: Edit,
 } as const
-const JOB = { motifs: Reword, dream: Read, media: Picture } as const
+const JOB = { motifs: Reword, dream: Read } as const
 const opGlyph = (o: Op): Glyph => (o.error !== undefined ? Warning : Change)
 const theaterGlyph = (f: Facts, id: string): Glyph => (f.product(id)?.surface === "composer" ? Insert : Play)
 const glyphOf = (line: Line, facts: Facts): Glyph => {
@@ -613,10 +611,6 @@ const Detail = (props: {
 }) => {
   const of = () => props.line.of
   const facts = createMemo(() => factsFor(props.line, props.facts))
-  const kept = createMemo(() => {
-    const { illustrations = [], audio = [] } = props.node.media ?? {}
-    return new Set([...illustrations.filter(isGenerated), ...audio].map((m) => m.url))
-  })
   const call = () => {
     const x = of()
     return x.kind === "call" ? x.row.call : undefined
@@ -814,7 +808,7 @@ const Detail = (props: {
             <Match when={is(of(), "call")}>
               {(x) => <Answer row={x().row} facts={facts()} q={props.q} node={props.node.id} />}
             </Match>
-            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} kept={kept()} q={props.q} />}</Match>
+            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
         <Show when={call()?.msgs.length ? call() : undefined}>

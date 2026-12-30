@@ -54,18 +54,13 @@ export const toAbsoluteMediaUrl = (url: string | undefined): string | undefined 
   return new URL(url, window.location.href).href
 }
 
-/** The picture a view asks to see large: an item of a catalog of the card's, else one a companion made for a turn the
- *  view was given, named by who made it and its own id. None without an address. */
+/** The picture a view asks to see large: an item of a catalog of the card's. None without an address. */
 export const enlarged = (
-  { media, turn: head, history = [] }: Pick<FrontendSnapshot, "media" | "turn" | "history">,
+  { media }: Pick<FrontendSnapshot, "media">,
   catalog: string,
   item: string,
 ): { readonly src: string; readonly label: string } | undefined => {
-  const hit =
-    media.catalogs[catalog]?.[item] ??
-    [head, ...history]
-      .flatMap((shown) => shown?.illustrations ?? [])
-      .find((ill) => ill.kind === "generated" && ill.agent === catalog && ill.itemId === item)
+  const hit = media.catalogs[catalog]?.[item]
   return hit?.src === undefined ? undefined : { src: hit.src, label: hit.label }
 }
 
@@ -119,7 +114,6 @@ const turnMedia = (card: CardView): TurnMedia => {
     hit = {
       ...(card.catalogs && { catalogs: card.catalogs }),
       resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(card.catalogs, target, card.assets)),
-      address: toAbsoluteMediaUrl,
     }
     turnMedias.set(card, hit)
   }

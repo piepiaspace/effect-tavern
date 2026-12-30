@@ -13,7 +13,6 @@ import {
   type KnowledgeMode,
   packName,
   packOn,
-  packSteps,
   takesExternal,
   withKnowledge,
   withPack,
@@ -141,9 +140,6 @@ const Packs = (props: { role: ResolvedAgent }) => (
                 <For each={pack().capabilities.flatMap(({ kind }) => (kind === "external" ? [] : [kind]))}>
                   {(kind) => <li class="tag">{t(KINDS[kind])}</li>}
                 </For>
-                <Show when={packSteps(props.role, pack())}>
-                  {(n) => <li class="agent-steps">{t("agents.steps", { n: n() })}</li>}
-                </Show>
               </ul>
             </div>
           )

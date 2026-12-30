@@ -19,7 +19,7 @@ import { tabs } from "../src/tab-state.ts"
 import { createTurn } from "../src/turn.ts"
 import { log, revision as storyRevision, runPlan } from "../src/turn-state.ts"
 import { listen, type Ends } from "../src/wire.ts"
-import { makeCardView, timelineNode } from "./fixtures.ts"
+import { makeCardView, makeStoryRow as baseStoryRow, timelineNode } from "./fixtures.ts"
 
 const encoder = new TextEncoder()
 const sseBytes = (frames: readonly [string, unknown][], end = true) =>
@@ -51,22 +51,14 @@ const makeChatRow = (id: number, updated: number, turns: number, busy = false): 
   busy,
 })
 
-const makeStoryRow = (id: number, cardId: string, updated: number, turns: number): StoryRow => ({
-  kind: "story",
-  id: StoryId.make(id),
-  card: CardId.make(cardId),
-  title: null,
-  starred: false,
-  pack: null,
-  persona: null,
-  policy: null,
-  updated,
-  mediaAgents: null,
-  turns,
-  last: { text: `act ${turns}` },
-  busy: null,
-  contentRevision: 0,
-})
+const makeStoryRow = (id: number, cardId: string, updated: number, turns: number): StoryRow =>
+  baseStoryRow({
+    id: StoryId.make(id),
+    card: CardId.make(cardId),
+    updated,
+    turns,
+    last: { text: `act ${turns}` },
+  })
 
 test("normal chat turn completion patches chatRows & held in place with 0 GET /chats and 0 GET /chats/:id refetches", async () => {
   const convId = StoryId.make(10)

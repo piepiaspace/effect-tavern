@@ -5,18 +5,22 @@
 // weighed. On a phone the list, the role and the way back.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import {
-  type AgentDefinition,
-  type AgentDelta,
-  cardAgents,
-  isBuiltinRole,
-} from "@effect-tavern/runtime/src/agents/index.ts"
-import { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
+import { type AgentDelta, BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/index.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
-import { AUTHOR, NARRATOR, SWEEP, WORLDKEEPER } from "../src/agents.ts"
+import {
+  AUTHOR,
+  builtinPacks,
+  builtinRoles,
+  NARRATOR,
+  reachOf,
+  roleOf,
+  SWEEP,
+  worksOf,
+  WORLDKEEPER,
+} from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { stepBack } from "../src/back.ts"
 import { externalMcp } from "../src/external-mcp.ts"
@@ -52,54 +56,6 @@ const provider: Provider = {
   ],
 }
 const pair = (model: string) => ({ provider: relay, model: ModelId.make(model) })
-const arbiter: AgentDefinition = {
-  id: "arbiter",
-  name: "裁判",
-  description: "裁定船客与摆渡人的争议",
-  knowledge: [],
-  capabilities: [],
-  works: {
-    product: {
-      prompt: {
-        parts: [
-          { kind: "literal", text: "Settle the dispute.", role: "system", zone: "static" },
-          { kind: "input", slot: "task" },
-        ],
-      },
-      packs: [],
-      completion: { kind: "json" },
-      cadence: "oneshot",
-      budget: {},
-      demands: { needs: ["structured"] },
-    },
-  },
-}
-const ARBITER = "card:ferry:arbiter"
-/** Another card's role of the same name, whose pack opens a loop. */
-const judge: AgentDefinition = {
-  ...arbiter,
-  capabilities: [
-    {
-      id: "evidence",
-      label: "核对公开事实",
-      enabled: "default",
-      capabilities: [{ kind: "history" }, { kind: "state" }],
-    },
-  ],
-  works: {
-    product: {
-      ...arbiter.works.product,
-      packs: ["evidence"],
-      completion: { kind: "json", exploration: { maxSteps: 40 } },
-    },
-  },
-}
-const JUDGE = "card:harbour:arbiter"
-/** One whose name is longer than any line it stands on. */
-const longName = "沧江北岸青石渡口三十年来从不误时的夜航见证人与摆渡账目誊录者"
-const witness: AgentDefinition = { ...arbiter, id: "witness", name: longName }
-const WITNESS = "card:harbour:witness"
-const [ILLUSTRATOR, VOICE] = COMPANION_AGENTS.map((d) => d.id)
 const hatList: Hat[] = [
   { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
 ]
@@ -117,7 +73,7 @@ const host = rolesHost(
     [WORLDKEEPER]: running(pair("m-main"), "lookup"),
     [AUTHOR]: { ...author, externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
   },
-  [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge, witness])],
+  BUILTIN_AGENTS,
   PAGES,
   hatList,
 )
@@ -404,28 +360,19 @@ const lines = () => all(".agent-stack :is(.agent-name, .effort-name)").map((el) 
 /** What each role's page has on it, opened on the first of its tasks: a chat and a title wear no template, and a card's
  *  role is told what its card says alone. */
 const RUNS = ["模型", "思考强度", "系统提示词"]
+const sweepRole = roleOf(host.list(), SWEEP)!
 const LINES: Record<string, readonly string[]> = {
   [NARRATOR]: [...RUNS, "提示词模板", "附加指令", "内置工具"],
   [WORLDKEEPER]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
   [AUTHOR]: [...RUNS, "附加指令", "内置工具", "MCP 工具", "Skills"],
-  [SWEEP]: [...RUNS, "附加指令", "内置工具"],
-  [ILLUSTRATOR]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
-  [VOICE]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
-  [ARBITER]: RUNS,
-  [JUDGE]: [...RUNS, "内置工具"],
-  [WITNESS]: RUNS,
+  [SWEEP]: [...RUNS, "附加指令", ...(builtinPacks(sweepRole).length ? ["内置工具"] : [])],
 }
 /** How each role's tasks are picked: two side by side, more in a menu, one not at all. */
 const TASKS: Record<string, string> = {
   [NARRATOR]: "叙事,润色",
   [WORLDKEEPER]: "menu",
   [AUTHOR]: "menu",
-  [SWEEP]: "menu",
-  [ILLUSTRATOR]: "",
-  [VOICE]: "",
-  [ARBITER]: "",
-  [JUDGE]: "",
-  [WITNESS]: "",
+  [SWEEP]: worksOf(sweepRole).length > 2 ? "menu" : "命名对话,意象检测",
 }
 const tasks = () => (triggerOf("任务") ? "menu" : words(".agent-task .seg-pill-item").join())
 const skeleton = async () => {
@@ -460,19 +407,16 @@ const together = async () => {
   const before = JSON.stringify(host.list().map((r) => r.delta))
   await open()
   check(reads("模型") === "m-main", `the model most at hand is picked: ${reads("模型")}`)
+  const fillCount = reachOf(builtinRoles(host.list()), "fill", pair("m-main"))
+  const assignCount = reachOf(builtinRoles(host.list()), "assign", pair("m-main"))
   check(
-    offers().join() === "填入未配置任务（7）,统一设为此模型（8）",
+    offers().join() === `${t("agents.fill", { n: fillCount })},${t("agents.assign", { n: assignCount })}`,
     `each says how many it changes: ${offers().join()}`,
   )
   plain("the models' dialog")
   await pressed(keys()[0], "fill key")
   check(await until(() => !dialog()), "it is done and gone")
   check(host.batches.join() === "2", `the roles with a task to fill are written at once: ${host.batches.join()}`)
-  const others = host.list().filter((r) => !isBuiltinRole(r))
-  check(
-    !JSON.stringify(others.map((r) => r.delta)).includes("m-main"),
-    "a companion and a card's role are left to their own pages",
-  )
   check(posters() === "m-main,m-main,2 个模型,m-main", `none is left without, and none set is changed: ${posters()}`)
   const undo = () => all(".app-toast button").find((el) => el.textContent === "撤销")
   await until(undo)
@@ -501,11 +445,8 @@ const together = async () => {
 
 const desktop = async () => {
   await overview()
-  check(!document.querySelector(".master-list .p-mark"), "a companion nobody has set up is no fault")
-  check(
-    words(".master-list .agent-group").join() === "媒体伙伴,渡口,雾港",
-    "the companions, then a card's roles under its name",
-  )
+  check(!document.querySelector(".master-list .p-mark"), "no built-in role is faulty at start")
+  check(words(".master-list .p-row").length === 5, "overview plus the four built-in roles")
   await skeleton()
   await toOverview()
   await together()
@@ -865,7 +806,7 @@ const desktop = async () => {
   check(wrote("polish")?.model?.provider === "q", `a pick under another provider is that provider's: ${says()}`)
   registry.set(providers, [provider])
 
-  // a model that is gone, a card's role, and the names in English
+  // a model that is gone, and the names in English
   host.put(NARRATOR, running(pair("gone-model"), "narrate"))
   registry.set(agents, host.list())
   openSettings("agents", NARRATOR, "narrate")
@@ -874,28 +815,6 @@ const desktop = async () => {
     reads("模型") === "gone-model" && triggerOf("模型")?.querySelector(".tag.warn")?.textContent === "已移除",
     `a model no longer there is named and marked: ${triggerOf("模型")?.textContent}`,
   )
-  openSettings("agents", ARBITER)
-  await quiet()
-  check(
-    heading() === "裁判" && demands().join() === "结构化输出!" && reads("模型") === "未选择",
-    `a card's role says what it needs, and runs on nobody else's model: ${reads("模型")}`,
-  )
-  const does = () => document.querySelector(".detail-header .text-footnote")?.textContent
-  check(does() === arbiter.description, `and what it does, in its card's words alone: ${does()}`)
-  await reading()
-  check(said("builtin") === "Settle the dispute.", `with the card's instructions: ${said("builtin")}`)
-  await closed()
-  openSettings("agents", JUDGE)
-  await quiet()
-  check(!named("恢复角色配置"), "as the card made it there is nothing to reset")
-  await opened("内置工具")
-  check(
-    words(".agent-steps").join() === "最多 40 步" && !!named("核对公开事实"),
-    `the steps its card declares stand by the pack: ${dialog()?.textContent}`,
-  )
-  await pressed(named("核对公开事实"), "evidence switch")
-  check(last()?.id === JUDGE && last()?.delta.packs?.["evidence"] === false, `the player turns it off: ${says()}`)
-  await closed()
   chooseLocale("en")
   openSettings("agents", AUTHOR)
   await quiet()
@@ -916,10 +835,6 @@ const phone = async () => {
     世界书记: WORLDKEEPER,
     创作搭档: AUTHOR,
     杂务: SWEEP,
-    插画师: ILLUSTRATOR,
-    配音师: VOICE,
-    裁判: ARBITER,
-    [longName]: WITNESS,
   }
   for (const [name, id] of Object.entries(pages)) {
     await pressed(rosterRow(name), `row ${name}`)

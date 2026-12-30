@@ -66,7 +66,6 @@ import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import { turn } from "./turn.ts"
 import { watchRunning } from "./watch-running.ts"
-import { TurnMedia } from "./turn-media.tsx"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { outsideEnabled, loadHost } from "./host-facts.ts"
 import { OutsideLive } from "./outside.tsx"
@@ -291,7 +290,6 @@ const Section = (props: {
         >
           <ProseEditor text={prose(props.node)} label={t("app.editProse")} onDone={done} />
         </Show>
-        <TurnMedia node={props.node} n={props.n} />
         <Show when={props.node.stages || narratesAgain(props.node)}>
           <Settlement node={props.node} />
         </Show>

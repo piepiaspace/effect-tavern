@@ -4,9 +4,8 @@ import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Failure, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-import { lacksModel, stageTask, type TaskRef, theaterTask } from "./agents.ts"
+import { stageTask, type TaskRef } from "./agents.ts"
 import { read } from "./bridge.ts"
-import { storyCard } from "./card-view.ts"
 import { failureBrief, failureText } from "./failure.ts"
 import type { Call } from "./inspect.ts"
 import { t } from "./i18n.ts"
@@ -14,10 +13,10 @@ import { Warning } from "./icons.tsx"
 import { childrenByParent } from "./reading-line.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
-import { isSettlingNode, log, stageNames, working } from "./turn-state.ts"
+import { isSettlingNode, stageNames, working } from "./turn-state.ts"
 import { AnalyzeKey } from "./chat-fault.tsx"
 import { analyze } from "./chat-pages.ts"
-import { agents, stories } from "./library.ts"
+import { stories } from "./library.ts"
 import { notify } from "./toast.ts"
 import { registry } from "./atom.ts"
 import { req } from "./route.ts"
@@ -68,14 +67,6 @@ export const Failed = (props: { error: Failure; task?: TaskRef }) => (
 )
 
 type Stage = Phase | "theater" | "passage"
-/** Whose task a node's stage is. Theaters may each have a role of their own: of those that failed, one that still has no
- *  model. */
-const taskOf = (node: Node | undefined, stage: Stage): TaskRef => {
-  const card = storyCard.current
-  const failed: readonly string[] = (stage === "theater" && node?.stages?.theater?.failedProducts) || []
-  const tasks = (card?.layer.theaters ?? []).filter((p) => failed.includes(p.id)).map((p) => theaterTask(p, card?.id))
-  return tasks.find((task) => lacksModel(agents(), task)) ?? tasks[0] ?? stageTask(stage)
-}
 /** Whether `call` is the stage's: a theater's calls run in record's phase and name their product, a passage narrates. */
 const callOf = (stage: Stage, c: Call): boolean => {
   if (stage === "theater") return c.phase === "record" && c.product !== undefined
@@ -120,7 +111,7 @@ export const StageFailure = (props: { code: string | undefined; node: NodeId; st
     fallback={
       <Failed
         error={{ code: props.code ?? "internal", message: t("app.stageInternalFailure") }}
-        task={taskOf(log().nodes.get(props.node), props.stage)}
+        task={stageTask(props.stage)}
       />
     }
   >

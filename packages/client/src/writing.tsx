@@ -1,5 +1,5 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { PipelinePolicy, PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -7,14 +7,12 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { stageWork, unsetWork } from "./active-work.ts"
-import { lacksModel, type TaskRef } from "./agents.ts"
+import { lacksModel, stageTask, type TaskRef } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Caret, Check, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
-import { hasMounts, MediaMounts, mountsOf } from "./media-mounts.tsx"
-import { paletteLabel, writingLine } from "./pack.ts"
+import { paletteLabel, productMode, writingLine } from "./pack.ts"
 import { PageBack } from "./page-back.tsx"
 import { prepareStory } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
@@ -22,7 +20,6 @@ import { PolicyReset, PolicyRows, saveStoryPolicy, type StageNotices, storyPolic
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
-import { UnsetWork } from "./unset-work.tsx"
 import { card } from "./card-view.ts"
 import { agents, cardTitle, packs, stories } from "./library.ts"
 import { cardAlone, onCardPage, pendingLocalWrite, pickStoryPack, toggleAsset } from "./wire.ts"
@@ -170,7 +167,18 @@ export const WritingPage = () => {
   const notices = (): StageNotices => {
     const card = view()
     if (!card) return {}
-    const { theater, ...rest } = stageWork(card, outputOn)
+    const stageTasks: Readonly<Record<PipelineStage, readonly TaskRef[]>> = {
+      narrate: [stageTask("narrate")],
+      lookup: [stageTask("lookup")],
+      polish: [stageTask("polish")],
+      record: card.state ? [stageTask("record")] : [],
+      theater: card.layer.theaters.some((p) => outputOn(p) && productMode(p) !== "manual")
+        ? [stageTask("theater")]
+        : [],
+      offstage: card.layer.polish?.echo === false ? [] : [stageTask("offstage")],
+      dream: [stageTask("dream")],
+    }
+    const { theater, ...rest } = stageTasks
     const idle = () =>
       ({ label: t(card.layer.theaters.some(outputOn) ? "policy.manualOnly" : "policy.none"), tone: "muted" }) as const
     return {
@@ -178,21 +186,6 @@ export const WritingPage = () => {
       theater: theater.length ? picks(theater) : idle(),
     }
   }
-  /** The story whose companions the page sets: the one it stands on, or none, for the card's own choice. */
-  const mountStory = () => (story() === undefined ? undefined : ownStoryRow())
-  /** All of it at once, where the stages above each name but their first. */
-  const unset = createMemo(
-    () => {
-      const card = view()
-      const row = mountStory()
-      if (!card || !row) return []
-      return unsetWork(roles(), card, { policy: storyPolicy(row.id, row.policy), media: mountsOf(card, row) }, outputOn)
-    },
-    {
-      equals: (a, b) => a.length === b.length && a.every((x, i) => x.role === b[i].role && x.work === b[i].work),
-    },
-  )
-  const unsetList = createPopoverController()
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
   const act = (write: Promise<unknown>) => {
@@ -390,28 +383,6 @@ export const WritingPage = () => {
                 <div class="flex items-center justify-between min-h-control-sm">
                   <h3 id="writing-policy">{t("policy.title")}</h3>
                   <div class="flex items-center gap-1">
-                    <Show when={unset().length}>
-                      <Popover controller={unsetList} presentation={wide() ? "popover" : "sheet"}>
-                        <PopoverTrigger type="button" class="policy-notice unset-work" data-tone="warn">
-                          {t("agents.unsetTasks", { n: unset().length })}
-                        </PopoverTrigger>
-                        <PopoverContent
-                          class="popup-list"
-                          aria-label={t("agents.unsetTasks", { n: unset().length })}
-                          side="bottom"
-                          align="end"
-                          sideOffset={4}
-                        >
-                          <UnsetWork
-                            tasks={unset()}
-                            onPick={({ role, work }) => {
-                              unsetList.close()
-                              openSettings("agents", role.definition.id, work)
-                            }}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                    </Show>
                     <PolicyReset
                       policy={storyPolicy(sid(), ownStoryRow()?.policy)}
                       onReset={() => void savePolicy(sid(), null)}
@@ -427,17 +398,6 @@ export const WritingPage = () => {
                   notices={notices()}
                   onPick={(next) => void savePolicy(sid(), next)}
                 />
-              </section>
-            )}
-          </Show>
-          <Show when={hasMounts(cid()) && view()}>
-            {(card) => (
-              <section
-                class="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1"
-                aria-labelledby="writing-media"
-              >
-                <h3 id="writing-media">{t("readings.media")}</h3>
-                <MediaMounts view={card()} story={mountStory()} onFailed={failed} />
               </section>
             )}
           </Show>

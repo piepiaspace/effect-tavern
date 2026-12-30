@@ -25,13 +25,13 @@ import {
   productModeLabel,
   productRole,
   productWiring,
+  type ProductBindings,
   type ProductEditDraft,
   type ProductKind,
   type ProductMode,
 } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackDirectory, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
-import { type ProductCard, WriterField, writerName } from "./product-writer.tsx"
 import { stateFields } from "./state-fields.ts"
 import { StateSection } from "./state-section.tsx"
 
@@ -49,11 +49,8 @@ interface EditingProduct extends ProductEditDraft {
   source?: { kind: ProductKind; held: Pick<Theater, "when" | "schema"> }
 }
 
-/** A card's output that reads the state waits for it, whatever was picked: what of it does. */
-const stateReads = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text })
-const readsState = (d: EditingProduct) => stateReads(d).length > 0
-const readWord = (read: string): string =>
-  read === "when" ? t("packs.readsWhen") : read === "x-catalog" ? t("packs.readsCatalog") : t("packs.readsHole")
+/** A card's output that reads the state waits for it automatically. */
+const readsState = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text }).length > 0
 const phaseOf = (d: EditingProduct): TheaterInputPhase => (readsState(d) ? "postState" : d.inputPhase)
 
 export type ProductsTabProps =
@@ -68,7 +65,7 @@ export type ProductsTabProps =
       source: "card"
       theaters: readonly Theater[]
       state: StateSpec | undefined
-      card: ProductCard
+      card: ProductBindings
       reload: number
       onChange: (edit: (theaters: readonly Theater[]) => readonly Theater[]) => void
       onState: (edit: (state: StateSpec) => StateSpec) => void
@@ -130,7 +127,6 @@ export const ProductsTab = (props: ProductsTabProps) => {
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
       inputPhase: theaterInputPhase(p),
-      ...(p.agentRef !== undefined && { agentRef: p.agentRef }),
       on: p.on !== false,
       ...(wiring && { source: { kind: productKind(p), held: wiring } }),
       ...(card &&
@@ -276,9 +272,6 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     <Show when={p().when === undefined && theaterInputPhase(p()) === "postState"}>
                       <span class={ROW_CLS.tag}>{t("packs.afterState")}</span>
                     </Show>
-                    <Show when={p().agentRef}>
-                      {(ref) => <span class={ROW_CLS.tag}>{writerName(ref(), bindings())}</span>}
-                    </Show>
                     <span class={ROW_CLS.tag}>{t(productRole(p(), bindings()))}</span>
                     <span class={ROW_CLS.tag}>{productModeLabel(productMode(p()))}</span>
                   </span>
@@ -391,36 +384,6 @@ export const ProductsTab = (props: ProductsTabProps) => {
                       onValueChange={(judge) => setEditing({ ...d(), judge })}
                     />
                   </Field>
-                </Show>
-                <Show when={props.source === "card" ? props.card : undefined}>
-                  {(card) => (
-                    <>
-                      <Field label={t("packs.timing")}>
-                        <Segment
-                          full
-                          label={t("packs.timing")}
-                          value={phaseOf(d())}
-                          options={[
-                            { value: "scene", label: t("packs.withProse"), disabled: readsState(d()) },
-                            { value: "postState", label: t("packs.afterState") },
-                          ]}
-                          onPick={(inputPhase) => setEditing({ ...d(), inputPhase })}
-                        />
-                        <Show when={readsState(d())}>
-                          <p class="product-reads m-0 text-caption text-ink-3">
-                            {[t("packs.readsState"), ...stateReads(d()).map(readWord)].join(" · ")}
-                          </p>
-                        </Show>
-                      </Field>
-                      <WriterField
-                        card={card()}
-                        writer={d().agentRef}
-                        disabled={saving() || !canSaveProduct(d())}
-                        onPick={(agentRef) => setEditing({ ...d(), agentRef })}
-                        onLeave={saveEditor}
-                      />
-                    </>
-                  )}
                 </Show>
                 <Field label={t("packs.prompt")} for="product-prompt">
                   <div class="field-well polish-judge-well">

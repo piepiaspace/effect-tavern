@@ -1,12 +1,12 @@
 // Which tasks wear a template, set from the template's own page (settings.tsx): a tick each, under the role that does
-// them. A card's role does one task and is named itself, under its card.
+// them.
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createMemo, For, Show } from "solid-js"
 import { putAgent } from "./agent-wire.ts"
 import {
-  cardOf,
+  builtinRoles,
   hatTasks,
   NARRATOR,
   notesOn,
@@ -44,8 +44,8 @@ export const HatMount = (props: { hat: Hat }) => {
   const worn = createMemo(() => wearers(props.hat.id), { equals: sameValue })
   const groups = createMemo(() => {
     const by = new Map<string, RoleTask[]>()
-    for (const task of hatTasks(roles())) {
-      const head = (several(task) ? undefined : cardOf(task.role)) ?? roleName(task.role)
+    for (const task of hatTasks(builtinRoles(roles()))) {
+      const head = roleName(task.role)
       by.set(head, [...(by.get(head) ?? []), task])
     }
     return [...by].map(([head, tasks]) => ({ head, tasks }))

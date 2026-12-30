@@ -4,7 +4,7 @@
 // (agent-tools.tsx) stands under them, the same whichever is shown. A line shows the value in force and writes the
 // role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a dialog. A phone goes from
 // the list to a role and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
-import { isCardRole, isShippedCompanion, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createMemo, For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { RoleModels } from "./agent-models.tsx"
@@ -15,7 +15,6 @@ import { AgentTools } from "./agent-tools.tsx"
 import { saveRole } from "./agent-wire.ts"
 import {
   builtinRoles,
-  cardOf,
   isChanged,
   isFaulty,
   isWorkChanged,
@@ -39,14 +38,7 @@ import { Tip } from "./tooltip.tsx"
 export const Agents = (props: Pane) => {
   const roles = read(agents)
   const builtin = createMemo(() => builtinRoles(roles()))
-  const companions = createMemo(() => roles().filter(isShippedCompanion))
-  /** The roles the cards brought, under the card each came with. */
-  const carded = createMemo(() => {
-    const cards = new Map<string, ResolvedAgent[]>()
-    for (const r of roles()) if (isCardRole(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
-    return [...cards]
-  })
-  const current = () => roleOf(roles(), props.picked)
+  const current = () => roleOf(builtin(), props.picked)
   const pick = (id: string) => (blurField(), props.onPick(id))
   return (
     <>
@@ -62,32 +54,17 @@ export const Agents = (props: Pane) => {
             <span class="p-name">{t("agents.all")}</span>
           </button>
           <Roster roles={builtin()} picked={current()?.definition.id} onPick={pick} />
-          <Show when={companions().length}>
-            <h4 class="agent-group">{t("agents.companions")}</h4>
-            <Roster roles={companions()} picked={current()?.definition.id} onPick={pick} />
-          </Show>
-          <For each={carded()} keyed={([card]) => card}>
-            {(group) => (
-              <>
-                <h4 class="agent-group truncate">{cardOf(group()[1][0])}</h4>
-                <Roster roles={group()[1]} picked={current()?.definition.id} onPick={pick} />
-              </>
-            )}
-          </For>
         </div>
       </aside>
       <section class="detail-card" aria-label={t(current() ? "agents.detail" : "agents.all")}>
         {/* keyed by id: another role is a fresh detail, a save is not */}
         <Show when={current()?.definition.id} keyed fallback={<AgentOverview onBack={props.onBack} onPick={pick} />}>
-          {(id) => <Show when={roleOf(roles(), id)}>{(role) => <Detail role={role()} onBack={props.onBack} />}</Show>}
+          {(id) => <Show when={roleOf(builtin(), id)}>{(role) => <Detail role={role()} onBack={props.onBack} />}</Show>}
         </Show>
       </section>
     </>
   )
 }
-
-/** A card's roles share all of their id but their own name in it. */
-const cardKey = (r: ResolvedAgent) => r.definition.id.slice(0, r.definition.id.lastIndexOf(":"))
 
 const Roster = (props: {
   roles: readonly ResolvedAgent[]

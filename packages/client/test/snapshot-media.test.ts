@@ -64,28 +64,8 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
       "ferryman portrait reaches the sandbox from the bundle",
     )
 
-    // what a view asks to see large: a catalog's item by its catalog, a made one by who made it, on any turn it was given
-    const drawn = buildNodeSnapshot({
-      view: { id: "hud", html: "<div></div>" } as ViewSpec,
-      card,
-      node: {
-        ...node,
-        media: {
-          illustrations: [
-            { itemId: "a1", agent: "companion:illustrator", hash: "ab", url: "/__media/ab.png", afterParagraph: 1 },
-          ],
-        },
-      },
-      latest: true,
-      interactive: false,
-      status: { phase: "idle", busy: false, streaming: false, runId: null },
-    })
-    const address = "mygo://localhost/__media/ab.png"
-    assert.equal(enlarged(drawn, "companion:illustrator", "a1")?.src, address)
-    const later = { ...snapshot, history: [drawn.turn!] }
-    assert.equal(enlarged(later, "companion:illustrator", "a1")?.src, address, "one of an earlier turn too")
-    assert.equal(enlarged(later, "companion:voice", "a1"), undefined, "never another's by the same id")
-    assert.equal(enlarged(snapshot, "ferryman", "calm")?.src, src, "a catalog's item as before")
+    assert.equal(enlarged(snapshot, "ferryman", "calm")?.src, src, "a catalog's item is enlarged")
+    assert.equal(enlarged(snapshot, "ferryman", "missing"), undefined, "unknown catalog item returns undefined")
   } finally {
     if (had) Object.defineProperty(globalThis, "window", had)
     else delete (globalThis as { window?: unknown }).window

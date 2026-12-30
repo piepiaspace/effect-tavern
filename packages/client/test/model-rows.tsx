@@ -2,11 +2,10 @@
 // where removing is; the test stays on the row. On a wide page every key is in the row. A model's settings give it to the
 // tasks of the roles built in, and to no companion. Providers, owners and models are each listed by name, whatever order they are stored in.
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { isShippedCompanion } from "@effect-tavern/runtime/src/agents/index.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
-import { builtinRoles, mediaLack, NARRATOR, worksOf } from "../src/agents.ts"
+import { builtinRoles, NARRATOR, worksOf } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { modelOptions } from "../src/connections.ts"
 import { t } from "../src/i18n.ts"
@@ -188,13 +187,6 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   check(offers().join() === says(0, 0), `with none left to change, both keys are off: ${offers().join()}`)
   check(runsOn("narrate")?.model === direct, "then every one does")
-  check(
-    registry
-      .get(agents)
-      .filter(isShippedCompanion)
-      .every((r) => mediaLack(r) === "model"),
-    "and a companion is still set up on its own page",
-  )
   registry.update(providers, (list) => list.map((p) => ({ ...p, enabled: false })))
   roles.put(NARRATOR, {})
   registry.set(agents, roles.list())

@@ -1,6 +1,6 @@
 // The built-in roles at once: a poster each, saying what it does and what its tasks run on. The head sets one model over
 // all of their tasks and leads to the decision model, which answers the roles' yes-or-no questions and is set up under
-// its provider. A card's roles are in the list beside this, under their card.
+// its provider.
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"

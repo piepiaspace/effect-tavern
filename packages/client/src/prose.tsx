@@ -3,7 +3,6 @@
 // block that stops being the last one, or a draft that stops streaming, keeps its DOM (its text is the same
 // string). A link is a link only on http(s) or mailto; raw HTML and an image are text, as markdown.ts says.
 import type { ListItem, Table, TableRow } from "mdast"
-import { isGenerated } from "@effect-tavern/runtime/src/generated-media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { type JSX } from "@solidjs/web"
@@ -27,7 +26,6 @@ import { LiveNode, type LiveRenderers } from "./prose-live.tsx"
 import { resolveNodeIllustrations, type ResolvedIllustration } from "./illustrations.ts"
 import { dismiss } from "./story-events.ts"
 import { storyCard } from "./card-view.ts"
-import { agentName, MediaActs, mediaName } from "./turn-media.tsx"
 import { working } from "./turn-state.ts"
 import { turn } from "./turn.ts"
 
@@ -421,9 +419,8 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; n?: nu
       const id = nodeId()
       const ills = illustrations()
       if (id === undefined || !ills?.length) return undefined
-      const made = ills.filter(isGenerated)
-      const view = made.length < ills.length ? storyCard.current : undefined
-      return resolveNodeIllustrations({ id, media: { illustrations: view ? ills : made } }, view, last() + 1)
+      const view = storyCard.current
+      return view ? resolveNodeIllustrations({ id, media: { illustrations: ills } }, view, last() + 1) : undefined
     },
     { equals: sameIllustrationBuckets },
   )
@@ -447,16 +444,9 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; n?: nu
                       focus={ill().focus}
                       aspect={ill().aspect}
                       src={ill().url}
-                      label={ill().label || agentName(ill().catalog)}
+                      label={ill().label}
                       lazy={props.lazyMedia}
                       lightbox
-                      triggerLabel={
-                        props.node && ill().made
-                          ? [mediaName(props.n ?? 1, props.node.media, ill().id), ill().label]
-                              .filter(Boolean)
-                              .join(" · ")
-                          : undefined
-                      }
                     >
                       <Show when={ill().theaterId}>
                         {(theaterId) => (
@@ -474,13 +464,6 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; n?: nu
                             >
                               <Die />
                             </button>
-                          </span>
-                        )}
-                      </Show>
-                      <Show when={props.node && ill().made}>
-                        {(made) => (
-                          <span class="acts">
-                            <MediaActs node={props.node!} n={props.n ?? 1} agent={made().agent} item={made().itemId} />
                           </span>
                         )}
                       </Show>

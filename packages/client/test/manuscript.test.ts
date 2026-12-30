@@ -673,7 +673,6 @@ const draftOf = (p: Theater): ProductEditDraft => ({
   mode: productMode(p),
   ...(p.judge && { judge: p.judge }),
   inputPhase: p.inputPhase ?? "scene",
-  ...(p.agentRef && { agentRef: p.agentRef }),
   on: p.on !== false,
 })
 
@@ -726,12 +725,12 @@ test("Only an output nothing relies on may change kind, and only a bound one mus
   )
 })
 
-test("An output says when it is written and by whom only where the author chose otherwise", () => {
+test("An output says when it is written only where it waits for state", () => {
   const aside: Theater = { id: ProductId.make("aside"), label: "旁白", text: "一段旁白。" }
-  const later = editedProduct(aside, { ...draftOf(aside), inputPhase: "postState", agentRef: "builtin:sweep" })
-  assert.deepEqual([later.inputPhase, later.agentRef], ["postState", "builtin:sweep"])
+  const later = editedProduct(aside, { ...draftOf(aside), inputPhase: "postState" })
+  assert.equal(later.inputPhase, "postState")
   assert.deepEqual(
-    editedProduct(later, { ...draftOf(later), inputPhase: "scene", agentRef: undefined }),
+    editedProduct(later, { ...draftOf(later), inputPhase: "scene" }),
     editedProduct(aside, draftOf(aside)),
   )
   assert.ok(!("inputPhase" in editedProduct(undefined, { ...draftOf(aside), isNew: true })))

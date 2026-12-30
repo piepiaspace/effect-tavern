@@ -8,12 +8,9 @@ import { storyCard } from "./card-view.ts"
 import { updateComposition } from "./composition.ts"
 import { t } from "./i18n.ts"
 import { Close, Insert, Warning } from "./icons.tsx"
-import { mediaFailures } from "./library.ts"
-import { path } from "./reading-line.ts"
 import { dismiss } from "./story-events.ts"
 import { suggestions } from "./record.ts"
 import { Analyze, Failed, Settlement } from "./stage-failures.tsx"
-import { MediaFaults } from "./turn-media.tsx"
 import { turn } from "./turn.ts"
 import { draft, drafting, error, log, lost, stageNames } from "./turn-state.ts"
 
@@ -35,15 +32,11 @@ export const StageFailures = () => {
   const failed = read(error)
   const gone = read(lost)
   const landed = useFailedHead()
-  const line = read(path)
   const run = () => gone() || (failed() !== null && failed()?.node !== landed()?.id)
   return (
-    <>
-      <Show when={run()} fallback={<Show when={landed()}>{(n) => <Settlement node={n()} />}</Show>}>
-        <RunFailure error={failed()} lost={gone()} />
-      </Show>
-      <Show when={line().at(-1)}>{(n) => <MediaFaults node={n()} n={line().length} />}</Show>
-    </>
+    <Show when={run()} fallback={<Show when={landed()}>{(n) => <Settlement node={n()} />}</Show>}>
+      <RunFailure error={failed()} lost={gone()} />
+    </Show>
   )
 }
 
@@ -108,15 +101,13 @@ export const Options = (props: { readonly items: readonly string[] }) => (
   </div>
 )
 
-/** Under a stream view, above the composer: the run's failure while its ghost stands, what failed of the head's media,
- *  and the options the views at the head leave to the reader, from the moment its prose stands. */
+/** Under a stream view, above the composer: the run's failure while its ghost stands, and the options the views at the
+ *  head leave to the reader, from the moment its prose stands. */
 export const StreamFoot = (props: { readonly node: Node | undefined }) => {
   const ghost = read(draft)
   const open = read(drafting)
   const failed = read(error)
   const gone = read(lost)
-  const media = read(mediaFailures)
-  const line = read(path)
   const options = createMemo(
     () => {
       const node = props.node
@@ -127,17 +118,12 @@ export const StreamFoot = (props: { readonly node: Node | undefined }) => {
     { equals: (a, b) => a.length === b.length && a.every((s, i) => s === b[i]) },
   )
   const failure = () => ghost() !== null && (failed() !== null || gone())
-  const unmade = () => {
-    const node = props.node
-    return node && media().some((f) => f.node === node.id) ? node : undefined
-  }
   return (
-    <Show when={failure() || unmade() || options().length > 0}>
+    <Show when={failure() || options().length > 0}>
       <div class="stream-foot">
         <Show when={failure()}>
           <RunFailure error={failed()} lost={gone()} />
         </Show>
-        <Show when={unmade()}>{(node) => <MediaFaults node={node()} n={line().length} />}</Show>
         <Show when={options().length > 0}>
           <Options items={options()} />
         </Show>

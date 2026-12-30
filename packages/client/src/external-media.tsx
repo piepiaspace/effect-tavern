@@ -90,13 +90,8 @@ export const ExternalMedia = (props: {
   tool: string
   media: readonly MediaAsset[] | undefined
   output: readonly unknown[]
-  /** The addresses still served, where some may not be. */
-  kept?: ReadonlySet<string>
 }) => {
-  const media = createMemo(
-    () => externalMedia(props.tool, props.media, ...props.output).filter((m) => props.kept?.has(m.url) ?? true),
-    { equals: same },
-  )
+  const media = createMemo(() => externalMedia(props.tool, props.media, ...props.output), { equals: same })
   const images = () => media().filter((m) => m.kind === "image")
   const sounds = () => media().filter((m) => m.kind === "audio")
   const label = (url: string) => {
