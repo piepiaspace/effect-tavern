@@ -3,7 +3,7 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import type { JSX } from "@solidjs/web"
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { Menu, type Option, Switch, TextArea, TextInput } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Edit } from "./icons.tsx"
@@ -190,6 +190,24 @@ export const PromptGroup = (
     </CollapsiblePanel>
   </Collapsible>
 )
+
+/** What a folded palette stands on, two by two: a line too short for them all breaks between the pairs. */
+export const PalettePicks = (props: { items: readonly PromptItem[] }) => {
+  const pairs = createMemo(() => [props.items.slice(0, 2), props.items.slice(2)].filter((pair) => pair.length > 0))
+  return (
+    <span class="prompt-palette-picks">
+      <For each={pairs()} keyed={(pair) => pair[0].id}>
+        {(pair) => (
+          <span class="flex min-w-0 gap-1">
+            <For each={pair()} keyed={(item) => item.id}>
+              {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
+            </For>
+          </span>
+        )}
+      </For>
+    </span>
+  )
+}
 
 /** What an entry carries beside its prose, one row each: the label in the first column, the words in the second. */
 export const PromptFields = (props: { children: JSX.Element }) => <div class="prompt-fields">{props.children}</div>

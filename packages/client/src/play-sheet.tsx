@@ -2,19 +2,17 @@
 // canvas (a drawer) and rises from the foot on a phone, over whatever opened it: the reader's 写作 key or its strip's
 // `card › story ▾`, the sidebar's tile, the card's page, the palette. Its head names the card and story in full; then
 // the characters in play, the narrator's model and template, the persona, the writing pack with its palette, and the
-// outputs in play; a light foot leads to the prompt tree, the Inspector on the line's last node and, on a phone, the
-// settings.
+// outputs in play. A part with a head folds under it to one line of what it holds (play-parts.tsx). A light foot leads to
+// the prompt tree, the Inspector on the line's last node and, on a phone, the settings.
 // A pick is written at once and the sheet stays: to this story alone, or, on a card with no story to show, to the draft
 // Begin starts from. The narrator role, the pack and the card are never written here. The persona picker rises over the
 // sheet and returns to it; a row that opens a page closes it. A turn that runs keeps the choices it began with, so
 // nothing here waits for it.
-import { PALETTE_TAGS, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
+import { PALETTE_TAGS } from "@effect-tavern/runtime/src/layer.ts"
 import type { HatId, PackId } from "@effect-tavern/runtime/src/ids.ts"
 import { USER_NAME } from "@effect-tavern/runtime/src/names.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { productChoiceKey, type ProductRunMode } from "@effect-tavern/runtime/src/theater.ts"
-import type { JSX } from "@solidjs/web"
-import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { card as cardAtom } from "./card-view.ts"
@@ -34,7 +32,7 @@ import { Caret, Close, Package, Probe, Settings, Stack } from "./icons.tsx"
 import { cardTitle, hats, nameTable, packs, personas, providers, stories } from "./library.ts"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
-import { packLine, paletteLabel, productRole } from "./pack.ts"
+import { packLine, productRole } from "./pack.ts"
 import { leaveWithGuard, open } from "./pages.ts"
 import {
   choose,
@@ -43,6 +41,7 @@ import {
   outputs as outputsAtom,
   play as playAtom,
 } from "./play-choices.ts"
+import { entryTitle, Fold, Line, listed, PaletteRail } from "./play-parts.tsx"
 import { narrates } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { path } from "./reading-line.ts"
@@ -73,16 +72,7 @@ export const closePlaySheet = (): void => void current?.close()
 const FOLLOW = ""
 const NO_HAT = ":none"
 
-const heading = "m-0 text-footnote font-semibold text-ink-2"
 const group = "flex flex-col gap-2"
-
-/** A choice: what it is, and the control it is made with. */
-const Line = (props: { label: string; children: JSX.Element }) => (
-  <div class="play-line grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 min-h-control">
-    <span class="min-w-0 truncate text-footnote text-ink-2">{props.label}</span>
-    <div class="flex items-center gap-1 min-w-0">{props.children}</div>
-  </div>
-)
 
 const Portraits = () => (
   <div
@@ -132,8 +122,11 @@ const Narrator = () => {
     return hat === undefined ? FOLLOW : (hat ?? NO_HAT)
   }
   return (
-    <section class={group} aria-label={t("agents.narrator")}>
-      <h4 class={heading}>{t("agents.narrator")}</h4>
+    <Fold
+      part="narrator"
+      title={t("agents.narrator")}
+      summary={pairLabel(list(), narration().model, names()) ?? t("settings.unset")}
+    >
       <Line label={t("chat.set.model")}>
         <Menu
           label={t("play.model")}
@@ -169,40 +162,7 @@ const Narrator = () => {
           }
         />
       </Line>
-    </section>
-  )
-}
-
-/** One group of the pack's palette: one of its prompts, or none. A pick the pack has since lost is told, and lights
- *  nothing. */
-const PaletteRail = (props: { tag: PaletteTag; entries: readonly { id: string; title?: string }[] }) => {
-  const play = read(playAtom)
-  const active = () => play()?.choices.palette[props.tag] ?? null
-  const lost = () => active() !== null && !props.entries.some((e) => e.id === active())
-  return (
-    <Line label={paletteLabel(props.tag)}>
-      <ToggleGroup
-        class="sw-rail flex-wrap"
-        aria-label={paletteLabel(props.tag)}
-        value={lost() || active() === null ? [] : [active()!]}
-        onValueChange={(next) => void choose({ palette: { [props.tag]: next[0] ?? null } })}
-      >
-        <For each={props.entries} keyed={(e) => e.id}>
-          {(entry, i) => (
-            <Toggle
-              class="sw-rail-item mount max-w-full"
-              value={entry().id}
-              aria-label={[paletteLabel(props.tag), i() + 1, entry().title || t("prompts.untitled")].join(" · ")}
-            >
-              <span class="min-w-0 truncate">{entry().title || t("prompts.untitled")}</span>
-            </Toggle>
-          )}
-        </For>
-      </ToggleGroup>
-      <Show when={lost()}>
-        <span class="tag warn">{t("settings.removed")}</span>
-      </Show>
-    </Line>
+    </Fold>
   )
 }
 
@@ -258,12 +218,11 @@ const NamesSection = () => {
   )
   return (
     <Show when={keys().length}>
-      <section class={group} aria-label={t("packs.names")}>
-        <h4 class={heading}>{t("packs.names")}</h4>
+      <Fold part="names" title={t("packs.names")} summary={listed(Object.values(play()?.choices.names ?? {}))}>
         <For each={keys()} keyed={(k) => k}>
           {(key) => <NameRow nameKey={key()} />}
         </For>
-      </section>
+      </Fold>
     </Show>
   )
 }
@@ -275,30 +234,31 @@ const Outputs = () => {
     { value: "manual", label: t("packs.manual") },
     { value: "off", label: t("play.off") },
   ]
+  const label = (p: ReturnType<typeof outputs>[number]) => p.label || t(productRole(p))
+  const on = () =>
+    outputs()
+      .filter((p) => p.mode !== "off")
+      .map(label)
   return (
     <Show when={outputs().length}>
-      <section class={group} aria-label={t("packs.tabProducts")}>
-        <h4 class={heading}>{t("packs.tabProducts")}</h4>
+      <Fold part="outputs" title={t("packs.tabProducts")} summary={listed(on()) || t("play.off")}>
         <ul class="m-0 p-0 [list-style:''] flex flex-col gap-1">
           <For each={outputs()} keyed={(p) => productChoiceKey(p.from, p.id)}>
-            {(p) => {
-              const label = () => p().label || t(productRole(p()))
-              return (
-                <li class="play-output flex items-center gap-3 min-h-control">
-                  <span class="flex-1 min-w-0 truncate text-footnote text-ink">{label()}</span>
-                  <Segment
-                    small
-                    label={label()}
-                    value={p().mode}
-                    options={modes()}
-                    onPick={(mode) => void choose({ products: { [productChoiceKey(p().from, p().id)]: mode } })}
-                  />
-                </li>
-              )
-            }}
+            {(p) => (
+              <li class="play-output flex items-center gap-3 min-h-control">
+                <span class="flex-1 min-w-0 truncate text-footnote text-ink">{label(p())}</span>
+                <Segment
+                  small
+                  label={label(p())}
+                  value={p().mode}
+                  options={modes()}
+                  onPick={(mode) => void choose({ products: { [productChoiceKey(p().from, p().id)]: mode } })}
+                />
+              </li>
+            )}
           </For>
         </ul>
-      </section>
+      </Fold>
     </Show>
   )
 }
@@ -315,10 +275,14 @@ const Body = (props: { leave: (go: () => void) => void }) => {
       ),
     { equals: sameValue },
   )
+  const picked = () =>
+    palette().flatMap(({ tag, entries }) =>
+      entries.filter((e) => e.id === play()?.choices.palette[tag]).map(entryTitle),
+    )
   return (
     <Show when={play()}>
       {(now) => (
-        <div class="play flex flex-col gap-5">
+        <div class="play flex flex-col gap-2">
           <Show when={now().story !== null && activePortraits().length}>
             <Portraits />
           </Show>
@@ -364,12 +328,11 @@ const Body = (props: { leave: (go: () => void) => void }) => {
             </Line>
           </section>
           <Show when={palette().length}>
-            <section class={group} aria-label={t("writing.palette")}>
-              <h4 class={heading}>{t("writing.palette")}</h4>
+            <Fold part="palette" title={t("writing.palette")} summary={listed(picked())} class="gap-3">
               <For each={palette()} keyed={(g) => g.tag}>
                 {(g) => <PaletteRail tag={g().tag} entries={g().entries} />}
               </For>
-            </section>
+            </Fold>
           </Show>
           <NamesSection />
           <Outputs />

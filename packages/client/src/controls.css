@@ -591,8 +591,7 @@ p.warn {
   }
 }
 
-.seg-pill,
-.sw-rail {
+.seg-pill {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -614,6 +613,27 @@ p.warn {
     padding: 0 var(--space-2);
     font-size: var(--text-caption);
   }
+}
+/* A rail fills its line, and what is on it shares the width evenly. It holds one row, or two where two rows of its items
+   need more than the line (each half asks for half of it at least, so they part only then): its corner is half a row's
+   height, round on one row and concentric with the items on two. */
+.sw-rail {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-half);
+  padding: var(--space-half);
+  border-radius: calc(var(--control) / 2);
+  background: var(--alpha-1);
+}
+.sw-rail-row {
+  flex: 1 1 auto;
+  min-width: calc(50% - var(--space-half) / 2);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: inherit;
 }
 .seg-pill-ind {
   position: absolute;

@@ -917,3 +917,51 @@
   font-size: var(--text-caption);
   pointer-events: none;
 }
+
+/* The play sheet's parts (play-sheet.tsx): a head as wide as the sheet folds what is under it where it stands. Its wash
+   reaches past the line its words, like every row under them, start and end on. */
+.play-fold-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: calc(100% + 2 * var(--space-2));
+  min-height: var(--control-lg);
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  border-radius: var(--radius);
+  font-size: var(--text-footnote);
+  font-weight: 400;
+  text-align: start;
+  transition: background var(--dur-1) var(--ease);
+  &[data-open] .play-fold-caret {
+    rotate: 180deg;
+  }
+  &:active {
+    background: var(--ghost-active);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:active) {
+      background: var(--ghost-hover);
+    }
+  }
+}
+.play-fold-caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+  transition: rotate var(--dur-2) var(--ease);
+}
+/* cut as it moves, but not to its sides: a control's shadow and ring stand past its line */
+.play-fold-panel {
+  height: var(--collapsible-panel-height);
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  overflow: hidden;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: height var(--dur-3) var(--ease);
+  }
+  &:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+  }
+}

@@ -4,7 +4,8 @@
 // outputs each write the open story alone and leave the sheet up; another story of the same card, the narrator role,
 // the pack and the card stay as they were. A story whose card narrates nothing holds the template only, and a turn that
 // runs holds nothing. The persona picker rises over the sheet and returns to it, a system back closes one at a time,
-// and every way to a page closes the sheet.
+// and every way to a page closes the sheet. Four of a palette group stand abreast, or two over two where their names are
+// long, on the sheet's own two edges; each headed part folds to a line of what it holds and is found so again.
 import {
   CardId,
   HatId,
@@ -40,6 +41,7 @@ import { Shell } from "../src/shell.tsx"
 import { page, tabs, type Tabs } from "../src/tab-state.ts"
 import { log, openStreams } from "../src/turn-state.ts"
 import { wide } from "../src/viewport.ts"
+import { strayCorners } from "./corners.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { makeStoryRow, rolesHost, running, servedCard, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
@@ -85,7 +87,26 @@ const harbour: Pack = {
   theaters: [{ id: ProductId.make("letters"), label: "来信", text: "A letter." }],
 }
 const plain: Pack = { id: PackId.make("plain"), name: "白描" }
-const shelf = [harbour, plain]
+const views = ["第一人称", "第二人称", "第三人称", "自由叙事"]
+const four = (id: string, name: string, titles: readonly string[]): Pack => ({
+  id: PackId.make(id),
+  name,
+  entries: titles.map((title, i) => ({
+    id: `v${i}`,
+    title,
+    text: title,
+    tag: "perspective",
+    enabled: i === 2,
+    activation: "always",
+  })),
+})
+const abreast = four("abreast", "四种视角", views)
+const paired = four(
+  "paired",
+  "四种长视角",
+  views.map((title) => `${title}·贴着人物慢慢讲述`),
+)
+const shelf = [harbour, plain, abreast, paired]
 
 const row = (id: number, title: string): StoryRow =>
   makeStoryRow({
@@ -368,6 +389,74 @@ const run = async () => {
   await asks({ pack: null }, () => pick(t("settings.packs"), t("writing.noPack")), "no pack")
   await asks({ pack: harbour.id }, () => pick(t("settings.packs"), "雾港笔法"), "the first pack again")
   check(lit()[0]?.textContent === "近景", "on the palette it starts with")
+
+  // a group fills the line its menus end on: four in one row, or two over two, evenly, and never three over one
+  const edges = (el: Element | null | undefined) => {
+    const { left, right } = el!.getBoundingClientRect()
+    return { left, right }
+  }
+  const near = (a: number, b: number) => Math.abs(a - b) < 1
+  for (const [pack, want] of [
+    [abreast, "4"],
+    [paired, "2,2"],
+  ] as const) {
+    await asks({ pack: pack.id }, () => pick(t("settings.packs"), pack.name), pack.name)
+    const boxes = rail().map((b) => b.getBoundingClientRect())
+    const tops = boxes.map((b) => Math.round(b.top))
+    const stood = [...new Set(tops)].map((top) => tops.filter((other) => other === top).length).join()
+    check(stood === want, `${pack.name} stands in rows of ${want}: ${stood}`)
+    check(
+      boxes.every((b) => near(b.width, boxes[0].width)),
+      `${pack.name} shares its line evenly: ${boxes.map((b) => b.width).join()}`,
+    )
+    const [track, label, face] = [
+      edges(sheet()?.querySelector(".sw-rail")),
+      edges(sheet()?.querySelector(".play-line > span")),
+      edges(menu(persona)),
+    ]
+    check(
+      near(track.left, label.left) && near(track.right, face.right),
+      `${pack.name} stands on the sheet's two edges: ${JSON.stringify([track, label, face])}`,
+    )
+    for (const stray of strayCorners(sheet()!)) check(false, `${pack.name}: ${stray}`)
+  }
+  await asks({ pack: harbour.id }, () => pick(t("settings.packs"), "雾港笔法"), "the first pack once more")
+
+  // every part with a head folds under it to a line of what it holds, writes nothing, and is found so again
+  const fold = (title: string) =>
+    [...(sheet()?.querySelectorAll<HTMLButtonElement>("button.play-fold-head") ?? [])].find(
+      (b) => b.firstElementChild?.textContent === title,
+    )
+  const summary = (title: string) => fold(title)?.querySelector(".play-fold-summary")?.textContent
+  const wrote = writes.length
+  const parts: [title: string, holds: string, held: () => unknown][] = [
+    [t("agents.narrator"), "m-main", () => menu(model)],
+    [t("writing.palette"), "近景", () => rail().length],
+    [t("packs.tabProducts"), "旁白 · 来信", () => sheet()?.querySelector(".play-output")],
+  ]
+  for (const [title, holds, held] of parts) {
+    check(fold(title)?.getAttribute("aria-expanded") === "true" && held(), `${title} starts open`)
+    check(summary(title) === "", `${title}, open, repeats nothing of what is under it: ${summary(title)}`)
+    check(edges(fold(title)).right >= edges(menu(persona)).right, `${title} is pressed on its whole row`)
+    fold(title)?.click()
+    check(await until(() => !held()), `${title} folds`)
+    await quiet()
+    check(summary(title) === holds, `${title}, folded, says ${holds}: ${summary(title)}`)
+  }
+  named(t("common.close"))?.click()
+  check(await closed(), "the folded sheet closes")
+  await quiet()
+  check(await opened(), "and opens again")
+  check(
+    parts.every(([title, , held]) => fold(title)?.getAttribute("aria-expanded") === "false" && !held()),
+    "every part as it was left",
+  )
+  for (const [title, , held] of parts) {
+    fold(title)?.click()
+    check(await until(held), `${title} unfolds`)
+  }
+  await quiet()
+  check(writes.length === wrote, `folding writes nothing: ${writes.slice(wrote).join()}`)
 
   // the other story of the card has its own
   await asks({ palette: { perspective: "far" } }, () => rail()[1].click(), "a palette of this story's own")

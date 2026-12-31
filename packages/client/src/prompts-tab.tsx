@@ -32,6 +32,7 @@ import {
   PromptFields,
   TextField,
   modeLabel,
+  PalettePicks,
   PromptGroup,
   PromptRow,
   residencyLabel,
@@ -351,11 +352,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     flushSave()
   }
 
-  const activePalette = createMemo(() =>
-    paletteGroups()
-      .map((g) => g.items.find((item) => item.enabled))
-      .filter((item): item is PromptItem => item !== undefined),
-  )
+  const activePalette = createMemo(() => paletteGroups().flatMap((g) => g.items.find((item) => item.enabled) ?? []))
 
   const showPalette = () => paletteOpen() || query().trim().length > 0 || regularItems().length === 0
   const shownTags = () => (query().trim().length > 0 ? paletteGroups().map((g) => g.tag) : openTags())
@@ -618,13 +615,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     <span class="flex-none text-body font-semibold text-ink whitespace-nowrap">
                       {t("writing.palette")}
                     </span>
-                    <div class="flex items-center flex-1 min-w-0 flex-wrap gap-1">
-                      <Show when={!showPalette()}>
-                        <For each={activePalette()} keyed={(item) => item.id}>
-                          {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
-                        </For>
-                      </Show>
-                    </div>
+                    <Show when={!showPalette()}>
+                      <PalettePicks items={activePalette()} />
+                    </Show>
                     <Caret class={C.caret} aria-hidden="true" />
                   </CollapsibleTrigger>
                   <CollapsiblePanel class="pt-1">

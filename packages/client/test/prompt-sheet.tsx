@@ -2,7 +2,10 @@
 // touch screen in a real browser (test/ui.ts), under a finger's own drags. On a phone the editor is a true sheet: it
 // stands on the screen's foot with nothing showing under it, stops short of the status bar, gives way to the keyboard,
 // and is dragged away by its head or by its text once that is at its top. On a desktop it is a tall dialog in the
-// middle. A window that crosses 72rem under an open dialog changes its size and not what it is.
+// middle. A window that crosses 72rem under an open dialog changes its size and not what it is. On a phone a folded
+// palette holds the four prompts it stands on in one line, or two over two where their names are long.
+import { PackId } from "@effect-tavern/runtime/src/ids.ts"
+import { PALETTE_TAGS } from "@effect-tavern/runtime/src/layer.ts"
 import { render } from "@solidjs/web"
 import { dialogHandle, Modal } from "../src/controls.tsx"
 import type { PromptItem } from "../src/pack.ts"
@@ -149,4 +152,32 @@ runBrowserFixture(async ({ check, post }) => {
       await input({ kind: "key", key: "Escape" })
       check(await gone(), `${name} closes`)
     }
+
+  // the folded palette on every width a phone has
+  for (const [titles, want] of [
+    [["第三人称", "转述输入", "自由代写", "详细篇幅"], "4"],
+    [["第三人称贴身视角", "转述输入再续写", "自由代写玩家言行", "详细篇幅铺陈"], "2,2"],
+  ] as const) {
+    const at = document.createElement("div")
+    document.body.prepend(at)
+    const entries = PALETTE_TAGS.map((tag, i) => ({ id: tag, tag, title: titles[i], text: titles[i] }))
+    const pack = { id: PackId.make("palette"), name: "调色盘", entries: [...entries, { id: "plain", text: "正文" }] }
+    const dispose = render(
+      () => <PromptsTab source="pack" pack={pack} reload={0} onSave={() => Promise.resolve()} />,
+      at,
+    )
+    for (const width of [360, 390, 414]) {
+      await size([width, 844])
+      const chips = [...at.querySelectorAll<HTMLElement>(".prompt-palette-head .tag")]
+      const tops = chips.map((chip) => Math.round(chip.getBoundingClientRect().top))
+      const stood = [...new Set(tops)].map((top) => tops.filter((other) => other === top).length).join()
+      check(stood === want, `at ${width}px ${titles.join()} stand in rows of ${want}: ${stood}`)
+      check(
+        chips.every((chip) => chip.scrollWidth <= chip.clientWidth),
+        `at ${width}px each of ${titles.join()} is whole`,
+      )
+    }
+    dispose()
+    at.remove()
+  }
 })
