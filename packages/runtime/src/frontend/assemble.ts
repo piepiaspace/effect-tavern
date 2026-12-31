@@ -1,3 +1,4 @@
+import { defaultTreeAdapter, html, parse, serialize, type DefaultTreeAdapterTypes } from "parse5"
 import type { FrontendSnapshot } from "./protocol.ts"
 import type { ViewSpec } from "./schema.ts"
 import { historyWindow } from "./history.ts"
@@ -327,17 +328,41 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
 
 const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
 
-const insertAfterFirstTag = (doc: string, re: RegExp, snippet: string): string | null => {
-  const m = re.exec(doc)
-  if (!m) return null
-  const at = m.index + m[0].length
-  return `${doc.slice(0, at)}\n${snippet}${doc.slice(at)}`
+const findElement = (
+  parent: DefaultTreeAdapterTypes.ParentNode,
+  tagName: string,
+): DefaultTreeAdapterTypes.Element | undefined =>
+  parent.childNodes.find(
+    (node): node is DefaultTreeAdapterTypes.Element =>
+      defaultTreeAdapter.isElementNode(node) && node.tagName === tagName,
+  )
+
+const createElement = (
+  tagName: string,
+  attrs: { name: string; value: string }[],
+  text?: string,
+): DefaultTreeAdapterTypes.Element => {
+  const el = defaultTreeAdapter.createElement(tagName, html.NS.HTML, attrs)
+  if (text !== undefined) {
+    defaultTreeAdapter.appendChild(el, defaultTreeAdapter.createTextNode(text))
+  }
+  return el
 }
 
-const insertBeforeLastTag = (doc: string, tag: string, snippet: string): string => {
-  const idx = doc.toLowerCase().lastIndexOf(tag)
-  if (idx < 0) return `${doc}${snippet}`
-  return `${doc.slice(0, idx)}${snippet}\n${doc.slice(idx)}`
+const prependChildren = (
+  parent: DefaultTreeAdapterTypes.ParentNode,
+  nodes: readonly DefaultTreeAdapterTypes.ChildNode[],
+): void => {
+  const firstChild = parent.childNodes[0]
+  if (firstChild) {
+    for (const node of nodes) {
+      defaultTreeAdapter.insertBefore(parent, node, firstChild)
+    }
+  } else {
+    for (const node of nodes) {
+      defaultTreeAdapter.appendChild(parent, node)
+    }
+  }
 }
 
 /** A shorthand fragment as the empty standard HTML5 document it stands for: the author's markup in its body, and nothing
@@ -380,23 +405,47 @@ export const assembleFrontendDocument = ({
       ? { ...whole, history: historyWindow(whole.history, view.history) }
       : whole
   const csp = frontendCsp(snapshot, mediaOrigin)
-  const host = [
-    `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
-  ].join("\n")
   const source = isFullDocument(view.html) ? view.html : fragmentDocument(view.html)
-  let doc =
-    insertAfterFirstTag(source, /<head[^>]*>/i, host) ??
-    insertAfterFirstTag(source, /<html[^>]*>/i, `<head>\n${host}\n</head>`) ??
-    `${host}\n${source}`
-  if (view.css)
-    doc = insertBeforeLastTag(doc, "</head>", `<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>`)
-  const script = compiledScript ?? view.script
-  if (script)
-    doc = insertBeforeLastTag(
-      doc,
-      "</body>",
-      `<script id="__tavern_author_js__">\n${escapeScriptText(script)}\n</script>`,
+  const doc = parse(source)
+  let htmlEl = findElement(doc, "html")
+  if (!htmlEl) {
+    htmlEl = createElement("html", [])
+    defaultTreeAdapter.appendChild(doc, htmlEl)
+  }
+  let headEl = findElement(htmlEl, "head")
+  if (!headEl) {
+    headEl = createElement("head", [])
+    prependChildren(htmlEl, [headEl])
+  }
+  let bodyEl = findElement(htmlEl, "body")
+  if (!bodyEl) {
+    bodyEl = createElement("body", [])
+    defaultTreeAdapter.appendChild(htmlEl, bodyEl)
+  }
+
+  const cspMeta = createElement("meta", [
+    { name: "http-equiv", value: "Content-Security-Policy" },
+    { name: "content", value: csp },
+  ])
+  const preludeScript = createElement(
+    "script",
+    [{ name: "id", value: "__tavern_prelude__" }],
+    escapeScriptText(buildPreludeScript(snapshot, singleConsumed)),
+  )
+  prependChildren(headEl, [cspMeta, preludeScript])
+
+  if (view.css) {
+    defaultTreeAdapter.appendChild(
+      headEl,
+      createElement("style", [{ name: "id", value: "__tavern_author_css__" }], escapeStyleText(view.css)),
     )
-  return doc
+  }
+  const script = compiledScript ?? view.script
+  if (script) {
+    defaultTreeAdapter.appendChild(
+      bodyEl,
+      createElement("script", [{ name: "id", value: "__tavern_author_js__" }], `\n${escapeScriptText(script)}\n`),
+    )
+  }
+  return serialize(doc)
 }

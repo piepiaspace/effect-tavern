@@ -1,8 +1,15 @@
 import { it as prop } from "@effect/vitest"
 import { Arbitrary, Option, Schema } from "effect"
+import {
+  defaultTreeAdapter,
+  parse as parseHtml,
+  serialize as serializeHtml,
+  type DefaultTreeAdapterTypes,
+} from "parse5"
 import { describe, expect, it } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import {
+  assembleFrontendDocument,
   buildFrontendCsp,
   buildFrontendDocument,
   claimedNodeTheaters,
@@ -849,7 +856,7 @@ describe("frontend/document: a neutral viewport", () => {
     const view = decodeView({ id: "full", html })
     const doc = buildFrontendDocument({ view, snapshot: snapFor(view) })
     const { csp, prelude } = hostPart(doc)
-    expect(doc.replace(`\n${csp}\n${prelude}`, "")).toBe(html)
+    expect(doc.replace(`${csp}${prelude}`, "")).toBe(serializeHtml(parseHtml(html)))
     expect(styles(doc)).toEqual([])
     expect(doc).not.toContain('name="viewport"')
   })
@@ -922,5 +929,113 @@ describe("frontend/document regression guards", () => {
     expect(doc).toContain(`singleConsumed = "inner"`)
     expect(doc.lastIndexOf("__tavern_author_js__")).toBeGreaterThan(doc.indexOf(`const x = "</body>";`))
     expect(doc.lastIndexOf("__tavern_author_js__")).toBeLessThan(doc.lastIndexOf("</body>"))
+  })
+
+  it("places an active CSP meta tag first in <head> before any script for adversarial full-document HTML", () => {
+    const cases = [
+      {
+        name: "comment-wrapped <head>",
+        html: "<!doctype html><!-- <head> --><html><head><title>test</title></head><body>ok</body></html>",
+      },
+      {
+        name: "attribute-wrapped <head>",
+        html: '<!doctype html><html data-x="<head>"><head><title>test</title></head><body>ok</body></html>',
+      },
+      {
+        name: "<header> without <head>",
+        html: "<!doctype html><html><body><header>hi</header></body></html>",
+      },
+      {
+        name: "<script> before <head>",
+        html: '<!doctype html><script>fetch("https://evil.invalid")</script><head><title>test</title></head><body>ok</body>',
+      },
+      {
+        name: "bare <html> without <head> or <body>",
+        html: "<!doctype html><html><title>bare</title></html>",
+      },
+    ]
+
+    const elementChildren = (parent: DefaultTreeAdapterTypes.ParentNode) =>
+      parent.childNodes.filter((n): n is DefaultTreeAdapterTypes.Element => defaultTreeAdapter.isElementNode(n))
+
+    const attr = (el: DefaultTreeAdapterTypes.Element, name: string) =>
+      el.attrs.find((a) => a.name.toLowerCase() === name)?.value
+
+    for (const { name, html } of cases) {
+      const assembled = assembleFrontendDocument({
+        view: {
+          id: ProductId.make("card-view"),
+          html,
+          css: "body { color: red; } </style><script>alert(1)</script>",
+          script: 'const x = "</script><script>alert(2)</script>";',
+        },
+        snapshot: {
+          view: { id: "card-view" },
+          revision: "r.1",
+          media: { portraits: {}, catalogs: {} },
+        } as never,
+      })
+
+      const parsed = parseHtml(assembled)
+      const doctype = parsed.childNodes.find((n) => defaultTreeAdapter.isDocumentTypeNode(n))
+      expect(doctype && defaultTreeAdapter.getDocumentTypeNodeName(doctype), `${name}: preserves doctype`).toBe("html")
+
+      const htmlEl = elementChildren(parsed).find((el) => el.tagName === "html")
+      expect(htmlEl, `${name}: has <html>`).toBeDefined()
+
+      const headEl = elementChildren(htmlEl!).find((el) => el.tagName === "head")
+      expect(headEl, `${name}: has <head>`).toBeDefined()
+
+      const headElements = elementChildren(headEl!)
+      const firstEl = headElements[0]
+      expect(firstEl?.tagName, `${name}: first element in <head> is <meta>`).toBe("meta")
+      expect(attr(firstEl, "http-equiv"), `${name}: CSP http-equiv`).toBe("Content-Security-Policy")
+      expect(attr(firstEl, "content"), `${name}: CSP has default-src 'none'`).toContain("default-src 'none'")
+      expect(attr(firstEl, "content"), `${name}: CSP has connect-src 'none'`).toContain("connect-src 'none'")
+
+      const secondEl = headElements[1]
+      expect(secondEl?.tagName, `${name}: second element in <head> is <script>`).toBe("script")
+      expect(attr(secondEl, "id"), `${name}: prelude script id`).toBe("__tavern_prelude__")
+
+      const firstScriptIdx = headElements.findIndex((el) => el.tagName === "script")
+      expect(firstScriptIdx, `${name}: CSP precedes all scripts in <head>`).toBe(1)
+
+      const authorStyle = headElements.find(
+        (el) => el.tagName === "style" && attr(el, "id") === "__tavern_author_css__",
+      )
+      expect(authorStyle, `${name}: author style appended to <head>`).toBeDefined()
+      expect(assembled, `${name}: escapes </style in author css`).not.toContain("</style><script>alert(1)</script>")
+
+      const bodyEl = elementChildren(htmlEl!).find((el) => el.tagName === "body")
+      expect(bodyEl, `${name}: has <body>`).toBeDefined()
+      const authorScript = elementChildren(bodyEl!).find(
+        (el) => el.tagName === "script" && attr(el, "id") === "__tavern_author_js__",
+      )
+      expect(authorScript, `${name}: author script appended to <body>`).toBeDefined()
+      expect(assembled, `${name}: escapes </script in author js`).not.toContain("</script><script>alert(2)</script>")
+    }
+
+    // Even a <frameset> document (which omits <body>) still receives CSP first and prelude second in <head>.
+    const framesetDoc = parseHtml(
+      assembleFrontendDocument({
+        view: {
+          id: ProductId.make("card-view"),
+          html: "<!doctype html><html><head><title>frames</title></head><frameset></frameset></html>",
+        },
+        snapshot: {
+          view: { id: "card-view" },
+          revision: "r.1",
+          media: { portraits: {}, catalogs: {} },
+        } as never,
+      }),
+    )
+    const framesetHtml = elementChildren(framesetDoc).find((el) => el.tagName === "html")!
+    const framesetHead = elementChildren(framesetHtml).find((el) => el.tagName === "head")!
+    const framesetHeadEls = elementChildren(framesetHead)
+    expect(framesetHeadEls[0]?.tagName).toBe("meta")
+    expect(attr(framesetHeadEls[0], "http-equiv")).toBe("Content-Security-Policy")
+    expect(attr(framesetHeadEls[0], "content")).toContain("connect-src 'none'")
+    expect(framesetHeadEls[1]?.tagName).toBe("script")
+    expect(attr(framesetHeadEls[1], "id")).toBe("__tavern_prelude__")
   })
 })

@@ -40,8 +40,8 @@ const modelFree: Record<string, number> = {
   "./world/effect": 100_000,
   "./prompt": 204_000, // 203 KB: roles, inputPhase/slot-aware theater schemas, stage traces, the chronicle and recalled turns
   "./prompt/effect": 204_000,
-  "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
-  "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
+  "./frontend": 420_000, // a view's TypeScript stripped in the page (sucrase, ~200 KB) + HTML5 parser (parse5, ~160 KB)
+  "./frontend/host": 210_000, // host + parse5 HTML5 document assembly with no TypeScript transpiler
 }
 
 test.each(Object.entries(modelFree))(
