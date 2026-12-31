@@ -72,7 +72,6 @@ export interface Target {
 export const FLOOR = 200 // default minimum prose length worth a polish call (overridable via `minLength`)
 export const ECHO_MIN_TURNS = 3
 export const MAX_TARGETS = 8 // soft per-turn target budget so polish stays a fast, localized edit
-const RUN = 18 // `*` spans at most this many characters (within one line, never crossing dialogue mask)
 const HIDDEN = "\u0000" // a masked dialogue character: no pattern matches it, `*` does not cross it
 const CACHE_LIMIT = 512
 const isStop = (code: number) =>
@@ -255,26 +254,6 @@ export const parseProse = (text: string): ParsedProse => {
 
 /** Sentence spans [start, end) of `text`. */
 export const sentences = (text: string): [number, number][] => parseProse(text).spans
-
-const escapeLiteral = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-const ALT_GROUP = /\(([^()|]+(?:\|[^()|]+)+)\)/g
-const LEGACY_WILDCARD = `.{0,${RUN}}?`
-
-/** Convert a legacy pre-v22 wildcard pattern (`*` + simple `(a|b)` alternation) into standard JS RegExp. */
-export const migrateWildcardPattern = (pattern: string): string => {
-  const convertSegment = (seg: string) => seg.split("*").map(escapeLiteral).join(LEGACY_WILDCARD)
-  let out = ""
-  let last = 0
-  ALT_GROUP.lastIndex = 0
-  let m: RegExpExecArray | null
-  while ((m = ALT_GROUP.exec(pattern)) !== null) {
-    if (m.index > last) out += convertSegment(pattern.slice(last, m.index))
-    out += `(${m[1].split("|").map(convertSegment).join("|")})`
-    last = m.index + m[0].length
-  }
-  if (last < pattern.length) out += convertSegment(pattern.slice(last))
-  return out
-}
 
 /** Compile a standard JS RegExp pattern with bounded cache; returns `null` for empty or invalid syntax. */
 const compileCache = new Map<string, RegExp | null>()
