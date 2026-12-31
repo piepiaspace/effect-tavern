@@ -1631,7 +1631,7 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
       parent: id ? NodeId.make(id - 1) : null,
       input: { text: id ? `Line ${id}` : "" },
       reply: [{ type: "text", text: `Prose ${id}.` }],
-      ...(cut && id === 2 && { boundary: true }),
+      ...(cut && id === 2 && { boundary: "chapter" }),
     }))
   const story = (storyPath: readonly TurnOf[]) =>
     as(

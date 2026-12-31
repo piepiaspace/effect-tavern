@@ -3,11 +3,12 @@ import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
 import { makeNoteFold } from "./context-engine/notes.ts"
 import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
+import type { Boundary } from "./card.ts"
+import { transcriptEpoch } from "./epoch.ts"
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
 import {
-  epoch,
   narratorMessages,
   projectModelTranscript,
   resolveDeterministicWindow,
@@ -168,7 +169,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
  *  and the budget's ceiling, the one cut residency, a note's dormancy, a dream's exit, a story's view, a preview and
  *  the narrate call all stand on. `absolute`: where it starts on the path. */
 const windowOn = (path: readonly Turn[], budget: WindowBudget) => {
-  const ep = epoch(path)
+  const ep = transcriptEpoch(path)
   const w = resolveDeterministicWindow(projectModelTranscript(path), budget)
   const outside = w.cutAfter === undefined ? 0 : ep.findIndex((t) => t.id === w.cutAfter) + 1
   const view: WindowView = {
@@ -433,15 +434,16 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       gated: (extra?: readonly Disclosure[], s?: Schema.Json) => gated(path, extra, s, along()),
       resources: (state?: Schema.Json, extra?: readonly Disclosure[]) =>
         state === undefined && !extra?.length ? ownResources() : resources(state, extra),
-      resident: (afterBoundary = false) =>
-        resident(path, afterBoundary ? path.length : retained().absolute, ownResources()),
+      resident: (opens?: Boundary) =>
+        resident(path, opens === undefined ? retained().absolute : path.length, ownResources()),
       playerCatalog: () => playerCatalog(ownResources()),
       /** The recent transcript's window here (`windowOn`). */
       window: retained,
       /** The narrator's transcript: the window as messages. */
       history: () => narratorMessages(retained().entries),
-      /** The notes in force here, by key, in the order they were last written. */
-      notes: () => core.notes(path),
+      /** The notes in force here, by key, in the order they were last written; `opens`: for a turn written after this
+       *  path, with that boundary (epoch.ts `memoryEpoch`). */
+      notes: (opens?: Boundary) => core.notes(opens === "reset" ? [] : path),
       /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
        *  while deterministic `when` diverts settle to fixpoint at each turn's state/events in 0ms. */
       activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {

@@ -3,6 +3,7 @@ import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
+import { transcriptEpoch } from "./epoch.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
 import type { Msg, Part } from "./fragment.ts"
 import { prose as proseOf, shownReply, textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
@@ -356,15 +357,7 @@ export const turnTranscript = (t: Turn): readonly TranscriptUnit[] => {
   return hit
 }
 
-/** The path's last passage boundary: where the transcript starts. The state still folds over the whole path. */
-export const boundaryIndex = (path: readonly Turn[]) =>
-  Math.max(
-    0,
-    path.findLastIndex((t) => t.boundary === true),
-  )
-export const epoch = (path: readonly Turn[]) => path.slice(boundaryIndex(path))
-
-/** The model transcript of a path's epoch: its raw units, the steps between two exchanges collapsed into one
+/** The model transcript of a path's chapter (`transcriptEpoch`): its raw units, the steps between two exchanges collapsed into one
  *  interlude that covers their whole run, the silent steps in it included; a run that told nothing is nothing. */
 export const projectModelTranscript = (path: readonly Turn[]): readonly TranscriptEntry[] => {
   const out: TranscriptEntry[] = []
@@ -373,7 +366,7 @@ export const projectModelTranscript = (path: readonly Turn[]): readonly Transcri
     if (run?.lines.length) out.push({ kind: "interlude", ...run })
     run = undefined
   }
-  for (const t of epoch(path)) {
+  for (const t of transcriptEpoch(path)) {
     const units = turnTranscript(t)
     for (const u of units.length ? units : [undefined]) {
       if (u?.kind === "exchange") {

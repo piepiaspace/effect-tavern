@@ -4,6 +4,7 @@ import { filled } from "../../prompt-input.ts"
 import { NodeId, type ObjectId } from "../../ids.ts"
 import { Rejected, toRejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
+import type { Boundary } from "../../card.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
 import { Cause, Effect, Exit, Result, type Schema } from "effect"
 import { lookupAt } from "../../capabilities/lookup.ts"
@@ -74,7 +75,7 @@ export interface Frozen {
   readonly input: Input
   /** The line narrate's draft shows (a passage's is empty). */
   readonly said: Input
-  readonly boundary: boolean
+  readonly boundary: Boundary | undefined
   readonly openState: Schema.Json
   readonly openEvents: readonly string[]
   readonly gateEvents: readonly string[]
@@ -148,7 +149,7 @@ export const narrationFor = (
       }
       const id = held.log.next
       const path = chain(parent)
-      const boundary = !!(transition?.boundary ?? base?.boundary)
+      const boundary = transition?.boundary ?? base?.boundary
       const here = derived.at(path)
       // the pre: the action rolled now under the seed this node draws first (a swipe rolls it again under its own), or
       // the pre the turn already established, copied whole with its seed
@@ -208,7 +209,7 @@ export const narrationFor = (
         reply: supplied?.reply ?? [],
         ...(sibling && { sibling }),
         ...(base?.passage && { passage: true as const }),
-        ...(base?.boundary && { boundary: true as const }),
+        ...(base?.boundary && { boundary: base.boundary }),
         ...(reused && base!.over === "passage" && { over: "passage" as const }),
         ...transition,
         proseStatus: supplied ? "supplied" : plan.stages.narrate !== "off" ? "pending" : "omitted",
@@ -270,7 +271,7 @@ export const narrationFor = (
         here,
         entries: L.entries,
         path,
-        notes: here.notes(),
+        notes: here.notes(boundary),
         seed: id,
         boundary,
         recall: stages.lookup !== "off",
@@ -434,7 +435,7 @@ export const narrationFor = (
         here,
         input: resolvedInput,
         said: t.passage ? { text: "" } : t.input,
-        boundary: !!t.boundary,
+        boundary: t.boundary,
         openState: here.settle(t).pre,
         openEvents: t.pre?.events ?? [],
         stages,

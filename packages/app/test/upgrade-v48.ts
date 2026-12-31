@@ -3,14 +3,15 @@ import assert from "node:assert/strict"
 import { readSync, writeSync } from "node:fs"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "../../server/src/checkpoint.ts"
-import { upgrade } from "../../server/src/sqlite-schema.ts"
+import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47, asV51 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
-/** The requests of v51 (6), v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot), and v53 (3). */
+/** The requests of v51 (6), v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot), v53 (3), and v54 (6). */
 export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 export const V52_MOVED = ["exec", "exec", "exec", "rows", "run", "exec", "rows", "run", "exec", "rows", "exec", "exec"]
 export const V53_MOVED = ["exec", "exec", "exec"]
+export const V54_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 
 /** A companion as v50 had it, following another role. */
 const part = { kind: "hat" }
@@ -98,8 +99,8 @@ function checkV52(db: Database, modes: string[]) {
   db.exec("insert into secret values ('k1', 'K', '{}'); pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED])
-  assert.deepEqual(db.query("pragma user_version").values(), [[53]])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED, ...V54_MOVED])
+  assert.deepEqual(db.query("pragma user_version").values(), [[latest]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
   assert.deepEqual(rows(db, "select id as key, json from decision_provider"), [
     ["decision-default", { enabled: true, format: "systemone", models: ["jev-latest"], secret: "k1" }],
@@ -160,6 +161,164 @@ function checkV52(db: Database, modes: string[]) {
     [[moved.hash, moved.body, moved.size]],
   )
   assert.deepEqual(db.query("select count(*) from blob where hash=?").values(pin.hash), [[0]])
+}
+
+/** A card as v53 had it, with every way a passage could say `boundary`, and as v54 has it. */
+export const looping = (title: string, was: boolean) => {
+  const at = (hour: number) => ({ when: { path: "clock", op: "gte", value: hour }, text: `${hour} 点` })
+  return {
+    title,
+    fiction: [],
+    lore: [],
+    guard: [],
+    state: { schema: { type: "object", properties: { clock: { type: "integer" } } }, initial: { clock: 7 } },
+    greetings: [{ text: "早安。" }],
+    passages: [
+      { ...at(24), boundary: was ? true : "chapter", end: false },
+      { ...at(18), ...(was && { boundary: false }) },
+      at(12),
+    ],
+  }
+}
+
+/** Writes `cards` v53 cards, each held in every place a revision is, and a story and a chat with every shape v54 moves.
+ *  The story takes the ids `first` and `first + 1`. Gives each card's own revision and its draft's, as v54 has them. */
+export function seedV53(db: Database, cards: number, first: number) {
+  const blob = (value: object) => {
+    const { hash, body, size } = checkpointObject(value)
+    db.query("insert or ignore into blob(hash,encoding,body,byte_len,created_at) values (?,'utf8',?,?,1)").run(
+      hash,
+      body,
+      size,
+    )
+    return hash
+  }
+  const ids = Array.from({ length: cards }, (_, i) => `loop-${i}`)
+  const revisions = ids.map((id) => {
+    const [pin, head] = ["轮回", "新章"].map((title) => blob({ id, ...looping(title, true) }))
+    db.query("insert into card(id,title,json,updated) values (?,'轮回',?,1)").run(
+      id,
+      JSON.stringify(looping("轮回", true)),
+    )
+    db.query("insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values (?,'card',?,1,?,1)").run(id, id, pin)
+    db.query(
+      `insert into card_draft(id,card,base_card,base_hash,head_hash,summary,surface,created_at) values (?,?,?,?,?,'s','chat',1)`,
+    ).run(id, id, id, pin, head)
+    db.query("insert into card_draft_step values (?,1,?,'s',1)").run(id, head)
+    db.query(
+      `insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,created_at)
+       values (?,'drafts.open','s','card',?,?,?,'chat',1)`,
+    ).run(id, id, head, pin)
+    return {
+      id,
+      was: [pin, head],
+      now: ["轮回", "新章"].map((title) => checkpointObject({ id, ...looping(title, false) }).hash),
+    }
+  })
+  const choices = '{"persona":{"kind":"none"},"names":{},"palette":{},"products":{}}'
+  db.query("insert into story(id,card,head,next,updated,choices) values (?,'loop-0',2,3,1,?)").run(first, choices)
+  db.query("insert into story(id,kind,chat,head,next,updated) values (?,'chat','{\"mode\":\"agent\"}',1,2,1)").run(
+    first + 1,
+  )
+  const node = db.query("insert into node(story,id,parent,json) values (?,?,?,?)")
+  const text = db.query("insert into node_text(story,node,text,prose,is_turn) values (?,?,?,?,1)")
+  const write = (story: number, id: number, more: object, line: string, prose: string) => {
+    node.run(
+      story,
+      id,
+      id ? id - 1 : null,
+      JSON.stringify({ id, parent: id ? id - 1 : null, input: { text: line }, ...more }),
+    )
+    text.run(story, id, line, prose)
+  }
+  const said = (prose: string, more: object = {}) => ({ reply: [{ type: "text", text: prose }], ...more })
+  write(first, 0, said("第一天。"), "醒来", "第一天。")
+  write(first, 1, said("天又亮了。", { boundary: true, passage: true }), "", "天又亮了。")
+  // the words themselves, in prose, are the story's
+  write(first, 2, said('她写下 "boundary":true 。'), "她在写什么", '她写下 "boundary":true 。')
+  const part = (words: string) => ({ parts: [{ type: "text", text: words }] })
+  const put = (mode: string, words: string) => ({ mode, input: { text: words } })
+  write(first + 1, 0, { steps: [part("好的。")] }, "先看设定", "好的。")
+  write(
+    first + 1,
+    1,
+    {
+      steps: [
+        { ...part("在改。"), parts: [{ type: "reasoning", text: "暗自盘算" }, ...part("在改。").parts] },
+        { ...part("停下。"), inputs: [put("steer", "先别动灯塔守则"), put("steer", "  ")] },
+        { ...part("改完了。"), inputs: [put("followUp", "再补一段潮汐表")] },
+      ],
+    },
+    "改第三章",
+    "在改。\n\n停下。\n\n改完了。",
+  )
+  return revisions
+}
+
+const found = (db: Database, words: string) =>
+  db
+    .query(
+      "select nt.story, nt.node from node_fts join node_text nt on nt.id=node_fts.rowid where node_fts match ? order by nt.story",
+    )
+    .values(`"${words}"`)
+
+/** v53 to v54, on one card and on forty: the same six requests. */
+function checkV54(db: Database, modes: string[]) {
+  for (const [cards, first] of [
+    [1, 10],
+    [40, 20],
+  ]) {
+    db.exec("delete from card_draft; delete from mutation_receipt where target_kind='card'; delete from card")
+    db.exec("delete from anchor where kind='card'")
+    const revisions = seedV53(db, cards, first)
+    assert.deepEqual(found(db, "灯塔守则"), first === 10 ? [] : [[11, 1]])
+    db.exec("pragma user_version=53")
+    modes.length = 0
+    upgrade(db, 53)
+    assert.deepEqual(modes, V54_MOVED)
+    assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
+    for (const { id, was, now } of revisions) {
+      const row = db.query<{ json: string; bytes: number }, [string]>("select json,bytes from card where id=?").get(id)!
+      assert.deepEqual(JSON.parse(row.json), looping("轮回", false))
+      assert.equal(row.bytes, new TextEncoder().encode(row.json).length)
+      // the shelf calls a card clean when its row hashes to its anchor
+      assert.equal(checkpointObject({ id, ...JSON.parse(row.json) }).hash, now[0])
+      assert.deepEqual(
+        db
+          .query(
+            `select a.hash, d.base_hash, d.head_hash, s.hash, r.before_hash, r.after_hash
+             from anchor a join card_draft d on d.id=a.id join card_draft_step s on s.draft=a.id
+             join mutation_receipt r on r.id=a.id where a.id=?`,
+          )
+          .values(id),
+        [[now[0], now[0], now[1], now[1], now[1], now[0]]],
+      )
+      assert.deepEqual(db.query("select count(*) from blob where hash in (?,?)").values(...was), [[0]])
+      assert.deepEqual(
+        db
+          .query<{ body: string; byte_len: number }, [string]>("select body,byte_len from blob where hash=?")
+          .all(now[1]),
+        [checkpointObject({ id, ...looping("新章", false) })].map(({ body, size }) => ({ body, byte_len: size })),
+      )
+    }
+    assert.deepEqual(
+      db.query("select id, json_extract(json,'$.boundary') from node where story=? order by id").values(first),
+      [
+        [0, null],
+        [1, "chapter"],
+        [2, null],
+      ],
+    )
+    assert.deepEqual(db.query("select text from node_text where story=? order by node").values(first + 1), [
+      ["先看设定"],
+      ["改第三章\n先别动灯塔守则\n再补一段潮汐表"],
+    ])
+    assert.deepEqual(found(db, "灯塔守则").at(-1), [first + 1, 1])
+    assert.deepEqual(found(db, "补一段潮汐").at(-1), [first + 1, 1])
+    assert.deepEqual(found(db, "暗自盘算"), [])
+    // the index holds what the table does
+    db.exec("insert into node_fts(node_fts, rank) values('integrity-check', 1)")
+  }
 }
 
 export function checkV48(send: (body: string) => string) {
@@ -226,6 +385,7 @@ export function checkV48(send: (body: string) => string) {
       ...CARDS_MOVED,
       ...V52_MOVED,
       ...V53_MOVED,
+      ...V54_MOVED,
     ])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(
@@ -268,6 +428,7 @@ export function checkV48(send: (body: string) => string) {
       [["true", after.hash, after.body, after.size]],
     )
     checkV52(db, modes)
+    checkV54(db, modes)
   } finally {
     page.XMLHttpRequest = saved
   }

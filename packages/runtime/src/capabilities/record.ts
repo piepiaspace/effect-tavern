@@ -11,6 +11,7 @@ import { hostApi } from "../context-engine/prompts.ts"
 import { dataStageFor } from "../context-engine/data-stage.ts"
 import { isRecord, RECORD_STATE_SNAPSHOT_MAX_BYTES } from "../context-engine/shared.ts"
 import { expand } from "../names.ts"
+import { memoryEpoch } from "../epoch.ts"
 import type { Rejected } from "../rejected.ts"
 import { recordAsk } from "../request.ts"
 import {
@@ -214,7 +215,7 @@ export function executeRecord(
       messages: (caps) => recordDocument({ ...input, execution: "agent" }, caps.has("sandbox"), caps),
       direct: () => Effect.succeed(recordDocument({ ...input, execution: "direct" })),
       host: {
-        anchorPath: "history" in input || input.turns !== undefined ? path : undefined,
+        ...(("history" in input || input.turns !== undefined) && { anchorPath: path, transcript: memoryEpoch(path) }),
         notes: "history" in input || input.notes !== undefined ? notes : undefined,
         state: base,
         compiled,

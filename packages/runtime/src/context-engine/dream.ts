@@ -3,6 +3,7 @@
 // pipeline/stages/dreamer.ts.
 import { Schema } from "effect"
 import { textOf, type Turn } from "../journal.ts"
+import { memoryEpoch } from "../epoch.ts"
 import { turnTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { tag, worldInterlude } from "../request.ts"
@@ -51,9 +52,12 @@ const hasTurnText = (t: Turn): boolean => turnTranscript(t).length > 0
 const turnTokens = (t: Turn) => turnTranscript(t).reduce((n, u) => n + u.tokens, 0)
 export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n + turnTokens(t), 0)
 
-/** The turns after the last one `kept` says the notes were kept to, those with any text. */
-export const freshTurns = (path: readonly Turn[], kept: (t: Turn) => boolean = (t) => !!t.dreamt): readonly Turn[] =>
-  path.slice(path.findLastIndex(kept) + 1).filter(hasTurnText)
+/** The turns after the last one `kept` says the notes were kept to, those with any text. What a reset left unkept stays
+ *  so: it is never read beside the turns that no longer remember it. */
+export const freshTurns = (path: readonly Turn[], kept: (t: Turn) => boolean = (t) => !!t.dreamt): readonly Turn[] => {
+  const own = memoryEpoch(path)
+  return own.slice(own.findLastIndex(kept) + 1).filter(hasTurnText)
+}
 
 /** Cover a prefix without skipping turns. An oversized first turn travels alone and whole. */
 export const oldestTurns = (turns: readonly Turn[]): readonly Turn[] => {

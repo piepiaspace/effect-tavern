@@ -31,7 +31,9 @@ const card: Card = {
     },
     initial: { clock: 0, scene: { place: "old-world-place" } },
   },
-  passages: [{ when: { path: "clock", op: "gte", value: 1 }, text: "new dawn", boundary: true, patches: [clock(0)] }],
+  passages: [
+    { when: { path: "clock", op: "gte", value: 1 }, text: "new dawn", boundary: "chapter", patches: [clock(0)] },
+  ],
 }
 const tick = { state: { clock: 1 }, events: ["day note"] }
 const create = (c = card) =>
@@ -58,7 +60,7 @@ test("a passage opens a new window over the state it carries on", async () => {
     outcome(S.perform({ kind: "advance", parent: root.head, input: { text: "old day" } })),
   )
   assert.equal(p.passage, true)
-  assert.equal(p.boundary, true)
+  assert.equal(p.boundary, "chapter")
   assert.deepEqual(p.pre, { patches: [clock(0)], events: [] })
   assert.equal(clockOf(S, p.id), 0)
   assert.equal(clockOf(S, p.parent!), 1)
@@ -93,18 +95,20 @@ test("a passage opens a new window over the state it carries on", async () => {
     (await Effect.runPromise(outcome(O.perform({ kind: "advance", parent: o0.head, input: { text: "end" } })))).over,
     "rule",
   )
-  const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: true, end: true }] })
+  const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: "chapter", end: true }] })
   const n0 = laid(N, card.greetings[0])
   const n = await Effect.runPromise(outcome(N.perform({ kind: "advance", parent: n0.head, input: { text: "day" } })))
   assert.equal(n.over, "passage")
-  assert.equal(n.boundary, true)
+  assert.equal(n.boundary, "chapter")
   assert.equal(N.log.nodes.size, 3)
   assert.equal(decodeCard(card).passages?.length, 1)
   // A passage whose prose fails leaves its node failed, the passage committed on the node it follows; the turn itself
   // stands, and the passage's prose narrated again in place lands without rerunning the player's record.
   const dynamic: Card = {
     ...card,
-    passages: [{ when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: true, patches: [clock(0)] }],
+    passages: [
+      { when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: "chapter", patches: [clock(0)] },
+    ],
   }
   const R = makeSession({
     card: dynamic,
@@ -219,7 +223,7 @@ test("a passage opens a new window over the state it carries on", async () => {
       {
         when: { path: "clock", op: "gte", value: 2 },
         note: "new morning",
-        boundary: true,
+        boundary: "chapter",
         patches: [clock(0), { op: "replace", path: "/scene/place", value: "new-world-place" }],
       },
     ],
@@ -434,8 +438,18 @@ test("static and dynamic passages commit parent passage:committed and child node
       ...card,
       passages: [
         mode === "static"
-          ? { when: { path: "clock", op: "gte", value: 1 }, text: "atomic dawn", boundary: true, patches: [clock(0)] }
-          : { when: { path: "clock", op: "gte", value: 1 }, note: "atomic dawn", boundary: true, patches: [clock(0)] },
+          ? {
+              when: { path: "clock", op: "gte", value: 1 },
+              text: "atomic dawn",
+              boundary: "chapter",
+              patches: [clock(0)],
+            }
+          : {
+              when: { path: "clock", op: "gte", value: 1 },
+              note: "atomic dawn",
+              boundary: "chapter",
+              patches: [clock(0)],
+            },
       ],
     }
     const session = makeSession({
@@ -471,7 +485,7 @@ test("skipStage('passage') racing after passage child lands still settles the ch
   const passageCard: Card = {
     ...card,
     passages: [
-      { when: { path: "clock", op: "gte", value: 1 }, note: "race dawn", boundary: true, patches: [clock(0)] },
+      { when: { path: "clock", op: "gte", value: 1 }, note: "race dawn", boundary: "chapter", patches: [clock(0)] },
     ],
   }
   const session = makeSession({

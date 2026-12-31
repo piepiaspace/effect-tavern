@@ -7,17 +7,19 @@ import { isTurnInput, textOf as proseOf, type Turn } from "../journal.ts"
 import { getAtPointer } from "../state-schema.ts"
 import { newsState, type CompiledState } from "../state.ts"
 import { historyOf } from "../history.ts"
+import { memoryEpoch } from "../epoch.ts"
 import { turnTranscript, type TranscriptEntry } from "../projection.ts"
 import { foldIn } from "../derived.ts"
-import { foldTurn } from "../turn-fold.ts"
+import { foldTurn, type TurnFold } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesView } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
 
-/** The last `limit` entries of `projectModelTranscript(path)`, scanning backward from the tail so only the needed
- *  suffix of the epoch is projected. */
-export const tailModelTranscript = (path: readonly Turn[], limit: number): readonly TranscriptEntry[] => {
-  if (limit <= 0 || !path.length) return []
+/** The last `limit` entries of the model transcript over `turns`, scanning backward so only the needed suffix is
+ *  projected. All of `turns` may be read, a chapter's break among them included: where reading stops is the caller's
+ *  (epoch.ts `transcriptEpoch`, `memoryEpoch`). */
+export const tailModelTranscript = (turns: readonly Turn[], limit: number): readonly TranscriptEntry[] => {
+  if (limit <= 0 || !turns.length) return []
   const collected: TranscriptEntry[] = []
   let run: { fromNode: NodeId; toNode: NodeId; chunks: (readonly string[])[]; tokens: number } | undefined
   const close = () => {
@@ -32,8 +34,8 @@ export const tailModelTranscript = (path: readonly Turn[], limit: number): reado
     }
     run = undefined
   }
-  for (let i = path.length - 1; i >= 0; i--) {
-    const t = path[i]
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const t = turns[i]
     const units = turnTranscript(t)
     const list = units.length ? units : ([undefined] as const)
     for (let j = list.length - 1; j >= 0; j--) {
@@ -52,18 +54,19 @@ export const tailModelTranscript = (path: readonly Turn[], limit: number): reado
         run.tokens += u.tokens
       }
     }
-    if (t.boundary === true) break
   }
   if (collected.length < limit) close()
   return collected.reverse()
 }
 
-export type TurnSettler = (prev: Schema.Json, turn: Turn) => { readonly state: Schema.Json }
+export type TurnSettler = (prev: Schema.Json, turn: Turn) => Pick<TurnFold, "pre" | "state">
 
 export interface StageViewOptions {
   readonly anchorNodeId?: NodeId | null
   readonly anchorPath?: readonly Turn[]
-  /** The turns of `anchorPath` whose text may be read; all of them when absent. State still settles over the path. */
+  /** The turns of `anchorPath` that may be read, its end from some turn on: their text, and the states a diff stands on.
+   *  All the story remembers there when absent; none on a turn that opens on a reset, whose probes then find nothing (a
+   *  story's stage keeps one set of tools from turn to turn). State still settles over the whole path. */
   readonly transcript?: readonly Turn[]
   readonly evidence?: StoryContextPort
   readonly activeWindowIds?: ReadonlySet<NodeId>
@@ -82,7 +85,7 @@ export const stageView = (opts: StageViewOptions) => {
   const end = anchorNodeId === null ? -1 : path.findIndex((t) => t.id === anchorNodeId)
   if (anchorNodeId !== null && end < 0) throw new RangeError("anchor is not on this branch")
   const anchorPath = path.slice(0, end + 1)
-  const transcript = opts.transcript ?? anchorPath
+  const transcript = opts.transcript ?? memoryEpoch(anchorPath)
   const project = compiled?.visibleState ?? ((s: Schema.Json) => s)
   const state = project(opts.state ?? {})
   const initialState = compiled?.initial
@@ -110,20 +113,30 @@ export const stageView = (opts: StageViewOptions) => {
 
   const diffFrom = (prev: Schema.Json) => (prev === state ? [] : JsonPatch.get(prev, state))
 
+  const first = transcript.length ? anchorPath.findIndex((t) => t.id === transcript[0].id) : anchorPath.length
+  /** What the readable turns began from: the card's own state at the root; past it, the state their first turn opened
+   *  on, its passage's patches in. With none readable the turn being written is that first one, and `state` its opening. */
+  const openingState = (): Schema.Json => {
+    if (first === 0) return getVisibleInitial()
+    if (first === anchorPath.length) return state
+    stateAtTurnIndex(first - 1)
+    return project(settle(settledRaw[first - 1], anchorPath[first]).pre)
+  }
+
   const diffState = (rawSince?: unknown) => {
     if (rawSince === null) {
       return diffFrom(getVisibleInitial())
     }
     if (rawSince === undefined) {
       if (!anchorPath.length) return []
-      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : getVisibleInitial()
-      return diffFrom(prev)
+      const prev = anchorPath.length - 2
+      return diffFrom(prev >= first ? stateAtTurnIndex(prev) : openingState())
     }
     if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
       throw new TypeError("host.state.diff(sinceNodeId?): sinceNodeId must be an integer node id, null, or omitted")
     }
     const idx = anchorPath.findIndex((t) => t.id === rawSince)
-    if (idx < 0) {
+    if (idx < first) {
       throw new RangeError(`host.state.diff: node #${rawSince} is not on this branch`)
     }
     return diffFrom(stateAtTurnIndex(idx))
@@ -175,7 +188,7 @@ export const stageView = (opts: StageViewOptions) => {
     anchorNodeId,
     lore: opts.lookup?.snapshot(),
     history:
-      opts.anchorPath && evidence && (!opts.transcript || transcript.length)
+      opts.anchorPath && evidence
         ? {
             recent: recentTurns,
             window,

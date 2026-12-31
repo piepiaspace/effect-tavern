@@ -26,7 +26,9 @@ import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { ExternalStageToolsRef, ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { ExternalEvidence } from "../external-evidence.ts"
+import type { Boundary } from "../card.ts"
 import type { State as Paths } from "../cond.ts"
+import { memoryEpoch } from "../epoch.ts"
 import { checkLeads, type LookupLeads } from "./leads.ts"
 import { lookupCommit } from "./lookup-commit.ts"
 import { hostApi } from "./prompts.ts"
@@ -90,7 +92,8 @@ export interface PrepareTurnInput {
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
   readonly seed: number
-  readonly boundary: boolean
+  /** The boundary the turn opens on: none of `path` is its scene, and after a reset none of it can be looked up. */
+  readonly boundary: Boundary | undefined
   /** Whether the turn recalls (the plan's `lookup`): the decision model's and the lookup model's choice of lore and
    *  notes. Without it, the turn still takes what the player invoked and what the gate offers, with no call. */
   readonly recall: boolean
@@ -454,7 +457,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           messages,
           host: {
             anchorNodeId,
-            anchorPath: deps.sources?.history === false ? undefined : path,
+            ...(deps.sources?.history !== false && {
+              anchorPath: path,
+              transcript: memoryEpoch(path, args.boundary),
+            }),
             activeWindowIds: args.activeWindowIds,
             state: deps.sources?.state === false ? undefined : openState,
             compiled: compiledState,

@@ -207,7 +207,7 @@ it.effect("after a boundary recall reads what the turn told alone, never the sce
       { model: wire },
     )
     const text = (turnNarrative?: readonly string[]) => {
-      const doc = lookupDocument({ ...read, boundary: true, ...(turnNarrative && { turnNarrative }) }, false)
+      const doc = lookupDocument({ ...read, boundary: "chapter", ...(turnNarrative && { turnNarrative }) }, false)
       return doc
         ? JSON.stringify(
             doc(wire, storyInvocation({ hat: () => undefined }, "lookup", wire, { execution: "direct" }).invocation),
@@ -255,7 +255,7 @@ it.effect(
       yield* Stream.runDrain(
         S.perform({ kind: "setNote", node: t1, key: SLEEVE.key, summary: SLEEVE.summary, body: SLEEVE.text }),
       )
-      const ch2 = laid(S, { text: "十年后。" }, t1, { boundary: true }).node!.id
+      const ch2 = laid(S, { text: "十年后。" }, t1, { boundary: "chapter" }).node!.id
 
       const walked = yield* outcome(S.perform({ kind: "advance", parent: ch2, action: { type: "walk" } }))
       assert.deepEqual(

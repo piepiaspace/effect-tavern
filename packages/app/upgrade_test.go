@@ -32,6 +32,8 @@ func TestUpgradeV48(t *testing.T) {
 		t.Fatal(err)
 	}
 	scanner := bufio.NewScanner(requests)
+	// one bulk write carries every card body it moves
+	scanner.Buffer(nil, 16<<20)
 	for scanner.Scan() {
 		w := httptest.NewRecorder()
 		serveDB(w, httptest.NewRequest("POST", "/__db", bytes.NewReader(scanner.Bytes())))

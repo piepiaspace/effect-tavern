@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
+import { extractNodeText } from "../src/sqlite-search.ts"
 
 interface TestNode {
   id: NodeId
@@ -119,4 +120,40 @@ test("search index stays consistent across amend, checkout, drop, story delete, 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("a chat turn is found by every line the player put in it, never by its reasoning, its tools or an attachment", () => {
+  const put = (mode: string, text: string, more: object = {}) => ({ mode, input: { text, ...more } })
+  const got = extractNodeText({
+    input: { text: "改第三章" },
+    steps: [
+      {
+        parts: [
+          { type: "reasoning", text: "暗自盘算" },
+          { type: "text", text: "在改。" },
+          { type: "tool-call", call: { name: "drafts.edit", input: { text: "入参" }, output: "回执" } },
+        ],
+      },
+      {
+        inputs: [
+          put("steer", "先别动灯塔守则", { attachments: [{ name: "tide.txt", text: "附件正文" }] }),
+          put("steer", " "),
+        ],
+        parts: [{ type: "text", text: "停下。" }],
+      },
+      { inputs: [put("followUp", "再补一段潮汐表")], parts: [] },
+    ],
+  })
+  assert.deepEqual(got, {
+    text: "改第三章\n先别动灯塔守则\n再补一段潮汐表",
+    note: "",
+    prose: "在改。\n\n停下。",
+    told: "",
+    isTurn: 1,
+  })
+  // an opening of attachments alone leaves no blank line before what was steered in
+  assert.equal(
+    extractNodeText({ input: { text: "" }, steps: [{ inputs: [put("steer", "停")], parts: [] }] }).text,
+    "停",
+  )
 })

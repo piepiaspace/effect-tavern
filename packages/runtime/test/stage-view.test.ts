@@ -76,7 +76,7 @@ test("a theater's search, read, recent and window all stop at the passage bounda
     { id: 8, prose: "Dock at noon." },
     { id: 9, prose: "Dock at midnight." },
   ])
-  const turns = path.map((t) => (t.id === 8 ? { ...t, boundary: true as const } : t))
+  const turns = path.map((t) => (t.id === 8 ? { ...t, boundary: "chapter" as const } : t))
   const view = stageView(publicMaterial({ anchorPath: turns, evidence }, {}))
   const capabilities = new Set(["history"] as const)
   const host = createOffstageHost({ view, capabilities }).tools
@@ -101,5 +101,5 @@ test("a theater's search, read, recent and window all stop at the passage bounda
   await assert.rejects(call("history.window", 6), /not on this branch/)
   assert.deepEqual(view.history!.windowInfo(), { totalTurns: 2, activeFromNodeId: null, outsideTurnCount: 2 })
   assert.deepEqual(Object.keys(stageTools("theater", view, capabilities)).sort(), ["history_read", "history_search"])
-  assert.equal(stageView(publicMaterial({ anchorPath: turns, evidence }, { boundary: true })).history, undefined)
+  assert.equal(stageView(publicMaterial({ anchorPath: turns, evidence }, { boundary: "chapter" })).history, undefined)
 })

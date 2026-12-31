@@ -15,6 +15,7 @@ import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.t
 import { EXTERNAL_MCP_SQL, MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
 import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
+import { migratePassageBoundary } from "./sqlite-passage-boundary.ts"
 import { ATTACHMENT_REF_SQL, NOTE_REF_SQL, TOOL_REF_SQL } from "./sqlite-refs.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
@@ -279,6 +280,9 @@ const steps: readonly UpgradeStep[] = [
       where json_extract(json, '$.secret') not in (select id from secret);
       drop table if exists decision;`),
   },
+  // v53 -> v54: a passage's boundary is a `chapter` or a `reset`, on every node and card revision; what a player said
+  // while a free chat's turn ran is found by search
+  { run: migratePassageBoundary },
 ]
 
 export const latest = baseline + steps.length

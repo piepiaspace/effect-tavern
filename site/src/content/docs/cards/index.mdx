@@ -73,15 +73,16 @@ Every card has an `id` and the lists `fiction`, `greetings`, `lore` and `guard`;
 
 **Lore layers and sections.** `layers` hold truths that are revealed gradually. `unlock` sets how many layers are unlocked and never goes back down. `offer` decides whether the next one may be revealed this turn. `sections` hold background material to look up when needed. Give every entry and section a clear title. Entries can also have a summary, so a search can tell what to read.
 
-**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state, and `end: true` ends the story there. `boundary: true` starts a new act—here is what resets and what carries across a chapter break:
+**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state, and `end: true` ends the story there. `boundary` closes what came before. Use `chapter` for a new act the story remembers across, and `reset` for a time loop or a new life, where the models remember nothing earlier. Anything that should survive a `reset` goes in `state`.
 
-| Context | Across `boundary: true` |
-| --- | --- |
-| Dialogue history (the recent transcript) | Reset for the new act |
-| `window` lore residency and recent echo motifs | Reset |
-| `state` and `lore` unlock floors | Kept across the full branch path |
-| `permanent` lore residency | Kept |
-| Branch `notes` | Already-written notes remain recallable; `pipeline: { dream: false }` stops new automatic dreams |
+| Context | `boundary: chapter` | `boundary: reset` |
+| --- | --- | --- |
+| Dialogue history (the recent transcript) | Starts again | Starts again |
+| `window` lore residency and recent echo motifs | Reset | Reset |
+| `state` and `lore` unlock floors | Kept across the full branch path | Kept across the full branch path |
+| `permanent` lore residency | Kept | Kept |
+| Branch `notes` | Already-written notes remain recallable; `pipeline: { dream: false }` stops new automatic dreams | Not carried over |
+| Looking up earlier turns | Still possible | Not possible |
 
 **Storybook.** A knot is entered only through a divert (start knots are active from the opening) and stays active, turn after turn, until one of its own diverts fires. A divert's `when` reads each turn's state and events, and an event holds only on the turn that emits it, so a divert waiting on an event fires only from a knot already active on that turn. An end knot is reached the same way, through a divert. A knot's own `when` never moves the story: it only decides whether an active knot's brief reaches the narrator this turn.
 

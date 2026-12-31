@@ -15,6 +15,7 @@ import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { dreamOn, dreamSlice } from "../../capabilities/dream.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
+import { memoryEpoch } from "../../epoch.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import { bound } from "../bind.ts"
@@ -55,13 +56,15 @@ export const dreamerFor = (
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
       if (!dreams(base) || !standsFor.transcript(node) || !fresh.length || story.tried.has(base)) return
-      if (!node.boundary) {
+      // a chapter's close is dreamt at once; a reset leaves nothing behind it to keep
+      if (node.boundary !== "chapter") {
         // or the window's cut (derived.ts `absolute`, where notes turn dormant: pre-turn.ts) has passed a fresh turn
         const exitedWindow = () => branch.indexOf(fresh[0]) < scene.derived.at(branch).window().absolute
         if (freshTokens(fresh) < DREAM_AFTER_TOKENS && !exitedWindow()) return
-        const last = branch.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))
-        if (last >= 0 && !branch[last].dreamt) {
-          const since = branch.slice(last + 1)
+        const own = memoryEpoch(branch)
+        const last = own.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))
+        if (last >= 0 && !own[last].dreamt) {
+          const since = own.slice(last + 1)
           if (!since.some((t) => t.boundary) && freshTokens(since) < RETRY_AFTER_TOKENS) return
         }
       }

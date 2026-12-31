@@ -6,7 +6,7 @@ import { ExecutionMode } from "../plan.ts"
 import { Effect, Option, Schema } from "effect"
 import { assemble, prepareCard } from "../assembly.ts"
 import { requestedBudget, WindowRequest } from "../budget.ts"
-import { Card } from "../card.ts"
+import { Card, type Boundary } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
 import { LookupLeads } from "../context-engine/leads.ts"
@@ -75,9 +75,10 @@ export const LookupOutput = /* @__PURE__ */ (() =>
 export type LookupOutput = typeof LookupOutput.Type
 
 /** A lookup over compiled handles: the engine it runs in, the card's derived view at the branch and its lore, the
- *  branch (its last turn the one the turn follows) and the notes in force there, and the turn: its seed, whether it
- *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, what its own steps told before its prose,
- *  its prose when its command set it down, the state and events it opens at, and what it already reads (what the player invoked, or a rerun's own). */
+ *  branch (its last turn the one the turn follows) and the notes in force there, and the turn: its seed, the boundary it
+ *  opens on (no window; after a reset, no past), whether it recalls (the plan's `lookup`), its line, what its own steps
+ *  told before its prose, its prose when its command set it down, the state and events it opens at, and what it already
+ *  reads (what the player invoked, or a rerun's own). */
 export interface LookupAt {
   readonly execution?: ExecutionMode
   readonly leads?: LookupInput["leads"]
@@ -87,7 +88,7 @@ export interface LookupAt {
   readonly path: readonly Turn[]
   readonly notes: Notes
   readonly seed: number
-  readonly boundary: boolean
+  readonly boundary: Boundary | undefined
   readonly recall: boolean
   readonly input: Input
   readonly turnNarrative?: readonly string[]
@@ -179,7 +180,7 @@ export const compileLookupWith = (input: LookupInput, preparePure: ((source: str
       path,
       notes,
       seed: input.seed ?? (anchor === null ? 0 : anchor + 1),
-      boundary: false,
+      boundary: undefined,
       recall: true,
       execution: input.execution,
       leads: input.leads,

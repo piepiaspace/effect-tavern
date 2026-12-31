@@ -100,12 +100,18 @@ The independent installation budget (`GET /budget`, field `ceiling`) bounds rece
 - Cuts land on fixed `8,192`-token path marks (falling back to the exact exchange cut only when the mark would retain under half the ceiling), never splitting a turn or interlude. Between stride jumps, the message prefix stays byte-identical.
 - `Budget` decides **what the model reads** (and drives `window` residency and note dormancy in `handbook/context-engine`). Provider prefix caching (`handbook/models-and-hats`) decides **what reading it costs** and never moves the cut.
 
-## Passage `boundary: true` resets
+## Passage `boundary`: `chapter` and `reset`
 
-| Scope                                                              | At a `boundary: true` transition node                                                              |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `projectModelTranscript` & `lookup` prior scene                    | Opens a new transcript epoch at the transition node                                                |
-| `residency: "window"` lore                                         | Evicted (`permanent` stays; `turn` expires each turn)                                              |
-| World `state`, `derived`, `lore` unlock floors, `StoryContextPort` | Keep folding across the full branch; earlier turns stay searchable                                 |
-| Branch `Notes`                                                     | Kept; notes citing pre-boundary turns turn dormant and become recallable                           |
-| Automatic `Dream`                                                  | Triggers a check regardless of the `16,000`-token threshold (when `offstage` and `dream` are open) |
+A `chapter` closes the recent transcript, and the story remembers what came before. A `reset` closes the memory with it (a time loop, a new life): what the card keeps on purpose is all that crosses. `epoch.ts` holds both views, `transcriptEpoch` (since the last boundary of either kind) and `memoryEpoch` (since the last `reset`). Both already count on the transition node itself, while it is being written.
+
+| Scope                                                                             | `boundary: chapter`                                                                           | `boundary: reset`                                                                |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `projectModelTranscript`, `lookup` prior scene, motifs, what a `theater` may read | Start again at the transition node                                                            | Start again at the transition node                                               |
+| `residency: "window"` lore                                                        | Evicted (`permanent` stays; `turn` expires each turn)                                         | Evicted (`permanent` stays; `turn` expires each turn)                            |
+| World `state`, `derived`, `lore` unlock floors                                    | Keep folding across the full branch                                                           | Keep folding across the full branch                                              |
+| Branch `Notes`                                                                    | Kept; notes citing earlier turns turn dormant and become recallable                           | None carried over, not even as dormant; a key written again starts afresh        |
+| History probes (`history_*`, `host.history.*`)                                    | Earlier turns stay readable                                                                   | Earlier turns are refused and never found                                        |
+| `state_diff`, `host.state.diff`                                                   | Any earlier turn on the branch                                                                | From the state the transition node opened on; an earlier turn is refused         |
+| Automatic `Dream`                                                                 | Checked at once, whatever the `16,000`-token threshold (when `offstage` and `dream` are open) | Counts from the transition node; turns left unkept before it never enter a slice |
+
+An earlier node opened in the Inspector still shows the notes in force there.

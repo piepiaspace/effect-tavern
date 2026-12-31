@@ -6,11 +6,14 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { Database as PageDatabase } from "../web/sqlite.ts"
+import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { open } from "../../server/src/data.ts"
+import { library } from "../../server/src/library.ts"
 import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { withTempDir } from "../../server/test/helpers.ts"
 import { asV34, seedV34 } from "../../server/test/v34.ts"
-import { CARDS_MOVED, checkV48, V52_MOVED, V53_MOVED } from "./upgrade-v48.ts"
+import { CARDS_MOVED, checkV48, looping, seedV53, V52_MOVED, V53_MOVED, V54_MOVED } from "./upgrade-v48.ts"
 
 type Call = { mode: string; sql: string; params?: never[] }
 const reply = (db: Database, c: Call) => {
@@ -27,7 +30,7 @@ const reply = (db: Database, c: Call) => {
   return JSON.stringify({ changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) })
 }
 
-test("v48, v51 and v52 cross six times each with populated cards and preserve JSON types and hashes", () => {
+test("v48, v51, v52 and v54 cross a fixed number of times with populated cards and preserve JSON types and hashes", () => {
   const db = new Database(":memory:")
   try {
     checkV48((body) => reply(db, JSON.parse(body)))
@@ -35,6 +38,39 @@ test("v48, v51 and v52 cross six times each with populated cards and preserve JS
     db.close()
   }
 })
+
+test("a v53 library opens at v54: its cards decode and stand clean on their anchors, and a steered line is found", () =>
+  withTempDir("tavern-app-v54-", (dir) => {
+    const file = join(dir, "library.db")
+    open(file).close()
+    const db = new Database(file)
+    db.exec("pragma foreign_keys = on")
+    seedV53(db, 2, 1)
+    db.exec("pragma user_version = 53")
+    db.close()
+    const data = open(file)
+    try {
+      const lib = library({ data })
+      for (const id of ["loop-0", "loop-1"].map((s) => CardId.make(s))) {
+        assert.equal(lib.checkpoints.get("card", id).standing.status, "clean")
+        const card = decodeCard({ id, ...(data.cards.get(id) as object) })
+        assert.deepEqual(
+          card.passages?.map((p) => p.boundary),
+          ["chapter", undefined, undefined],
+        )
+      }
+      // what v53 let a card say is refused whole now, never read as one of the two
+      assert.throws(() => decodeCard({ id: "loop-0", ...looping("轮回", true) }), /boundary/)
+      for (const words of ["先别动灯塔守则", "潮汐"])
+        assert.deepEqual(
+          data.chats.search(words).map(({ id, kind, count }) => ({ id, kind, count })),
+          [{ id: 2, kind: "input", count: 1 }],
+        )
+      assert.deepEqual(data.chats.search("暗自盘算"), [])
+    } finally {
+      data.close()
+    }
+  }))
 
 /** A v34 library with `chats` stories on the built-in free-chat card, three nodes each, and one on a player's card. */
 const v34 = (file: string, chats: number) => {
@@ -138,7 +174,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
       assert.equal(throughV47 - throughV45, 12)
-      const tailLen = CARDS_MOVED.length + V52_MOVED.length + V53_MOVED.length
+      const tailLen = CARDS_MOVED.length + V52_MOVED.length + V53_MOVED.length + V54_MOVED.length
       const [v48, v50, moves] = [
         modes.slice(throughV47, -(tailLen + 4)),
         modes.slice(-(tailLen + 4), -tailLen),
@@ -146,7 +182,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ]
       assert.deepEqual(v48, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
       assert.deepEqual(v50, ["exec", "exec", "rows", "exec"])
-      assert.deepEqual(moves, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED])
+      assert.deepEqual(moves, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED, ...V54_MOVED])
       return throughV35
     })
     assert.equal(counts[0], counts[1])

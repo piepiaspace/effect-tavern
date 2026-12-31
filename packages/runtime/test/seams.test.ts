@@ -342,7 +342,7 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   committed(s.perform({ kind: "setNote", node: root, key: "笔记/已丢失", summary: "gone", body: missingBody }))
   // Simulate GC removing missingHash from CAS
   bodies.delete(missingHash)
-  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: "chapter" }).node!.id
   const t2 = (
     await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查笔记。" } })))
   ).id

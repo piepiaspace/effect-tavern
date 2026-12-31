@@ -30,4 +30,4 @@ Inspect these cards in progressive order for Idiomatic YAML patterns:
 - **`packages/runtime/test/cards/wuxia.yaml`** — Adventure & memory (`x-prompt` combat and `bond` events, 3-layer `lore`, nested `scene` object, `x-fold: append` roster, `over`, `guard`).
 - **`packages/runtime/test/cards/yandao.yaml`** — Novel / ensemble card (standing perspective entry, greeting `patches` + `events` opening a turn-1 lore window, append chronicle).
 - **`samples/ferry/ferry.yaml`** — Bundled media directory card (state-gated portraits, after-paragraph illustrations, audio track theater, `inline` signboard with `tavern.media` + lightbox).
-- **`samples/life-of-pi/life-of-pi.yaml`** — Multi-day time loop (`passages` with `boundary: true` and `end: true`, append-only day log counted by `logic.derive`, `logic.normalize` clock lock).
+- **`samples/life-of-pi/life-of-pi.yaml`** — Multi-day time loop (`passages` with `boundary: reset` and `end: true`, append-only day log counted by `logic.derive`, `logic.normalize` clock lock).

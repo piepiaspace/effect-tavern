@@ -241,7 +241,7 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
     /<notes>\n/,
   )
   // After a chapter boundary, #0 is outside the active window so the note is dormant and shown in <notes>.
-  const ch2 = laid(s, { text: "Chapter two." }, root, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "Chapter two." }, root, { boundary: "chapter" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "Ask about exits." } })))
   const lookup = asked.filter((c) => readStage(c).phase === "lookup")
   assert.equal(lookup.length, 2)
@@ -338,7 +338,7 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
   })
   const card: Card = {
     ...chat,
-    passages: [{ when: { all: [] }, boundary: true, note: "Act two." }],
+    passages: [{ when: { all: [] }, boundary: "chapter", note: "Act two." }],
   }
   let dropNarrate = false
   const s = makeSession({
@@ -356,7 +356,7 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
   const endOfAct = (
     await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Cross the gate." } })))
   ).id
-  assert.equal(s.log.nodes.get(endOfAct)!.boundary, true)
+  assert.equal(s.log.nodes.get(endOfAct)!.boundary, "chapter")
 
   dropNarrate = true
   const events = s.prepareDream(endOfAct)
@@ -1010,7 +1010,7 @@ test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note
   assert.equal(s.log.nodes.get(t2)!.recalledNotes, undefined)
 
   // Cross a boundary so t1 slides out of the active narrate window
-  const ch2 = laid(s, { text: "数月后，中秋将至。" }, t2, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "数月后，中秋将至。" }, t2, { boundary: "chapter" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "去赴林晚的约。" } })))
   const t3 = s.log.head!
 
@@ -1075,7 +1075,7 @@ test("step 4 decision model: dormant note joins buildLookupQuestions and deliver
     s.perform({ kind: "setNote", node: root, key: "约定/青玉扣", summary: "中秋茶楼信物", body: "青玉扣上刻着竹叶。" }),
   )
   wrote(s.perform({ kind: "setNote", node: root, key: "地点/北门", summary: "北门紧闭", body: "北门夜里落锁。" }))
-  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: "chapter" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "摸出玉扣去茶楼。" } })))
   const t = s.log.head!
 
@@ -1121,7 +1121,7 @@ test("lookup can read dormant notes in the sandbox and commit recallNotes", asyn
       s.perform({ kind: "setNote", node: root, key: `笔记/n${i}`, summary: `摘要 ${i}`, body: `正文内容第 ${i} 条。` }),
     )
   }
-  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: "chapter" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查第17条。" } })))
   const t = s.log.head!
 
@@ -1226,7 +1226,7 @@ test("a new boundary bypasses automatic dream backoff without 8000 new tokens", 
   const root = laid(t.s, { text: LONG }).node!.id
   await assert.rejects(t.run(t.s.prepareDream(root)))
   broken = false
-  const next = laid(t.s, { text: "下一章" }, root, { boundary: true }).node!.id
+  const next = laid(t.s, { text: "下一章" }, root, { boundary: "chapter" }).node!.id
   await t.run(t.s.prepareDream(next))
   assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
 })

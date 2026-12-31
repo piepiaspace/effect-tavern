@@ -148,10 +148,16 @@ export const Greeting = Schema.Struct({
 })
 export type Greeting = typeof Greeting.Type
 
+/** What a passage closes behind it. `chapter`: the recent transcript starts again, and the story remembers what came
+ *  before (its notes, its history to look up). `reset`: nothing before it is remembered at all; only what the card keeps
+ *  on purpose (state, permanent lore, unlock floors) goes on. epoch.ts `transcriptEpoch`, `memoryEpoch`. */
+export const Boundary = Schema.Literals(["chapter", "reset"])
+export type Boundary = typeof Boundary.Type
+
 export const Passage = Schema.Struct({
   ...nodeFields,
   when: Cond,
-  boundary: Schema.optionalKey(Schema.Boolean), // opens a new transcript window (a chapter break); state folds on
+  boundary: Schema.optionalKey(Boundary), // what of the story before it is still read; state folds on
   end: Schema.optionalKey(Schema.Boolean),
 })
 export type Passage = typeof Passage.Type

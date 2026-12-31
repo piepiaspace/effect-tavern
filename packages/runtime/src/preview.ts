@@ -32,7 +32,7 @@ import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, unfilled } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
-import { boundaryIndex } from "./projection.ts"
+import { boundaryIndex } from "./epoch.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
 import { evaluateCondition, labels } from "./phrase.ts"
 import { packUnder, personaUnder, type PackUnder, type PersonaUnder } from "./preview-under.ts"
@@ -418,7 +418,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const recall = recallable(
     {
       path: basePath,
-      boundary: false,
+      boundary: undefined,
       recall: true,
       input: { ...input, invoke: invokedIds },
       resources,

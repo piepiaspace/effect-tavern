@@ -211,7 +211,7 @@ passages:
       光点如退潮般轻轻散开。在无数次重演把这段记忆磨旧之前，公元2148年的这一页，停在了刚刚好的地方。
   # Restart variant A — A day of heavy probing leaves a subtle hitch on the next morning
   - when: { all: [{ path: 钟点, op: gte, value: 24 }, { path: 今日试探, op: gte, value: 3 }] }
-    boundary: true
+    boundary: reset
     patches:
       - &clock { op: replace, path: /钟点, value: 7 }
       - &probes { op: replace, path: /今日试探, value: 0 }
@@ -243,12 +243,12 @@ passages:
         - { path: 钟点, op: gte, value: 24 }
         - { path: derived.周目, op: gte, value: 2 }
         - { path: 今日试探, is: 0 }
-    boundary: true
+    boundary: reset
     patches: [*clock, *probes, *glitch, { op: add, path: /往日/-, value: 默契 }]
     text: *morning
   # Plain reset — End of day 1, or a lightly probed day: the exact opening prose, byte-for-byte
   - when: { path: 钟点, op: gte, value: 24 }
-    boundary: true
+    boundary: reset
     patches: [*clock, *probes, *glitch, { op: add, path: /往日/-, value: 平常 }]
     text: *morning
 lore:

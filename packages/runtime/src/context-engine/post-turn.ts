@@ -2,7 +2,7 @@ import { makeEvidenceLedger, type CapabilityPack } from "../agents/index.ts"
 import { openWork } from "../story-agents.ts"
 // Post-turn & sleep off-stage work: the motifs of the recent scenes, and a dream's answer.
 import { Effect, Schema } from "effect"
-import { epoch } from "../projection.ts"
+import { memoryEpoch, transcriptEpoch } from "../epoch.ts"
 import type { Turn } from "../journal.ts"
 import { ModelRouter, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
@@ -118,7 +118,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
     Effect.gen(function* () {
       const { path, node, pre } = args
       const router = yield* ModelRouter
-      const history = recentScenes(epoch(path))
+      const history = recentScenes(transcriptEpoch(path))
       const { invocation, about } = yield* openWork(router, "motifs", { slot: "direct" })
       const document = askAt(pre, node.input, { stage: "direct", sleep: "motifs", history })
       const out = yield* invocation.run(router.object("direct", MotifsOutput, (m) => document(m, invocation), about))
@@ -164,6 +164,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         host: {
           anchorNodeId: node.id,
           anchorPath: path,
+          transcript: memoryEpoch(path),
           notes: deps.sources?.notes === false ? undefined : notes,
           state: deps.sources?.state === false ? undefined : state,
           compiled: compiledState,

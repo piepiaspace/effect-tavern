@@ -115,7 +115,7 @@ const story = () => {
     const root = laid(S, { text: "开局。" }).node!.id
     const t1 = (yield* go(S.perform({ kind: "advance", parent: root, input: { text: "收下袖扣。" } }))).node.id
     yield* Stream.runDrain(S.perform({ kind: "setNote", node: t1, ...SLEEVE }))
-    const ch2 = laid(S, { text: "十年后，旅馆。" }, t1, { boundary: true }).node!.id
+    const ch2 = laid(S, { text: "十年后，旅馆。" }, t1, { boundary: "chapter" }).node!.id
     yield* Stream.runDrain(S.perform({ kind: "setNote", node: ch2, ...HERE }))
     at.docs.length = 0
     const walk = (parent: NodeId, pick: Pick) => {

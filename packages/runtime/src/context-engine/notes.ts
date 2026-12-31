@@ -1,9 +1,10 @@
 // Plane 2: what a branch has learned, as keyed notes. A node carries only the changes made on it (`Turn.noteOps`); the
-// notes in force anywhere are those changes folded from the root, so a branch inherits its ancestors' notes, overrides
-// them by key and never sees a sibling's. Bodies live apart, by content hash (StoryContextPort), shared by every branch.
+// notes in force anywhere are those changes folded from where its memory starts (epoch.ts `memoryEpoch`: the root, or
+// the last reset), so a branch inherits its ancestors' notes, overrides them by key and never sees a sibling's. Bodies live apart, by content hash (StoryContextPort), shared by every branch.
 import { Schema } from "effect"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
+import { memoryEpoch } from "../epoch.ts"
 import { Rejected } from "../rejected.ts"
 import { hashUtf8, type ObjectId } from "../storage.ts"
 import { foldAscii, matchesTerms, searchTerms, utf8Bytes } from "./evidence.ts"
@@ -80,7 +81,7 @@ export const makeNoteFold = () => {
   const byTurn = new WeakMap<Turn, Prefix>()
   return (path: readonly Turn[]): Notes => {
     let at = base
-    for (const t of path) {
+    for (const t of memoryEpoch(path)) {
       if (!t.noteOps?.length) continue
       const hit = byTurn.get(t)
       if (hit?.prev === at) at = hit
@@ -136,7 +137,7 @@ export const cleanKey = (raw: string): string =>
     .join("/")
 
 /** What writing `draft` on the last node of `path` does. A note cites the turns it came from, and every one must be on
- *  this branch: one without a source, or with a sibling's, is refused. */
+ *  this branch and still remembered: one without a source, or with a sibling's or one from before a reset, is refused. */
 export const planUpsert = (path: readonly Turn[], notes: Notes, draft: NoteDraft): NotePlan => {
   const anchor = path.at(-1)
   if (!anchor) throw new Rejected({ message: "a note needs a turn to stand on" })
@@ -152,7 +153,7 @@ export const planUpsert = (path: readonly Turn[], notes: Notes, draft: NoteDraft
   if (Array.from(summary).length > MAX_SUMMARY_CHARS)
     throw new Rejected({ message: `"${key}": the summary is longer than ${MAX_SUMMARY_CHARS} characters` })
   if (!draft.turnRefs.length) throw new Rejected({ message: `"${key}": turnRefs is empty` })
-  const own = new Map(path.map((t) => [t.id as number, t.id]))
+  const own = new Map(memoryEpoch(path).map((t) => [t.id as number, t.id]))
   const refs = [...new Set(draft.turnRefs)].map((ref) => {
     const id = own.get(ref)
     if (id === undefined) throw new Rejected({ message: `"${key}": turn #${ref} is not on this branch` })

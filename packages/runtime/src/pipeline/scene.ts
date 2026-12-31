@@ -14,6 +14,7 @@ import { NodeId } from "../ids.ts"
 import { prose as proseOf, type Input, type RecordFact } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
+import { memoryEpoch } from "../epoch.ts"
 import { Rejected } from "../rejected.ts"
 import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
@@ -128,8 +129,9 @@ export const sceneFor = (
       settleTurn: derived.settleTurn,
       // of the state being read, which a turn's own action or its record may have moved past the branch's
       derived: here.context(state).derived as Readonly<Record<string, unknown>>,
-      notes: here.notes(),
+      notes: here.notes(node.boundary),
       anchorPath: path,
+      transcript: memoryEpoch(path, node.boundary),
       activeWindowIds: new Set(node.boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
       evidence: contextEngine.evidence,
     }

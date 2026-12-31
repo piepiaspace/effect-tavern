@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { ContextEngine } from "../../context-engine/index.ts"
 import { recentScenes } from "../../context-engine/shared.ts"
-import { epoch } from "../../projection.ts"
+import { transcriptEpoch } from "../../epoch.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
 import type { Events } from "../../session.ts"
@@ -33,7 +33,7 @@ export const motifsFor = (
     if (!standsFor.motifs(node) || node.over || !planAt(nodeId).offstage) return
     // motifs are the wording prose keeps reaching for: they count and read prose alone (context-engine/shared.ts
     // `recentScenes`), and a step that wrote none, its interlude included, is passed over
-    if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
+    if (recentScenes(transcriptEpoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.polished === undefined && !calls.hasDecision()) return
     // nobody asked for this pass, so with no model to run on it is not begun

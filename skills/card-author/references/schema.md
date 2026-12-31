@@ -61,10 +61,10 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
   - `patches`: RFC 6902 ops opening node `0` over `state.initial`; `events` reach turn 1's `gate`. Record reruns never overwrite them.
   - Static opening: `text` alone commits verbatim at zero token cost.
   - Dynamic opening: `note` (or player `--note` / `x-start` fields) runs `narrate` over the opened state.
-- **`passages`**: `[{ when: Cond, text?, note?, patches?, events?, boundary?: boolean, end?: boolean }]`.
+- **`passages`**: `[{ when: Cond, text?, note?, patches?, events?, boundary?: "chapter" | "reset", end?: boolean }]`.
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
   - Patches assign values rather than computing counters: append an entry (`{ op: add, path: /days/-, value: … }`) and count it in `logic.derive`.
-  - `boundary: true` starts a new transcript epoch (see boundary reset rules under `pipeline` in §8).
+  - `boundary: chapter` starts a new chapter: the recent transcript begins again, and earlier notes and turns can still be recalled. `boundary: reset` starts a new life, for a time loop or a rebirth: the models remember nothing before it, so whatever should cross goes in `state`. Omit it to go on in the same chapter (what each keeps: under `pipeline` in §8).
   - `end: true` terminates the story at the passage node (`over: "passage"`).
 
 ### 4. `state`, `logic` & `over`
@@ -140,10 +140,12 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
   - Every switch is a boolean: `true` opens the stage, `false` closes it, and an omitted one inherits. A card does not choose how a stage runs. A stage loops over read-only probes when its role has a pack open for that work and its model takes tools, and is one call otherwise; both are the player's, in Agent settings.
   - **Two-phase plan freeze:** resolved once per turn _after_ `logic.act` and pure `when` diverts settle, so stepping into a knot with `narrate: true` narrates on that same turn. Active knots setting different switches for one stage refuse the turn before writing (`knot-pipeline-conflict`).
   - **Precedence:** `story → command → active knots → card → default`. An in-place retry keeps the plan it froze, subject to the story’s current shutdowns. A reword or edit keeps the original lookup facts and resolves a fresh plan.
-  - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation (which otherwise triggers at 16,000 fresh tokens, when unkept turns exit the recent transcript ceiling, or at a boundary).
-  - **Across a `boundary: true` passage:**
-    - **Resets:** narrator transcript window, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
-    - **Keeps:** `state` fold, `lore` monotone unlock floors, `permanent`-resident lore, and all already-committed branch notes (`dream: false` stops automatic note consolidation, not recall of notes already written).
+  - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation (which otherwise triggers at 16,000 fresh tokens, when unkept turns exit the recent transcript ceiling, or at a `chapter` boundary).
+  - **Across a passage's `boundary`:**
+    - **Both reset:** narrator transcript window, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
+    - **Both keep:** `state` fold, `lore` monotone unlock floors, and `permanent`-resident lore.
+    - **`chapter` also keeps:** all already-committed branch notes and the history to look up (`dream: false` stops automatic note consolidation, not recall of notes already written).
+    - **`reset` also ends:** notes, history lookups, state diffs and background note consolidation, from the passage's own prose on. A card that wants a trace to survive writes it itself, as `samples/life-of-pi` appends each day to `/往日`.
 
 ---
 

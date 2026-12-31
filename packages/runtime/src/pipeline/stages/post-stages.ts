@@ -9,7 +9,7 @@ import { textOf } from "../../journal.ts"
 import { executePolish, planPolish, type PolishInput } from "../../capabilities/polish.ts"
 import { standingContextOf } from "../../capabilities/prompt.ts"
 import { judgeTheaters } from "../../capabilities/theater.ts"
-import { epoch } from "../../projection.ts"
+import { transcriptEpoch } from "../../epoch.ts"
 import { recentScenes } from "../../context-engine/shared.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
@@ -66,7 +66,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         guard: card.guard.filter((rule) => rule.trim()).map(named),
         // the echo scan is about the wording of prose: the last scenes with prose, never an interlude, and a run of
         // steps that wrote none does not push them out
-        recentProse: (t.boundary ? [] : recentScenes(epoch(chain(t.parent)))).map((s) => s.prose),
+        recentProse: recentScenes(transcriptEpoch(chain(t.parent), t.boundary)).map((s) => s.prose),
         echoWhitelist: [
           ...Object.values(resolved.names),
           ...resolved.entries.flatMap((e) => (e.title ? [e.title] : [])),

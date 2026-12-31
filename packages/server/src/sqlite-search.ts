@@ -1,9 +1,10 @@
 // Extracted node text projection and FTS5 trigram search over conversation lines. A story node's searchable text is
 // its player's line, its note, its prose and what it told (runtime history.ts `historyOf`: its pre's and acts'
 // narrative, its facts when it wrote no prose), so a step with no prose is found by what happened in it. A free chat's
-// node (runtime chat.ts `ChatTurn`) is its line, its note and the text of its steps (`chatTurnProse`), and tells nothing. The line of a turn that failed or
-// was never narrated is found too, unlike in-story search (it reads the transcript): the timeline shows that line on
-// its node, so a hit leads to what the player sees there.
+// node (runtime chat.ts `ChatTurn`) is its line with those the player put in while it ran, its note and the text of its
+// steps (`chatTurnProse`), and tells nothing: never its reasoning, its tools' arguments and results, or an attachment.
+// The line of a turn that failed or was never narrated is found too, unlike in-story search (it reads the transcript):
+// the timeline shows that line on its node, so a hit leads to what the player sees there.
 import { chatTurnProse, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -20,8 +21,12 @@ export interface NodeText {
   told: string
   isTurn: 0 | 1
 }
+/** A chat turn's opening line, then every line steered into it or queued behind it, one a line. */
+const chatLines = (opening: string, steps: ChatTurn["steps"]) =>
+  [opening, ...steps.flatMap((s) => (s.inputs ?? []).map((i) => i.input.text))].filter((s) => s.trim()).join("\n")
+
 /** Extract searchable plain text and turn flag from an in-memory node, a story's `Turn` or a chat's `ChatTurn` (the
- *  one with `steps`); the v21 backfill, told v33 and the v35 chat migration write the same. */
+ *  one with `steps`); the v21 backfill, told v33, the v35 chat migration and v54's steered lines write the same. */
 export const extractNodeText = (node: unknown): NodeText => {
   const n = node as {
     input?: { text?: unknown; note?: unknown; invoke?: unknown }
@@ -32,7 +37,10 @@ export const extractNodeText = (node: unknown): NodeText => {
   const text = typeof input?.text === "string" ? input.text : ""
   const note = typeof input?.note === "string" ? input.note : ""
   const isTurn: 0 | 1 = isTurnInput(input) ? 1 : 0
-  if (Array.isArray(n.steps)) return { text, note, prose: chatTurnProse(node as ChatTurn), told: "", isTurn }
+  if (Array.isArray(n.steps)) {
+    const chat = node as ChatTurn
+    return { text: chatLines(text, chat.steps), note, prose: chatTurnProse(chat), told: "", isTurn }
+  }
   const turn = { ...(node as Turn), input: { text, note }, reply: (n.reply ?? []) as Turn["reply"] }
   return {
     text,

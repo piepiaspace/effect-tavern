@@ -162,7 +162,9 @@ test("a passage's opening carries no history, and says so", async () => {
       schema: { type: "object", properties: { clock: { type: "integer", minimum: 0 } }, required: ["clock"] },
       initial: { clock: 0 },
     },
-    passages: [{ when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: true, patches: [clock(0)] }],
+    passages: [
+      { when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: "chapter", patches: [clock(0)] },
+    ],
   }
   const calls: Call[] = []
   const S = makeSession({

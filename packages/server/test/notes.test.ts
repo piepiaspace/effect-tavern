@@ -183,7 +183,7 @@ test("recalledNotes keeps its CAS body alive in note_ref across rewrites and rel
     const root = laid(s, { text: "Fog." }).node!.id
     committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s1", body: "v1 body" }))
     const v1Hash = hashUtf8("v1 body")
-    const recallNode = laid(s, { text: "Later." }, root, { boundary: true }).node!.id
+    const recallNode = laid(s, { text: "Later." }, root, { boundary: "chapter" }).node!.id
     // Simulate a turn node landing with recalledNotes pointing to v1Hash
     const store = data.store<Turn>(story)
     const cur = s.log.nodes.get(recallNode)!

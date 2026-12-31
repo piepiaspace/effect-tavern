@@ -31,7 +31,7 @@ const card: Card = {
       on: true,
     },
   ],
-  passages: [{ when: { all: [] }, note: "次日。", boundary: true }],
+  passages: [{ when: { all: [] }, note: "次日。", boundary: "chapter" }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)
 const canned = { notes: "N", options: ["A", "B"], people: [], scene: { place: "P", present: [] } }

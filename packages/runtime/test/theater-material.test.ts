@@ -108,7 +108,7 @@ const play = (o: { inspect: boolean; inputPhase?: "postState" }) => {
     ["token", PUBLIC.note],
   ])
     committed(session.perform({ kind: "setNote", node: root, key, summary: key, body }))
-  const chapter = laid(session, { text: PUBLIC.present }, root, { boundary: true }).node!.id
+  const chapter = laid(session, { text: PUBLIC.present }, root, { boundary: "chapter" }).node!.id
   at = [root, chapter]
   return { session, seen, chapter, away: (next: boolean) => void (refuse = next) }
 }
@@ -163,7 +163,7 @@ it.effect("a theater of the scene is given no state to look at", () =>
 it.effect("a turn that opens a chapter shows its theater no earlier turn", () =>
   Effect.gen(function* () {
     const { session, seen, chapter } = play({ inspect: true })
-    const only = laid(session, { text: "A new book." }, chapter, { boundary: true }).node!.id
+    const only = laid(session, { text: "A new book." }, chapter, { boundary: "chapter" }).node!.id
     yield* Stream.runDrain(
       session.perform({ kind: "runStage", node: only, stage: "theater", product: ProductId.make("witness") }),
     )

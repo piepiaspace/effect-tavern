@@ -9,6 +9,7 @@ import type { State as Paths } from "../src/cond.ts"
 import { contextLookup, resourcesAt } from "../src/context.ts"
 import { countOccurrences } from "../src/context-search.ts"
 import { stageView, tailModelTranscript } from "../src/context-engine/stage-view.ts"
+import { transcriptEpoch } from "../src/epoch.ts"
 import { derivedFor, makeTurnMemoCore } from "../src/derived.ts"
 import { NodeId, ProductId } from "../src/ids.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
@@ -267,7 +268,7 @@ test("stageView reuses derived settleTurn, matches full replay, and tailModelTra
   // tailModelTranscript differential parity across boundary, silent steps, fragments, and after-amendments
   const richPath: TurnOf[] = [
     mkTurn(0, null, { reply: [{ type: "text", text: "before boundary" }] }),
-    mkTurn(1, 0, { boundary: true, reply: [], facts: "opened chapter" }),
+    mkTurn(1, 0, { boundary: "chapter", reply: [], facts: "opened chapter" }),
     mkTurn(2, 1, { reply: [], input: { text: "" } }),
     mkTurn(3, 2, {
       reply: [{ type: "text", text: "scene A" }],
@@ -281,13 +282,13 @@ test("stageView reuses derived settleTurn, matches full replay, and tailModelTra
   ]
   const fullProjected = projectModelTranscript(richPath)
   for (let limit = 1; limit <= fullProjected.length + 2; limit++) {
-    assert.deepEqual(tailModelTranscript(richPath, limit), fullProjected.slice(-limit))
+    assert.deepEqual(tailModelTranscript(transcriptEpoch(richPath), limit), fullProjected.slice(-limit))
   }
   for (let end = 1; end <= richPath.length; end++) {
     const prefix = richPath.slice(0, end)
     const exp = projectModelTranscript(prefix)
     for (const limit of [1, 2, 3, 5]) {
-      assert.deepEqual(tailModelTranscript(prefix, limit), exp.slice(-limit))
+      assert.deepEqual(tailModelTranscript(transcriptEpoch(prefix), limit), exp.slice(-limit))
     }
   }
 })

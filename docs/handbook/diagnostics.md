@@ -12,7 +12,7 @@ Trust in diagnosis comes from separating what was recorded from what is inferred
 2. **Current settings (`config.read` / `prompt.preview`).** Live agent bindings, capabilities, hats, packs, and cards may have changed since the failure. Diff `diagnostics.incident` against `config.read` before attributing a bug to live settings.
 3. **Structural boundary.** `diagnostics.messages` reports `index`, `role`, `chars`, and non-plain `parts` (`reasoning`, `tool-call:<name>`, `tool-result:<name>`, `image`)—never message prose or tool-call IDs. Prove wire and role defects from structure; when an answer depends on unseen prose, say what remains unknown rather than guessing.
 
-When a turn _succeeded_ but missed an earlier story detail, check context delivery first (`handbook/context-engine` for transcript `Budget` cuts, `boundary: true` resets, and dormant notes) before changing models or hats.
+When a turn _succeeded_ but missed an earlier story detail, check context delivery first (`handbook/context-engine` for transcript `Budget` cuts, dormant notes, and a `boundary: reset` passage in between, past which nothing is remembered) before changing models or hats.
 
 ## Three-step incident triage
 

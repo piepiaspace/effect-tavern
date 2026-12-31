@@ -1,4 +1,5 @@
 import type { JsonPatch, Schema } from "effect"
+import type { Boundary } from "./card.ts"
 import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { ExternalEvidence } from "./external-evidence.ts"
@@ -82,7 +83,7 @@ export interface Turn {
   recalledNotes?: readonly NoteRecallSnapshot[] // dormant notes recalled into Zone 4 this turn (bodies in CAS)
   externalEvidence?: readonly ExternalEvidence[] // outside results lookup picked for this turn's prose; never state or lore
   read: readonly Disclosure[] // lore disclosed through retrieval, invocation or an open offer
-  boundary?: true // starts a new transcript window; state still folds over the full path
+  boundary?: Boundary // the passage that opened it closed the story before it; state still folds over the full path
   passage?: true // automatic transition, never dispatches another passage on settlement
   proseStatus: ProseStatus
   over?: "passage" | "rule" // the story ends here, no child: its passage's `end`, or the card's `over` holding on it

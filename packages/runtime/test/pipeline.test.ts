@@ -15,7 +15,7 @@ const card = {
   ...full,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
-  passages: [{ when: { all: [] }, note: "次日。", boundary: true }],
+  passages: [{ when: { all: [] }, note: "次日。", boundary: "chapter" as const }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)
 const canned = { options: ["A", "B", "C", "D"] }
@@ -276,7 +276,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
       ...chat,
       lexicon: card.lexicon,
       theaters: [],
-      passages: [{ when: { path: "hp", is: 10 }, boundary: true, note: "Start a new passage." }],
+      passages: [{ when: { path: "hp", is: 10 }, boundary: "chapter", note: "Start a new passage." }],
     },
     model: () => model,
     rows: () => ({}),
@@ -336,7 +336,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
       const opening = await Effect.runPromise(
         outcome(S.perform({ kind: "runStage", node: child.id, stage: "passage" })),
       )
-      assert.equal(opening.boundary, true)
+      assert.equal(opening.boundary, "chapter")
       assert.ok(prompts.some((p) => p.phase === "polish"))
       assert.ok(prompts.every((p) => !p.text.includes(motif)))
       // a new passage starts a new prose window: the old scenes count for nothing

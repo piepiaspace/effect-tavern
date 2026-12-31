@@ -296,7 +296,7 @@ export const pipelineFor = (
       file(nodeId, emit.take())
       const transition: Transition = {
         passage: true as const,
-        ...(p.boundary && { boundary: true as const }),
+        ...(p.boundary && { boundary: p.boundary }),
         ...(p.end && { over: "passage" as const }),
       }
       if (!p.note?.trim()) {
