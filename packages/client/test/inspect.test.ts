@@ -19,6 +19,7 @@ import {
   busy,
   chain,
   flat,
+  indexHits,
   labelOf,
   landing,
   lineHits,
@@ -37,6 +38,8 @@ import {
   rows,
   stepOps,
   shownResult,
+  shownValue,
+  textOf,
   totals,
   type Call,
   type Facts,
@@ -775,4 +778,121 @@ test("a stopped tool loop shows the reader's prefix even without a complete tool
     assert.equal(digest(row, facts).line, "Rain.")
     assert.equal(digest(row, facts).pills[0]?.tone, "warn")
   }
+})
+
+test("indexHits matches lineHits, allHits, and defaultView across nested record, call, and step trees", () => {
+  const multiPartMsg = {
+    role: "assistant" as const,
+    content: [
+      { type: "text" as const, text: "Check a.b and [tag]+" },
+      {
+        type: "tool-call" as const,
+        toolCallId: "m1",
+        toolName: "lore_read",
+        input: { target: "a.b" },
+      },
+      {
+        type: "tool-result" as const,
+        toolCallId: "m1",
+        toolName: "lore_read",
+        output: { value: { note: "A.B in result" } },
+      },
+    ],
+  } as Call["msgs"][number]
+  assert.equal(textOf(multiPartMsg), textOf(multiPartMsg))
+
+  const stepPayload = { marker: "A.B", count: 2 }
+  assert.equal(shownValue(stepPayload), shownValue(stepPayload))
+
+  const lookupStep = {
+    ...step([
+      {
+        ...inspected,
+        input: { code: 'return { kind: "inspect", value: "a.b" }' },
+        result: {
+          ok: true as const,
+          value: { kind: "inspect", value: stepPayload },
+          detail: { calls: [{ name: "lore.search", status: "ok", ms: 2 }], console: ["log [tag]+"] },
+        },
+      },
+      {
+        ...tool,
+        name: "lore_read",
+        input: stepPayload,
+        result: { ok: false as const, code: "missing_item", message: "no a.b here" },
+      },
+    ]),
+    response: [
+      {
+        role: "assistant" as const,
+        content: [
+          { type: "reasoning" as const, text: "Think about (foo) and A.B" },
+          { type: "text" as const, text: "Done." },
+        ],
+      },
+    ],
+  }
+  const recordStep = {
+    ...step([
+      {
+        ...committed,
+        result: {
+          ok: true as const,
+          value: { kind: "commit" },
+          detail: { calls: [], console: ["record a.b"], committed: { patches: [], events: [] } },
+        },
+      },
+    ]),
+  }
+  const rs = rows(
+    [
+      {
+        ...call("lookup"),
+        msgs: [multiPartMsg],
+        tool: { name: "deliver", description: "Story context for (foo)", param: "text" },
+        out: { status: "completed", trace: [lookupStep] },
+      },
+      {
+        ...call("narrate"),
+        msgs: [usr("prompt without match")],
+        out: "Prose answer mentioning A.B once and (foo) twice (FOO).",
+      },
+      {
+        ...call("record"),
+        msgs: [sys("record request")],
+        out: { status: "completed", trace: [recordStep] },
+      },
+    ],
+    { proseStatus: "generated" },
+  )
+  const lines = chain(rs, { landed: true, untold: true, notes: true })
+  const flattened = flat(lines)
+
+  for (const q of ["", "a.b", "[tag]+", "(foo)", "missing_item", "nonexistent"]) {
+    const idx = indexHits(lines, q)
+    const expectedFirst = flattened.find((l) => lineHits(l, q) > 0)
+    assert.equal(idx.first?.id, expectedFirst?.id, `first mismatch for query ${JSON.stringify(q)}`)
+    for (const line of flattened) {
+      assert.equal(idx.own.get(line.id) ?? 0, lineHits(line, q), `own mismatch on ${line.id} for ${JSON.stringify(q)}`)
+      assert.equal(idx.all.get(line.id) ?? 0, allHits(line, q), `all mismatch on ${line.id} for ${JSON.stringify(q)}`)
+      if (line.of.kind === "call") {
+        assert.equal(
+          idx.request.has(line.id) ? "prompt" : "result",
+          defaultView(line.of.row, q),
+          `defaultView mismatch on ${line.id} for ${JSON.stringify(q)}`,
+        )
+      }
+    }
+  }
+
+  // Empty query returns empty index
+  const empty = indexHits(lines, "")
+  assert.equal(empty.own.size, 0)
+  assert.equal(empty.all.size, 0)
+  assert.equal(empty.request.size, 0)
+  assert.equal(empty.first, undefined)
+
+  // Literal regex character does not act as wildcard
+  assert.equal(indexHits(lines, "a.b").own.get("call:1"), 1)
+  assert.equal(indexHits(lines, "aXb").own.size, 0)
 })

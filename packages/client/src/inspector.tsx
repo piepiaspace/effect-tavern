@@ -53,21 +53,19 @@ import {
 } from "./icons.tsx"
 import {
   above,
-  allHits,
   asAsked,
   busy,
   cached,
   chain,
   committedValue,
   productValue,
-  defaultView,
   digest,
   directed,
   flat,
+  indexHits,
   knownRole,
   labelOf,
   landing,
-  lineHits,
   incompleteTrace,
   polishPairs,
   precheck,
@@ -81,6 +79,7 @@ import {
   unfolded,
   type Call,
   type Facts,
+  type HitIndex,
   type Line,
   type Op,
   type Recorded,
@@ -293,7 +292,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
 
 interface Shown {
   facts: Facts
-  q: string
+  hits: HitIndex
   input: string
   untold: number
   notes: number
@@ -344,7 +343,7 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
     <For each={props.lines} keyed={(l) => l.id}>
       {(line) => {
         const facts = createMemo(() => factsFor(line(), props.shown.facts))
-        const hits = createMemo(() => allHits(line(), props.shown.q))
+        const hits = () => props.shown.hits.all.get(line().id) ?? 0
         const cost = createMemo(() => spent(line()))
         return (
           <TreeItem value={line().id} class={line().id === firstMeta() ? "mt-2" : undefined}>
@@ -616,13 +615,11 @@ const Detail = (props: {
   facts: Facts
   cache: boolean
   q: string
+  hits: HitIndex
 }) => {
   const of = () => props.line.of
   const facts = createMemo(() => factsFor(props.line, props.facts))
-  const call = () => {
-    const x = of()
-    return x.kind === "call" ? x.row.call : undefined
-  }
+  const call = () => is(of(), "call")?.row.call
   const raw = () => {
     const x = of()
     return x.kind === "call" ? x.row.call : x.kind === "step" ? x.step : undefined
@@ -637,8 +634,7 @@ const Detail = (props: {
   const view = (): View => {
     const p = pick()
     if (p && p.q === props.q) return p.view
-    const x = of()
-    return x.kind === "call" ? defaultView(x.row, props.q) : "result"
+    return of().kind === "call" && props.hits.request.has(props.line.id) ? "prompt" : "result"
   }
   // a query (or a view under one) brings the first mark to the middle, by the scroller's own scrollTop
   let scroller: HTMLDivElement | undefined
@@ -906,6 +902,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
         })
       : []
   })
+  const hits = createMemo(() => indexHits(lines(), props.q))
   // the picked line and the open branches hold on the node they were made on; another node starts from its own
   const [picked, setPicked] = createSignal<{ node: Id; line: string }>()
   const [unfold, setUnfold] = createSignal<{ node: Id; open: string[] }>()
@@ -927,11 +924,10 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
       if (!q) return
       untrack(() => {
         const now = current()
-        if (now && lineHits(now, q)) return
-        const first = flat(lines()).find((l) => lineHits(l, q))
-        if (!first) return
-        choose(first.id)
-        setUnfold({ node: props.id, open: [...new Set([...opened(), ...above(lines(), first.id)])] })
+        const h = hits()
+        if ((now && h.own.has(now.id)) || !h.first) return
+        choose(h.first.id)
+        setUnfold({ node: props.id, open: [...new Set([...opened(), ...above(lines(), h.first.id)])] })
       })
     },
   )
@@ -966,7 +962,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                   lines={lines()}
                   shown={{
                     facts: facts(),
-                    q: props.q,
+                    hits: hits(),
                     input: lineOf(n()),
                     untold: context().playerCatalog.length,
                     notes: n().notes.length,
@@ -990,6 +986,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                       facts={facts()}
                       cache={cache()}
                       q={props.q}
+                      hits={hits()}
                     />
                   )}
                 </Show>
@@ -1025,6 +1022,17 @@ export const Inspect = (props: { id: Id }) => {
   const view = read(card)
   const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline") // the phone's tab; "node" is the detail
   const [q, setQ] = createSignal("")
+  const [query, setQuery] = createSignal("")
+  createEffect(
+    () => [q().trim(), props.id] as const,
+    ([trimmed]) => {
+      if (!trimmed) setQuery("")
+      else if (trimmed !== untrack(query)) {
+        const timer = setTimeout(() => setQuery(trimmed), 150)
+        return () => clearTimeout(timer)
+      }
+    },
+  )
   const at = () => line().findIndex((n) => n.id === props.id) // -1: a sibling off the reading line
   const vs = createMemo(() => {
     const n = all().nodes.get(props.id)
@@ -1101,7 +1109,7 @@ export const Inspect = (props: { id: Id }) => {
         </span>
       </header>
       <AsyncView>
-        <InspectBody id={props.id} q={q().trim()} onOpen={() => setPane("node")} />
+        <InspectBody id={props.id} q={query()} onOpen={() => setPane("node")} />
       </AsyncView>
     </div>
   )

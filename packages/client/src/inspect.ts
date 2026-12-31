@@ -14,8 +14,8 @@ import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
 import { directed, directRole, knownRole, type Directed } from "./inspect-direct.ts"
 export { directed, directRole, knownRole, type Directed }
-import type { Line } from "./inspect-chain.ts"
 export { above, chain, flat, landing, type Line, type Track, unfolded } from "./inspect-chain.ts"
+export { allHits, defaultView, indexHits, lineHits, rowHits, type HitIndex } from "./inspect-search.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -75,14 +75,22 @@ const partText = (c: unknown): string => {
   return typeof rec.text === "string" ? rec.text : ""
 }
 
-export const textOf = (m: Message): string =>
-  typeof m.content === "string" ? m.content : m.content.map(partText).filter(Boolean).join("\n\n")
+const messageTextCache = new WeakMap<Message, string>()
+export const textOf = (m: Message): string => {
+  if (typeof m.content === "string") return m.content
+  const cached = messageTextCache.get(m)
+  if (cached !== undefined) return cached
+  const text = m.content.map(partText).filter(Boolean).join("\n\n")
+  messageTextCache.set(m, text)
+  return text
+}
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 /** The query as a literal, case-insensitive pattern; `split` with it keeps the matches at the odd indexes. */
 export const pattern = (q: string) => new RegExp(`(${escapeRe(q)})`, "gi")
+const countWith = (text: string, re: RegExp): number => (text ? (text.match(re) ?? []).length : 0)
 /** Matches of the (literal) query in a text; none for an empty query. */
-export const count = (text: string, q: string) => (q ? (text.match(pattern(q)) ?? []).length : 0)
+export const count = (text: string, q: string) => (q ? countWith(text, pattern(q)) : 0)
 
 const isBreakpoint = (m: Message): boolean =>
   (m.providerOptions as { anthropic?: { cacheControl?: unknown } } | undefined)?.anthropic?.cacheControl !== undefined
@@ -149,39 +157,19 @@ export const totals = (calls: readonly Call[]): Totals => {
   return t
 }
 
-/** A row's matches of the query in its request: its messages, and the delivery tool's description (under the wrap the
- *  story context is there, #220). */
-const requestHits = (r: Row, q: string): number =>
-  r.call.msgs.reduce((n, m) => n + count(textOf(m), q), 0) + (r.call.tool ? count(r.call.tool.description, q) : 0)
-/** A row's matches of the query: its request's messages and its answer when that is prose (marked in the detail too). */
-export const rowHits = (r: Row, q: string): number => {
-  const value = committedValue(r.call.out)
-  return requestHits(r, q) + (typeof value === "string" ? count(value, q) : 0)
-}
+const shownValueCache = new WeakMap<object, string>()
 /** What a step's detail shows of a value: a text as it is, the rest as JSON. */
-export const shownValue = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
-/** A line's own matches, those its detail marks. */
-export const lineHits = (l: Line, q: string): number => {
-  if (!q) return 0
-  if (l.of.kind === "call") return rowHits(l.of.row, q)
-  if (l.of.kind !== "step") return 0
-  const { step } = l.of
-  return [
-    reasoning(step),
-    said(step),
-    ...step.calls.flatMap((c) => {
-      const rc = runCodeDetail(c)
-      if (!rc) return [shownValue(c.input), shownResult(c)]
-      return [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
-    }),
-  ].reduce((n, text) => n + count(text, q), 0)
+export const shownValue = (v: unknown): string => {
+  if (typeof v === "string") return v
+  if (v !== null && typeof v === "object") {
+    const cached = shownValueCache.get(v)
+    if (cached !== undefined) return cached
+    const text = JSON.stringify(v, null, 2) ?? ""
+    shownValueCache.set(v, text)
+    return text
+  }
+  return JSON.stringify(v, null, 2) ?? ""
 }
-/** A line's matches and those of the lines under it. */
-export const allHits = (l: Line, q: string): number =>
-  (l.kids ?? []).reduce((n, k) => n + allHits(k, q), lineHits(l, q))
-/** The view an opened row lands on: the request when the query hits there, otherwise the result. */
-export const defaultView = (r: Row, q: string): "result" | "prompt" =>
-  q && requestHits(r, q) > 0 ? "prompt" : "result"
 
 /** A native tool run's steps, whatever it came to: completed, exhausted, stopped, failed or cancelled. */
 export const nativeTrace = (
