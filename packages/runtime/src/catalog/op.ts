@@ -10,7 +10,7 @@
 import { Cause, Effect, Schema } from "effect"
 import type { ChatIncidentGrant } from "../chat.ts"
 import type { Card } from "../card.ts"
-import type { CardId, ObjectId, StoryId } from "../ids.ts"
+import type { CardId, NodeId, ObjectId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
 import type { LibraryChange } from "../outside.ts"
 import type { PreviewScene } from "../preview-request.ts"
@@ -103,8 +103,59 @@ export interface OpPorts {
       readonly scene?: PreviewScene
     }) => Effect.Effect<PreviewNarrateResult | undefined, CapabilityError>
   }
+  /** Read-only search and window reading across free-chat (`kind = "chat"`) conversations. */
+  readonly conversations?: ConversationPort
   /** The player's settings and assets as targets of a write, their receipts and the card drafts (writes.ts). */
   readonly writes?: WritePorts
+}
+
+export type ConversationSearchScopePort =
+  | { readonly kind: "workspace"; readonly exclude?: StoryId }
+  | { readonly kind: "branch"; readonly conversation: StoryId; readonly anchor: NodeId | null }
+  | { readonly kind: "conversation"; readonly conversation: StoryId }
+
+export interface ConversationSearchHitRaw {
+  readonly conversation: StoryId
+  readonly title: string | null
+  readonly node: NodeId
+  readonly turn: number
+  readonly role: "user" | "assistant"
+  readonly snippet: string
+}
+
+export interface ConversationTurnRaw {
+  readonly node: NodeId
+  readonly turn: number
+  readonly user: string
+  readonly assistant: string
+  readonly truncated?: boolean
+}
+
+export interface ConversationReadRaw {
+  readonly conversation: StoryId
+  readonly title: string | null
+  readonly around: NodeId
+  readonly turns: readonly ConversationTurnRaw[]
+  readonly truncated: boolean
+}
+
+export interface ConversationPort {
+  /** Search matching turns on active chat branches. Returns `undefined` when an explicit target conversation does not
+   *  exist or is not a free chat (`kind = "chat"`). */
+  readonly search: (request: {
+    readonly query: string
+    readonly scope: ConversationSearchScopePort
+    readonly limit: number
+  }) => Effect.Effect<{ readonly hits: readonly ConversationSearchHitRaw[]; readonly hasMore: boolean } | undefined>
+  /** Read a chronological window of visible turns around `around` on the target chat's active branch. Returns
+   *  `undefined` when the conversation is not a free chat or `around` is not on the allowed branch. */
+  readonly read: (request: {
+    readonly conversation: StoryId
+    readonly anchor: NodeId | "head" | null
+    readonly around: NodeId
+    readonly before: number
+    readonly after: number
+  }) => Effect.Effect<ConversationReadRaw | undefined>
 }
 
 /** The host's shelf, or the call is unavailable on this host. */
@@ -129,6 +180,9 @@ export interface OpContext {
   readonly incident?: ChatIncidentGrant
   /** The conversation the call is made in, held by the host: a receipt or a draft it leaves names it. */
   readonly conversation?: StoryId
+  /** The settled ancestor anchor of the active run in `conversation` (the pending turn's parent), held by the host so
+   *  `conversation.search` / `conversation.read` with `"self"` read only the settled branch and never echo the pending turn. */
+  readonly conversationAnchor?: NodeId | null
   /** The manual pages the calling role has switched off, by id (catalog/docs.ts). None: the whole manual. */
   readonly withheldDocs?: ReadonlySet<string>
   /** The surface's own id for the call (a tool call's id). */

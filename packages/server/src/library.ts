@@ -270,7 +270,15 @@ export const library = ({
     })
   const bodies = (id: StoryId) => data.evidence(id).readNoteBodies
   const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session, bodies })
-  const ports = catalogPorts(cards, resolveRows, data.writes, preview, conn.roles.check, conn.providers.test)
+  const ports = catalogPorts(
+    cards,
+    resolveRows,
+    data.writes,
+    preview,
+    conn.roles.check,
+    conn.providers.test,
+    data.conversations,
+  )
   const currentNames = cachedNames(data)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)

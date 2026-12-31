@@ -107,6 +107,7 @@ export const runChatAgent = (spec: {
           ops: p.ops,
           changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
           grant: p.grant,
+          anchor: p.node.parent,
           bodies,
         })
       : {}

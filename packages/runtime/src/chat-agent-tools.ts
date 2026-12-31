@@ -22,7 +22,7 @@ import {
   type ChatAnswer as ChatAnswerType,
   type ChatQuestion as ChatQuestionType,
 } from "./chat-protocol.ts"
-import { ObjectId } from "./ids.ts"
+import { ObjectId, type NodeId } from "./ids.ts"
 
 const failed = (code: string, message: string): ToolResult => ({ ok: false, code, message })
 const result = (value: unknown): ToolResult => ({ ok: true, value: value as Schema.Json })
@@ -80,7 +80,10 @@ const catalogTools = (spec: ChatAgentToolsSpec, services: Context.Context<unknow
         )
       },
       ...(spec.grant && { incident: spec.grant }),
-      ...(spec.catalog?.conversation !== undefined && { conversation: spec.catalog.conversation }),
+      ...(spec.catalog?.conversation !== undefined && {
+        conversation: spec.catalog.conversation,
+        ...(spec.anchor !== undefined && { conversationAnchor: spec.anchor }),
+      }),
     },
     DEFAULT_TOOL_EXEC_MS,
   ).pipe(Effect.provideContext(services), Effect.provideService(ChangesRef, spec.changes))
@@ -132,6 +135,7 @@ export interface ChatAgentToolsSpec {
   readonly catalog: ChatCatalog | undefined
   readonly ops: readonly GuardedOp<unknown>[]
   readonly grant: import("./chat.ts").ChatIncidentGrant | undefined
+  readonly anchor?: NodeId | null
   readonly bodies: ChatBodies
 }
 

@@ -1,0 +1,325 @@
+// SQLite ConversationPort adapter (`conversation.search`, `conversation.read`): single-statement queries reusing
+// `node_text` + `node_fts` (/__db compatible). Strictly restricts reads to `kind = 'chat'` conversations and their
+// active ancestor chains (never stories, never abandoned retry/edit sibling branches, never private reasoning or raw
+// tool JSON). Visibility and active-branch filtering always run before sorting and LIMIT.
+import type {
+  ConversationPort,
+  ConversationReadRaw,
+  ConversationSearchHitRaw,
+  ConversationTurnRaw,
+} from "@effect-tavern/runtime/src/catalog/op.ts"
+import { searchTerms } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
+import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Database } from "bun:sqlite"
+import { Effect } from "effect"
+import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
+
+const MAX_FTS_PHRASES = 8
+/** Cap per-field transfer across MyGo `/__db` just above the 12 KiB output budget; runtime packs exact UTF-8 JSON bytes. */
+const SQL_FIELD_CHAR_CAP = 13_000
+
+const USER_TEXT = (alias: string) =>
+  `case when trim(coalesce(${alias}.note, ''), ${SPACE}) = '' then coalesce(${alias}.text, '') when trim(coalesce(${alias}.text, ''), ${SPACE}) = '' then coalesce(${alias}.note, '') else ${alias}.text || char(10) || ${alias}.note end`
+
+const holdsAll = (field: string, termsParam: string) =>
+  `not exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) = 0)`
+const holdsAny = (field: string, termsParam: string) =>
+  `exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) > 0)`
+
+const snippetProjection = (termsParam: string, orderBy: string) => `roles as (
+  select p.*, case
+    when ${holdsAll("p.user_text", termsParam)} then 'user'
+    when ${holdsAll("p.prose", termsParam)} then 'assistant'
+    when ${holdsAny("p.user_text", termsParam)} then 'user'
+    else 'assistant'
+  end as role
+  from page p
+),
+fields as (
+  select story, title, updated, id, step, turn, role,
+    case role when 'user' then user_text else prose end as field
+  from roles
+),
+terms as (
+  select f.*, (
+    select t.value from json_each(${termsParam}) t where instr(lower(f.field), t.value) > 0 order by t.key limit 1
+  ) as term
+  from fields f
+),
+located as (
+  select *, instr(lower(field), term) as at from terms
+)
+select story, title, id, turn, role,
+  (case when at > 41 then '…' else '' end) ||
+  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
+  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
+from located
+order by ${orderBy}`
+
+const branchSearchSql = (fts: boolean) => `with recursive
+seed as (
+  select s.id as story, s.title, s.updated
+  from story s
+  where s.id = ?1 and s.kind = 'chat'
+),
+ancestors(story, title, updated, id, parent, step) as (
+  select sd.story, sd.title, sd.updated, n.id, n.parent, 0
+  from seed sd
+  join node n on n.story = sd.story and n.id = ?2
+  union all
+  select a.story, a.title, a.updated, n.id, n.parent, a.step + 1
+  from ancestors a
+  join node n on n.story = a.story and n.id = a.parent
+),
+ordered as (
+  select
+    a.story,
+    a.title,
+    a.updated,
+    a.id,
+    a.step,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose,
+    sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
+  from ancestors a
+  left join node_text nt on nt.story = a.story and nt.node = a.id
+),
+${
+  fts
+    ? `fts_hits as materialized (
+  select nt.node as id
+  from node_fts
+  join node_text nt on nt.id = node_fts.rowid
+  where nt.story = ?1 and node_fts match ?5
+),
+`
+    : ""
+}page as materialized (
+  select o.*
+  from ordered o
+  where not exists (
+    select 1 from json_each(?3) t
+    where instr(lower(o.user_text), t.value) = 0
+      and instr(lower(o.prose), t.value) = 0
+  )${fts ? " and o.id in (select id from fts_hits)" : ""}
+  order by o.step asc
+  limit ?4
+),
+${snippetProjection("?3", "step asc")}`
+
+const workspaceFtsSearchSql = (exclude: boolean) => `with recursive
+fts_hits as materialized (
+  select
+    nt.story,
+    nt.node as id,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose
+  from node_fts
+  join node_text nt on nt.id = node_fts.rowid
+  join story s on s.id = nt.story
+  where node_fts match ?3
+    and s.kind = 'chat'
+    and s.head is not null${exclude ? "\n    and s.id != ?4" : ""}
+    and not exists (
+      select 1 from json_each(?1) t
+      where instr(lower(${USER_TEXT("nt")}), t.value) = 0
+        and instr(lower(coalesce(nt.prose, '')), t.value) = 0
+    )
+),
+candidate_stories as (
+  select distinct story from fts_hits
+),
+line(story, title, updated, id, parent, step, turn, is_turn) as (
+  select s.id, s.title, s.updated, n.id, n.parent, 0, s.turns, coalesce(nt.is_turn, 0)
+  from candidate_stories cs
+  join story s on s.id = cs.story
+  join node n on n.story = s.id and n.id = s.head
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  union all
+  select l.story, l.title, l.updated, n.id, n.parent, l.step + 1, l.turn - l.is_turn, coalesce(nt.is_turn, 0)
+  from line l
+  join node n on n.story = l.story and n.id = l.parent
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+),
+page as materialized (
+  select l.story, l.title, l.updated, h.id, l.step, l.turn, h.user_text, h.prose
+  from fts_hits h
+  join line l on l.story = h.story and l.id = h.id
+  order by l.updated desc, l.story desc, l.step asc
+  limit ?2
+),
+${snippetProjection("?1", "updated desc, story desc, step asc")}`
+
+const workspaceShortSearchSql = (exclude: boolean) => `with recursive
+line(story, title, updated, id, parent, step, turn, is_turn, user_text, prose) as (
+  select s.id, s.title, s.updated, n.id, n.parent, 0, s.turns, coalesce(nt.is_turn, 0),
+    ${USER_TEXT("nt")}, coalesce(nt.prose, '')
+  from story s
+  join node n on n.story = s.id and n.id = s.head
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  where s.kind = 'chat' and s.head is not null${exclude ? " and s.id != ?3" : ""}
+  union all
+  select l.story, l.title, l.updated, n.id, n.parent, l.step + 1, l.turn - l.is_turn, coalesce(nt.is_turn, 0),
+    ${USER_TEXT("nt")}, coalesce(nt.prose, '')
+  from line l
+  join node n on n.story = l.story and n.id = l.parent
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+),
+page as materialized (
+  select l.story, l.title, l.updated, l.id, l.step, l.turn, l.user_text, l.prose
+  from line l
+  where not exists (
+    select 1 from json_each(?1) t
+    where instr(lower(l.user_text), t.value) = 0
+      and instr(lower(l.prose), t.value) = 0
+  )
+  order by l.updated desc, l.story desc, l.step asc
+  limit ?2
+),
+${snippetProjection("?1", "updated desc, story desc, step asc")}`
+
+const READ_WINDOW_SQL = `with recursive
+seed as (
+  select s.id as story, s.title, coalesce(?2, s.head) as anchor
+  from story s
+  where s.id = ?1 and s.kind = 'chat' and coalesce(?2, s.head) is not null
+),
+ancestors(story, title, id, parent, step) as (
+  select sd.story, sd.title, n.id, n.parent, 0
+  from seed sd
+  join node n on n.story = sd.story and n.id = sd.anchor
+  union all
+  select a.story, a.title, n.id, n.parent, a.step + 1
+  from ancestors a
+  join node n on n.story = a.story and n.id = a.parent
+),
+ordered as (
+  select
+    a.title,
+    a.id,
+    a.step,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose,
+    sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
+  from ancestors a
+  left join node_text nt on nt.story = a.story and nt.node = a.id
+),
+target as (
+  select step from ordered where id = ?3
+),
+windowed as (
+  select o.title, o.id, o.step, o.turn, o.user_text, o.prose
+  from ordered o
+  join target t on o.step between t.step - ?5 and t.step + ?4
+)
+select
+  title,
+  id,
+  turn,
+  substr(user_text, 1, ${SQL_FIELD_CHAR_CAP}) as user_text,
+  length(user_text) > ${SQL_FIELD_CHAR_CAP} as user_cut,
+  substr(prose, 1, ${SQL_FIELD_CHAR_CAP}) as prose,
+  length(prose) > ${SQL_FIELD_CHAR_CAP} as prose_cut
+from windowed
+order by step desc`
+
+const BRANCH_FTS_SQL = branchSearchSql(true)
+const BRANCH_SHORT_SQL = branchSearchSql(false)
+const WORKSPACE_FTS_ALL_SQL = workspaceFtsSearchSql(false)
+const WORKSPACE_FTS_EXCL_SQL = workspaceFtsSearchSql(true)
+const WORKSPACE_SHORT_ALL_SQL = workspaceShortSearchSql(false)
+const WORKSPACE_SHORT_EXCL_SQL = workspaceShortSearchSql(true)
+
+const CHAT_META_SQL = "select id, head from story where id = ?1 and kind = 'chat'"
+
+interface SearchRow {
+  story: number
+  title: string | null
+  id: number
+  turn: number
+  role: "user" | "assistant"
+  snippet: string
+}
+
+interface ReadRow {
+  title: string | null
+  id: number
+  turn: number
+  user_text: string
+  user_cut: number
+  prose: string
+  prose_cut: number
+}
+
+const toHit = (r: SearchRow): ConversationSearchHitRaw => ({
+  conversation: StoryId.make(Number(r.story)),
+  title: r.title ?? null,
+  node: NodeId.make(Number(r.id)),
+  turn: Number(r.turn),
+  role: r.role,
+  snippet: r.snippet ?? "",
+})
+
+export const createSqliteConversationPort = (db: Database): ConversationPort => ({
+  search: ({ query, scope, limit }) =>
+    Effect.sync(() => {
+      const terms = searchTerms(query)
+      const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
+      const termsJson = JSON.stringify(terms)
+      const ftsQuery = phrases.join(" AND ")
+
+      if (scope.kind === "conversation" || scope.kind === "branch") {
+        const meta = db.query(CHAT_META_SQL).get(scope.conversation) as { id: number; head: number | null } | null
+        if (!meta) return undefined
+        const anchor = scope.kind === "branch" ? scope.anchor : meta.head
+        if (anchor === null || !terms.length) return { hits: [], hasMore: false }
+        const rows = (
+          phrases.length
+            ? db.query(BRANCH_FTS_SQL).all(scope.conversation, anchor, termsJson, limit + 1, ftsQuery)
+            : db.query(BRANCH_SHORT_SQL).all(scope.conversation, anchor, termsJson, limit + 1)
+        ) as SearchRow[]
+        const hasMore = rows.length > limit
+        return { hits: (hasMore ? rows.slice(0, limit) : rows).map(toHit), hasMore }
+      }
+
+      if (!terms.length) return { hits: [], hasMore: false }
+      const rows = (
+        phrases.length
+          ? scope.exclude !== undefined
+            ? db.query(WORKSPACE_FTS_EXCL_SQL).all(termsJson, limit + 1, ftsQuery, scope.exclude)
+            : db.query(WORKSPACE_FTS_ALL_SQL).all(termsJson, limit + 1, ftsQuery)
+          : scope.exclude !== undefined
+            ? db.query(WORKSPACE_SHORT_EXCL_SQL).all(termsJson, limit + 1, scope.exclude)
+            : db.query(WORKSPACE_SHORT_ALL_SQL).all(termsJson, limit + 1)
+      ) as SearchRow[]
+      const hasMore = rows.length > limit
+      return { hits: (hasMore ? rows.slice(0, limit) : rows).map(toHit), hasMore }
+    }),
+
+  read: ({ conversation, anchor, around, before, after }) =>
+    Effect.sync((): ConversationReadRaw | undefined => {
+      if (anchor === null) return undefined
+      const explicitAnchor = anchor === "head" ? null : anchor
+      const rows = db.query(READ_WINDOW_SQL).all(conversation, explicitAnchor, around, before, after) as ReadRow[]
+      if (!rows.length) return undefined
+      let anyCut = false
+      const turns: ConversationTurnRaw[] = rows.map((r) => {
+        const cut = Boolean(r.user_cut || r.prose_cut)
+        if (cut) anyCut = true
+        return {
+          node: NodeId.make(Number(r.id)),
+          turn: Number(r.turn),
+          user: r.user_text ?? "",
+          assistant: r.prose ?? "",
+          ...(cut && { truncated: true }),
+        }
+      })
+      return {
+        conversation,
+        title: rows[0].title ?? null,
+        around,
+        turns,
+        truncated: anyCut,
+      }
+    }),
+})

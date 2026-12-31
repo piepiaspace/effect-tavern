@@ -20,6 +20,7 @@ import { storyCalls } from "./sqlite-calls.ts"
 import { cardStore } from "./sqlite-cards.ts"
 import { chatStore } from "./sqlite-chats.ts"
 import { checkpointStore } from "./sqlite-checkpoints.ts"
+import { createSqliteConversationPort } from "./sqlite-chat-search.ts"
 import { createSqliteContextPort } from "./sqlite-context.ts"
 import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
@@ -219,6 +220,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** A free chat's calls, read as `ChatCall`s (sqlite-calls.ts). */
     chatCalls: (story: StoryId) => storyCalls<ChatCall>(db, story),
     evidence: (story: StoryId) => createSqliteContextPort(db, story),
+    conversations: createSqliteConversationPort(db),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),

@@ -14,6 +14,7 @@ import { recordOp } from "../capabilities/record.ts"
 import { theaterGenerateOp, theaterJudgeOp } from "../capabilities/theater.ts"
 import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world-ops.ts"
 import { attachmentsListOp, attachmentsReadOp } from "./attachments.ts"
+import { conversationReadOp, conversationSearchOp } from "./conversations.ts"
 import { cardsUnrollOp, cardsValidateOp, promptPreviewOp } from "./cards.ts"
 import {
   configApplyOp,
@@ -39,6 +40,8 @@ export const ops = byName(
   docsListOp,
   attachmentsListOp,
   attachmentsReadOp,
+  conversationSearchOp,
+  conversationReadOp,
   cardsValidateOp,
   cardsUnrollOp,
   cardsListOp,
