@@ -409,6 +409,11 @@ const fixtures: FixtureEntry[] = [
     ["--window-size=1280,800", FINE],
   ],
   [
+    "test/reader-toolbar-stability.tsx",
+    (s) => `turn toolbars stay mounted across busy and covered toggles (${typeof s[0] === "string" ? s[0] : ""})`,
+    ["--window-size=1280,800", FINE],
+  ],
+  [
     "test/prompt-sheet.tsx",
     () => "the prompt editor is a sheet dragged off a phone and a tall dialog on a desktop, and a resize leaves it so",
     ["--window-size=390,844", COARSE],

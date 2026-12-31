@@ -484,16 +484,4 @@ export const narratorMessages = (entries: readonly TranscriptEntry[]): Msg[] => 
   )
 }
 
-/** What a reader lists for a node: a turn as itself, prose or the prose it is still owed; a step whose plan wrote no
- *  prose as one compact line, its told lines when its creator wrote any, else its events. */
-export type ReaderItem<N> =
-  | { readonly kind: "turn"; readonly node: N }
-  | { readonly kind: "step"; readonly node: N; readonly told: readonly string[]; readonly events: readonly string[] }
-export const projectReaderStream = <N extends Pick<TimelineNode, "prose" | "proseStatus" | "told" | "events">>(
-  nodes: readonly N[],
-): ReaderItem<N>[] =>
-  nodes.map((node) =>
-    node.proseStatus === "omitted" && !node.prose.trim()
-      ? { kind: "step", node, told: node.told ?? [], events: node.told?.length ? [] : (node.events ?? []) }
-      : { kind: "turn", node },
-  )
+export { projectReaderStream, type ReaderItem } from "./reader-stream.ts"

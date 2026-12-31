@@ -35,7 +35,7 @@ import { Warning } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
 import { TakeSwitch } from "./take-switch.tsx"
-import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
+import { Demand, ReaderCoveredContext, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
 import { narratesAgain, Settlement } from "./stage-failures.tsx"
 import { RecordSheet } from "./turn-record.tsx"
 import { StatusPage } from "./status-page.tsx"
@@ -47,7 +47,17 @@ import { wide } from "./viewport.ts"
 import { drawn, path, prose, siblingsOf } from "./reading-line.ts"
 import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
-import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
+import {
+  editing,
+  error,
+  type Id,
+  isEditing,
+  lost,
+  settling,
+  stage,
+  type Draft as DraftState,
+  working,
+} from "./turn-state.ts"
 import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
 import {
   CardPage,
@@ -61,7 +71,7 @@ import {
   Timeline,
   Workshop,
 } from "./page-chunks.ts"
-import { registry } from "./atom.ts"
+import { createKeyedSelector, createKeyedSetSelector, registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import { turn } from "./turn.ts"
 import { watchRunning } from "./watch-running.ts"
@@ -147,7 +157,6 @@ const TurnFooter = (props: {
   head: boolean
   last: boolean
   recent: boolean
-  covered?: boolean
   consumedIds?: ReadonlySet<string>
 }) => {
   const busy = read(working)
@@ -202,18 +211,12 @@ const TurnFooter = (props: {
           <Show when={props.node.proseStatus === "truncated"}>
             <span class="end">{t("app.truncated")}</span>
           </Show>
-          <Show when={!props.covered}>
-            <SettleTurn node={props.node} />
-          </Show>
+          <SettleTurn node={props.node} />
           <Rewrite
             rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length}
             node={props.node.id}
             text={prose(props.node)}
-            extra={
-              <Show when={!props.covered}>
-                <StageMenu node={props.node} n={props.n} lazy={!props.recent} menuOnly />
-              </Show>
-            }
+            extra={<StageMenu node={props.node} n={props.n} lazy={!props.recent} menuOnly />}
           />
         </footer>
       </Show>
@@ -235,7 +238,6 @@ const Section = (props: {
   last: boolean
   recent: boolean
   deferFooter?: boolean
-  covered?: boolean
 }) => {
   const revised = read(revising)
   const phase = read(stage)
@@ -304,7 +306,6 @@ const Section = (props: {
           head={props.head}
           last={props.last}
           recent={props.recent}
-          covered={props.covered}
           consumedIds={consumedIds()}
         />
       </Show>
@@ -328,6 +329,15 @@ const Reader = (props: { covered?: boolean }) => {
   const items = createMemo(() => projectReaderStream(shown()))
   const headNode = () => shown().at(-1)
   const headHasLatest = createMemo(() => hasLatestViews(storyCard.current, headNode()))
+  const busy = read(working)
+  const isHead = createKeyedSelector<Id>(() => headNode()?.id ?? null)
+  const isLast = createKeyedSelector<Id>(() => (open() ? null : (headNode()?.id ?? null)))
+  const isDeferredFooter = createKeyedSelector<Id>(() => (headHasLatest() ? (headNode()?.id ?? null) : null))
+  const isRecent = createKeyedSetSelector<Id>(() =>
+    shown()
+      .slice(-4)
+      .map((n) => n.id),
+  )
   createEffect(
     () => !!props.covered,
     (isCovered) => {
@@ -341,41 +351,44 @@ const Reader = (props: { covered?: boolean }) => {
       flow={
         <>
           <div class="scroll">
-            <main>
-              <For each={items()} keyed={(item) => item.node.id}>
-                {(item, i) => (
-                  <Section
-                    node={item().node}
-                    step={item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined}
-                    n={i() + 1}
-                    covered={!!props.covered}
-                    head={i() === shown().length - 1}
-                    last={!open() && i() === shown().length - 1}
-                    deferFooter={i() === shown().length - 1 && headHasLatest()}
-                    recent={i() >= shown().length - 4}
-                  />
-                )}
-              </For>
-              <Show when={d()}>
-                {(dr) => (
-                  <Draft
-                    d={dr()}
-                    phase={drawing() ? "narrate" : phase()}
-                    error={err()}
-                    lost={gone()}
-                    covered={!!props.covered}
-                  />
-                )}
-              </Show>
-              <LatestViewSlot card={storyCard.current} />
-              <Show when={headHasLatest() && headNode()}>
-                {(head) => (
-                  <div class="head-actions" data-node-id={head().id}>
-                    <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
-                  </div>
-                )}
-              </Show>
-            </main>
+            <ReaderCoveredContext value={() => !!props.covered}>
+              <main data-busy={busy() ? "true" : undefined}>
+                <For each={items()} keyed={(item) => item.node.id}>
+                  {(item, i) => (
+                    <Section
+                      node={item().node}
+                      step={
+                        item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined
+                      }
+                      n={i() + 1}
+                      head={isHead(item().node.id)}
+                      last={isLast(item().node.id)}
+                      deferFooter={isDeferredFooter(item().node.id)}
+                      recent={isRecent(item().node.id)}
+                    />
+                  )}
+                </For>
+                <Show when={d()}>
+                  {(dr) => (
+                    <Draft
+                      d={dr()}
+                      phase={drawing() ? "narrate" : phase()}
+                      error={err()}
+                      lost={gone()}
+                      covered={!!props.covered}
+                    />
+                  )}
+                </Show>
+                <LatestViewSlot card={storyCard.current} />
+                <Show when={headHasLatest() && headNode()}>
+                  {(head) => (
+                    <div class="head-actions" data-node-id={head().id}>
+                      <TurnFooter node={head()} n={shown().length} head last={!open()} recent />
+                    </div>
+                  )}
+                </Show>
+              </main>
+            </ReaderCoveredContext>
           </div>
           <Latest />
         </>

@@ -477,3 +477,25 @@ test("the same path and budget cut the same live, in a preview and after a resta
   policy = whole
   assert.match(JSON.stringify(preview(reopened)), /Turn 1\./)
 })
+
+test("projectReaderStream preserves strict wrapper identity for unchanged nodes when a new node is appended", () => {
+  const initial = [
+    { prose: "Opening prose.", proseStatus: "generated" as const, told: undefined, events: undefined },
+    { prose: "", proseStatus: "omitted" as const, told: ["A step happened."], events: ["moved"] },
+    { prose: "", proseStatus: "omitted" as const, told: undefined, events: ["stepped_2"] },
+    { prose: "Third turn prose.", proseStatus: "generated" as const, told: undefined, events: undefined },
+  ]
+  const first = projectReaderStream(initial)
+  const appended = [
+    ...initial,
+    { prose: "Fourth turn prose.", proseStatus: "generated" as const, told: undefined, events: undefined },
+  ]
+  const second = projectReaderStream(appended)
+
+  assert.equal(second.length, 5)
+  for (let i = 0; i < initial.length; i++) {
+    assert.strictEqual(second[i], first[i], `unchanged node ${i} must keep exact ReaderItem object reference`)
+  }
+  assert.equal(second[4].kind, "turn")
+  assert.strictEqual(second[4].node, appended[4])
+})

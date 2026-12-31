@@ -78,6 +78,36 @@ export const selector = <K extends number | string>(source: () => K | null | und
   return (key: K) => Boolean(init()[key])
 }
 
+/** Local O(1) per-key selection over a single active key, scoped to the caller's reactive owner. */
+export const createKeyedSelector = <K extends number | string>(
+  source: () => K | null | undefined,
+): ((key: K) => boolean) => {
+  let prev: K | null | undefined = null
+  const map = createProjection<Record<PropertyKey, boolean>>((draft) => {
+    const next = source()
+    if (prev != null && prev !== next) delete draft[prev]
+    if (next != null) draft[next] = true
+    prev = next
+  }, {})
+  return (key: K) => Boolean(map[key])
+}
+
+/** Local O(1) per-key membership over a small active key set, scoped to the caller's reactive owner. */
+export const createKeyedSetSelector = <K extends number | string>(source: () => Iterable<K>): ((key: K) => boolean) => {
+  let prev = new Set<K>()
+  const map = createProjection<Record<PropertyKey, boolean>>((draft) => {
+    const next = new Set<K>(source())
+    for (const key of prev) {
+      if (!next.has(key)) delete draft[key]
+    }
+    for (const key of next) {
+      if (!prev.has(key)) draft[key] = true
+    }
+    prev = next
+  }, {})
+  return (key: K) => Boolean(map[key])
+}
+
 const parentKey = (parent: number | null): string => (parent === null ? "root" : String(parent))
 export const sameItems = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
   !!a && a.length === b.length && a.every((x, i) => x === b[i])

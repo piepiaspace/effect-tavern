@@ -3,7 +3,18 @@
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
-import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
+import {
+  createContext,
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+  useContext,
+} from "solid-js"
 import { registry } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { storyCard } from "./card-view.ts"
@@ -33,6 +44,9 @@ export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallba
   </Switch>
 )
 
+/** Whether an overlay page covers the reader; defaults to false outside `Reader`. */
+export const ReaderCoveredContext = createContext<() => boolean>(() => false)
+
 const ArmedMenu = (props: {
   label: string
   tip: string
@@ -44,9 +58,20 @@ const ArmedMenu = (props: {
   children: JSX.Element
 }) => {
   const ctrl = createMenuController()
+  const busy = read(working)
+  const covered = useContext(ReaderCoveredContext)
   onSettled(() => {
-    if (props.autoOpen) void ctrl.open()
+    if (props.autoOpen && untrack(() => !busy() && !covered())) void ctrl.open()
   })
+  createEffect(
+    () => busy() || covered(),
+    (blocked) => {
+      if (!blocked || !ctrl.isOpen()) return
+      queueMicrotask(() => {
+        if (untrack(() => busy() || covered()) && ctrl.isOpen()) ctrl.close()
+      })
+    },
+  )
   return (
     <Menu controller={ctrl} presentation="auto" onAction={props.onAction}>
       <MenuTrigger class="icon" disabled={props.disabled} aria-label={props.label} data-tip={props.tip}>
@@ -106,8 +131,13 @@ const LazyMenu = (props: {
 export const SettleTurn = (props: { node: Node }) => {
   const busy = read(working)
   return (
-    <Show when={!busy() && isUnsettledHead(props.node.id)}>
-      <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
+    <Show when={isUnsettledHead(props.node.id)}>
+      <button
+        type="button"
+        class="btn ghost sm settle-turn"
+        disabled={busy()}
+        onClick={() => turn.runStage(props.node.id, "record")}
+      >
         {t("readings.settleTurn")}
       </button>
     </Show>
@@ -123,12 +153,13 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   const stages = () => !!props.node.plan && (polish() || record())
   return (
-    <Show when={!busy() && stages()}>
+    <Show when={stages()}>
       <Show when={!props.menuOnly}>
         <SettleTurn node={props.node} />
       </Show>
       <LazyMenu
         lazy={props.lazy}
+        disabled={busy()}
         label={t("readings.stagesOf", { n: props.n })}
         tip=""
         align="end"
@@ -175,9 +206,9 @@ export const Rewrite = (props: {
     </button>
   )
   return (
-    <Show when={!busy()}>
+    <>
       <span class="spacer" />
-      <span class="acts" role="toolbar" aria-label={t("readings.turnActions")}>
+      <span class="acts" role="toolbar" aria-label={t("readings.turnActions")} inert={busy()}>
         <Show when={props.rerun}>
           {act("common.swipe", () => turn.swipe(props.node), <Swipe />)}
           {act("common.reword", () => turn.reword(props.node), <Reword />)}
@@ -201,7 +232,7 @@ export const Rewrite = (props: {
         </button>
         {props.extra}
       </span>
-    </Show>
+    </>
   )
 }
 

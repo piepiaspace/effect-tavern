@@ -559,6 +559,10 @@ main > .head-actions:focus-within > .actions .acts,
     }
   }
 }
+main[data-busy="true"] .actions :is(.acts, .settle-turn) {
+  visibility: hidden;
+  pointer-events: none;
+}
 .siblings {
   display: inline-flex;
   flex: none;
