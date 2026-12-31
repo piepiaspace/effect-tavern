@@ -68,6 +68,8 @@ export interface StageViewOptions {
    *  All the story remembers there when absent; none on a turn that opens on a reset, whose probes then find nothing (a
    *  story's stage keeps one set of tools from turn to turn). State still settles over the whole path. */
   readonly transcript?: readonly Turn[]
+  /** The history without the player's notes to the narrator: what a dream keeps comes from the story alone. */
+  readonly withoutPlayerNotes?: boolean
   readonly evidence?: StoryContextPort
   readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly notes?: Notes
@@ -169,7 +171,7 @@ export const stageView = (opts: StageViewOptions) => {
           nodeId: e.nodeId,
           turn,
           input,
-          ...(note !== undefined && { note }),
+          ...(note !== undefined && !opts.withoutPlayerNotes && { note }),
           ...(e.lines.length && { told: [...e.lines] }),
           prose: proseOf(e.assistant),
         }
@@ -182,7 +184,8 @@ export const stageView = (opts: StageViewOptions) => {
   const window = (aroundNodeId: NodeId, options: { before?: number; after?: number; maxBytes?: number } = {}) => {
     if (!ids.has(aroundNodeId)) throw new RangeError(`node #${aroundNodeId} is not on this branch`)
     const read = evidence!.readHistoryWindow({ ...options, anchorNodeId, aroundNodeId })
-    return { ...read, turns: read.turns.filter((t) => ids.has(t.nodeId)) }
+    const turns = read.turns.filter((t) => ids.has(t.nodeId))
+    return { ...read, turns: opts.withoutPlayerNotes ? turns.map(({ note: _note, ...t }) => t) : turns }
   }
   return {
     anchorNodeId,
@@ -209,7 +212,10 @@ export const stageView = (opts: StageViewOptions) => {
                 ...result,
                 ...(over ? { truncated: false } : nextCursor !== undefined && { nextCursor }),
                 hits: result.hits.filter(
-                  (h) => ids.has(h.nodeId) && !(options.outsideWindowOnly && activeWindowIds?.has(h.nodeId)),
+                  (h) =>
+                    ids.has(h.nodeId) &&
+                    !(opts.withoutPlayerNotes && h.kind === "note") &&
+                    !(options.outsideWindowOnly && activeWindowIds?.has(h.nodeId)),
                 ),
               }
             },

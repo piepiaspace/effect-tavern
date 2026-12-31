@@ -1,4 +1,4 @@
-import { ChronicleActions, ChronicleList } from "./chronicle.tsx"
+import { ChronicleList } from "./chronicle.tsx"
 import { DirectResult, From, FROM, Icon, Part, Pills, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
@@ -681,9 +681,6 @@ const Detail = (props: {
         </Show>
         <Show when={is(of(), "notes") && read(stories)()?.current}>
           {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
-        </Show>
-        <Show when={is(of(), "chronicle") && read(stories)()?.current}>
-          {(story) => <ChronicleActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
         </Show>
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>

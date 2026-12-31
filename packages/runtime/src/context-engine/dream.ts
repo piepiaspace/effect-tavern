@@ -196,7 +196,12 @@ export const planDream = (
     readonly fresh?: readonly Turn[]
   },
   out: typeof DreamOutput.Type,
-): NotePlan & { readonly chronicle: readonly ChronicleEntry[]; readonly refused: readonly string[] } => {
+): NotePlan & {
+  readonly chronicle: readonly ChronicleEntry[]
+  readonly refused: readonly string[]
+  /** Whether a note change is among the refused, not only chronicle entries. */
+  readonly notesRefused: boolean
+} => {
   const refused: string[] = []
   const attempt = (plan: () => NotePlan): NotePlan[] => {
     try {
@@ -225,11 +230,13 @@ export const planDream = (
     bodies: pruneNoteBodies(ops, joined.bodies),
     chronicle: chron.chronicle,
     refused: [...refused, ...chron.refused],
+    notesRefused: refused.length > 0,
   }
 }
 
-/** Shared commit validator for both sandbox and 0-tool `calls.obj` dream runs: refuses partial invalid writes when no
- *  valid chronicle entry was produced, while allowing valid chronicle entries to survive refused note drafts. */
+/** Shared commit validator for both sandbox and 0-tool `calls.obj` dream runs. Notes and chronicle stand or fall apart:
+ *  a valid chronicle entry survives refused note drafts, and note changes that all hold survive a refused entry. With
+ *  neither, the answer is refused: note changes are taken all or none. */
 export const validateDreamCommit = (
   path: readonly Turn[],
   notes: Notes,
@@ -237,6 +244,7 @@ export const validateDreamCommit = (
   value: DreamOutput,
   fresh?: readonly Turn[],
 ): { readonly ok: true; readonly value: DreamOutput } | { readonly ok: false; readonly message: string } => {
-  const { refused, chronicle } = planDream(path, { before: notes, now: notes, read, fresh }, value)
-  return refused.length && !chronicle.length ? { ok: false, message: refused.join("\n") } : { ok: true, value }
+  const plan = planDream(path, { before: notes, now: notes, read, fresh }, value)
+  const stands = plan.chronicle.length > 0 || (plan.ops.length > 0 && !plan.notesRefused)
+  return plan.refused.length && !stands ? { ok: false, message: plan.refused.join("\n") } : { ok: true, value }
 }

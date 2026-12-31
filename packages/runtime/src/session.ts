@@ -375,14 +375,16 @@ export const makeSession = ({
       const S = now()
       const path = chain(id)
       const at = S.derived.at(path)
+      const before = S.derived.at(path.slice(0, -1))
       return turnDetail(
         at.node(false),
-        S.derived.at(path.slice(0, -1)).state,
+        before.state,
         S.scene.compiledState,
         at.notes(),
         freshTurns(path).length,
         activeKnotViews(S.scene.card.storybook, at.activeKnots(), S.scene.layer.names, at.context()),
-        at.chronicle(),
+        // what this turn's own request carried, not what the next one will
+        before.chronicle(path.at(-1)!.boundary),
       )
     },
     node: (id: NodeId): Node => now().scene.project(turnOf(id)),

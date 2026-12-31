@@ -2,41 +2,11 @@
 // clickable branch turn refs, and a single restrained status line when earlier entries were omitted or retired turns
 // have not yet been organized.
 import type { ChronicleProjection } from "@effect-tavern/runtime/src/context-engine/chronicle.ts"
-import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { Button } from "@ui-sdk/solid/button"
-import { createMemo, createSignal, For, Show } from "solid-js"
-import { read } from "./bridge.ts"
+import { createMemo, For, Show } from "solid-js"
 import { t } from "./i18n.ts"
 import { PTEXT } from "./inspect-part.tsx"
-import { keeping as keepingNode } from "./library.ts"
 import { TurnRefs } from "./notes.tsx"
 import { Marked } from "./request-view.tsx"
-import { keepNotes } from "./story-wire.ts"
-import { notify } from "./toast.ts"
-
-export const ChronicleActions = (props: { story: StoryId; id: NodeId; fresh: boolean }) => {
-  const keeping = read(keepingNode)
-  const [asked, setAsked] = createSignal(false)
-  const keep = async () => {
-    const { story, id } = props
-    setAsked(true)
-    try {
-      await keepNotes(story, id)
-    } catch {
-      notify.error(t("notes.keepFailed"))
-    } finally {
-      setAsked(false)
-    }
-  }
-  const running = () => asked() || keeping() !== undefined
-  return (
-    <span class="ms-auto inline-flex gap-1">
-      <Button class="btn sm" disabled={running() || !props.fresh} onClick={() => void keep()}>
-        {running() ? t("notes.keeping") : t("notes.keep")}
-      </Button>
-    </span>
-  )
-}
 
 export const ChronicleList = (props: { chronicle: ChronicleProjection; q: string }) => {
   const status = createMemo(() => {

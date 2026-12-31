@@ -85,7 +85,7 @@ export interface TurnDetail {
   activeKnots?: readonly ActiveKnotView[]
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
-  /** Retired-window story chronicle at this node, when any turns have exited the active window. */
+  /** The retired-window story chronicle this turn was narrated over, when any turns had left its window. */
   chronicle?: ChronicleProjection
   theaters: Readonly<Record<string, unknown>>
   /** Both takes of the prose, on a turn polish changed. */

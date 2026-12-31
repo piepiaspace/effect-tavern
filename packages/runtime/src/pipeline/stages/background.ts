@@ -3,7 +3,7 @@ import { prose } from "../../journal.ts"
 import type { Turn } from "../../session.ts"
 
 /** What the background passes themselves write on a node: it lands beside each other's and invalidates none. */
-const OWN: ReadonlySet<keyof Turn> = new Set(["motifs", "noteOps", "dreamt", "stageRevision"])
+const OWN: ReadonlySet<keyof Turn> = new Set(["motifs", "noteOps", "chronicle", "dreamt", "stageRevision"])
 
 /** The same turn as far as a pass over the branch's record goes: prose, state and stage amendments make it another. */
 export const sameScene = (a: Turn | undefined, b: Turn) => {

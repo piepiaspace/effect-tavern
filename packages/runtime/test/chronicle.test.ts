@@ -4,15 +4,18 @@ import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import { CHRONICLE_BUDGET_TOKENS, windowBudget } from "../src/budget.ts"
 import type { Card } from "../src/card.ts"
+import { historyOf } from "../src/capabilities/engine.ts"
 import { projectChronicle } from "../src/context-engine/chronicle.ts"
 import { dreamReference, planDream, validateDreamCommit } from "../src/context-engine/dream.ts"
 import { makeNoteFold } from "../src/context-engine/notes.ts"
+import { stageView } from "../src/context-engine/stage-view.ts"
 import { DREAM } from "../src/context-engine/prompts.ts"
 import { CardId, NodeId, StoryId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
+import { sameScene } from "../src/pipeline/stages/background.ts"
 import { previewNarrate } from "../src/preview.ts"
 import { makeSession, outcome, type Events } from "../src/session.ts"
-import { laid } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -308,4 +311,77 @@ test("Zone 2 <chronicle> surfaces across boundary: chapter (even with no cutAfte
     .join("\n")
   assert.doesNotMatch(afterResetPrompt, /<chronicle>/)
   assert.doesNotMatch(afterResetPrompt, /handed over the brass key/)
+})
+
+test("a refused chronicle entry leaves note changes that all hold, and refused notes still fail alone", () => {
+  const fresh = [makeTurn(1, 0), makeTurn(2, 1)]
+  const path = [makeTurn(0, null, { dreamt: true }), ...fresh]
+  const note = { key: "people/alin", summary: "keeps the key", body: "He has the brass key.", turnRefs: [1] }
+  const stray = { text: "Cites a turn outside the slice.", turnRefs: [0] }
+  const ok = (value: Parameters<typeof validateDreamCommit>[3]) =>
+    validateDreamCommit(path, new Map(), new Set(), value, fresh).ok
+  assert.equal(ok({ notes: [note], chronicle: [stray] }), true)
+  assert.equal(ok({ notes: [note, { ...note, key: "people/bo", turnRefs: [99] }], chronicle: [stray] }), false)
+  assert.equal(ok({ chronicle: [stray] }), false)
+})
+
+test("a dream's history tools leave the player's notes to the narrator out", () => {
+  const { path, evidence } = historyOf([{ id: 1, input: "I wait.", note: "OOC: he is lying", prose: "Rain." }])
+  const read = (withoutPlayerNotes: boolean) => {
+    const { history } = stageView({ anchorPath: path, evidence, withoutPlayerNotes })
+    return JSON.stringify([
+      history!.recent(5),
+      history!.window(NodeId.make(1)),
+      history!.read([NodeId.make(1)]),
+      history!.search("lying"),
+    ])
+  }
+  assert.equal(read(false).split("OOC: he is lying").length, 5)
+  assert.doesNotMatch(read(true), /OOC|lying/)
+  assert.match(read(true), /I wait\..*Rain\./)
+})
+
+test("a kept chronicle leaves the scene the same for other background passes, and an edited opening starts without it", async () => {
+  const turn = makeTurn(1, 0)
+  assert.equal(
+    sameScene({ ...turn, chronicle: [{ text: "It rained.", turnRefs: [turn.id] }], dreamt: true }, turn),
+    true,
+  )
+
+  const s = makeSession({
+    card: chat,
+    rows: () => ({}),
+    model: () => fake(() => ({ text: JSON.stringify({ chronicle: [{ text: "Fog came in.", turnRefs: [0] }] }) })),
+  })
+  const root = laid(s, { text: "Fog." }).node!.id
+  await runAll(s.prepareDream(root, true))
+  assert.equal(s.log.nodes.get(root)!.chronicle?.length, 1)
+  const edited = committed(s.perform({ kind: "edit", node: root, text: "Clear skies." })).node!.turn
+  assert.deepEqual([edited.chronicle, edited.dreamt], [undefined, undefined])
+})
+
+test("the inspector shows the chronicle a turn was narrated over, not the next turn's", async () => {
+  const scene = "The harbour bell tolls. ".repeat(80) // some 480 tokens
+  const chronicles: string[] = []
+  const s = makeSession({
+    card: { ...chat, theaters: [] },
+    rows: () => ({}),
+    budget: () => windowBudget({ install: { ceiling: 1200 } }),
+    model: () =>
+      fake((call): FakeReply => {
+        if (isDream(call))
+          return { text: JSON.stringify({ chronicle: [{ text: "The ship came in.", turnRefs: [0] }] }) }
+        const doc = readStage(call)
+        if (doc.phase !== "narrate") return defaultAnswer(doc, { options: [] })
+        chronicles.push(call.prompt.some((m) => fakeText(m).includes("<chronicle>")) ? "read" : "none")
+        return { text: scene }
+      }),
+  })
+  let head = laid(s, { text: scene }).node!.id
+  await runAll(s.prepareDream(head, true))
+  for (let i = 0; i < 4; i++) {
+    head = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: head, input: { text: "On." } })))).id
+    assert.equal(s.detail(head).chronicle?.entries.length ? "read" : "none", chronicles.at(-1), `turn ${i + 1}`)
+  }
+  assert.deepEqual([chronicles[0], chronicles.at(-1)], ["none", "read"])
 })
