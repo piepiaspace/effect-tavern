@@ -5,6 +5,7 @@
 // for a vendor that caches on its own. The marks never reach the wire.
 import type { ModelMessage } from "ai"
 import { Context, Effect } from "effect"
+import { withoutCacheControl } from "./cache-wire.ts"
 import { signedOnly } from "./messages.ts"
 import type { Format } from "./url.ts"
 
@@ -121,16 +122,8 @@ export const compileCache = (call: CacheCall, messages: readonly ModelMessage[])
 /** Remove compiler-owned cache marks when a persisted provider request becomes the next run's input history. */
 export const uncompileCache = (messages: readonly ModelMessage[]): ModelMessage[] =>
   messages.map((message) => {
-    const anthropic = message.providerOptions?.anthropic
-    if (!anthropic?.cacheControl) return message
-    const { cacheControl: _cacheControl, ...provider } = anthropic
-    const providerOptions = { ...message.providerOptions }
-    if (Object.keys(provider).length) providerOptions.anthropic = provider
-    else delete providerOptions.anthropic
-    return preserveSource(message, {
-      ...message,
-      providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined,
-    })
+    const stripped = withoutCacheControl(message) as ModelMessage
+    return stripped === message ? message : preserveSource(message, stripped)
   })
 
 /** Mark the rolling prefix breakpoints for one multi-step request: the end of what the previous step sent (read back
