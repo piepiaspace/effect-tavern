@@ -7,11 +7,6 @@ export type ToolResult<T = unknown> =
   | { ok: true; value: T; hint?: string; detail?: unknown }
   | { ok: false; code: string; message: string; hint?: string; detail?: unknown }
 
-/** How a call ended, read off its result: a refusal is coded `denied` (a person or a policy declined it; the runtime's
- *  catalog guard answers so), any other failure `failed`. */
-export const toolCallStatus = (result: ToolResult): "completed" | "failed" | "denied" =>
-  result.ok ? "completed" : result.code === "denied" ? "denied" : "failed"
-
 /** A result as the model reads it back, the same bytes every time it is sent: the loop's next step and a later
  *  request rebuilt from what a conversation kept (runtime chat-request.ts) send one form, so a cached prefix holds. */
 export const toolResultOutput = (result: ToolResult): { type: "text" | "error-text"; value: string } => ({

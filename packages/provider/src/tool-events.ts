@@ -82,16 +82,5 @@ const LoopStep = Schema.Struct({
   ms: Schema.mutableKey(Schema.optional(Schema.Number)),
 })
 export type LoopStep = typeof LoopStep.Type
-export type LoopTrace = readonly LoopStep[]
-
-/** One model request as the Inspector's call table keeps it. */
-export interface StepCall {
-  readonly messages: readonly Message[]
-  readonly response: readonly Message[]
-  readonly usage: Usage
-  readonly finishReason: string
-  readonly rawFinishReason?: string
-  readonly ms: number
-}
 
 export { traceUsage } from "./fault.ts"
