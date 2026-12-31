@@ -63,13 +63,15 @@ const asking = (slice: Parameters<typeof askObservation>[1], reply: FakeReply = 
     return { text, said: asked[0].prompt.map(fakeText).join("\n"), call: asked[0] }
   })
 
-it("a stretch is due once 16,000 tokens are unread or its first turn has left the window, whole turns within 32,000", () => {
+it("a stretch is due once 16,000 tokens are unread or its first turn has left the window, whole turns within 32,000 (and never when ceiling is null)", () => {
   const short = [turn(0, 7_000), turn(1, 7_000)]
-  assert.equal(observationSlice(logOf(short), id(1), null), undefined)
+  assert.equal(observationSlice(logOf(short), id(1), 128_000), undefined)
   const long = [...short, turn(2, 7_000)]
-  assert.deepEqual(ids(observationSlice(logOf(long), id(2), null)?.turns), [0, 1, 2])
+  // P0-4: without a finite window ceiling, observations are never produced
+  assert.equal(observationSlice(logOf(long), id(2), null), undefined)
+  assert.deepEqual(ids(observationSlice(logOf(long), id(2), 128_000)?.turns), [0, 1, 2])
   const five = Array.from({ length: 6 }, (_, n) => turn(n, 7_000))
-  assert.deepEqual(ids(observationSlice(logOf(five), id(5), null)?.turns), [0, 1, 2, 3])
+  assert.deepEqual(ids(observationSlice(logOf(five), id(5), 128_000)?.turns), [0, 1, 2, 3])
 
   // out of the window with little unread: only what is out is read, so it can be told at once
   const small = Array.from({ length: 5 }, (_, n) => turn(n, 2_000))
@@ -86,16 +88,16 @@ it("a stretch is due once 16,000 tokens are unread or its first turn has left th
   assert.deepEqual(told(empty, 7_000), [])
 
   // a failed try waits for 8,000 more
-  const failed = observationSlice(logOf(long), id(2), null)!.unread
-  assert.equal(observationSlice(logOf(long), id(2), null, failed), undefined)
-  assert.ok(observationSlice(logOf([...long, turn(3, 8_500)]), id(3), null, failed))
+  const failed = observationSlice(logOf(long), id(2), 128_000)!.unread
+  assert.equal(observationSlice(logOf(long), id(2), 128_000, failed), undefined)
+  assert.ok(observationSlice(logOf([...long, turn(3, 8_500)]), id(3), 128_000, failed))
 })
 
 it("a turn still running or waiting for an answer is never in a stretch", () => {
   for (const status of ["pending", "suspended"] as const) {
     const log = logOf([turn(0, 17_000), turn(1, 20_000, { status })])
-    assert.deepEqual(ids(observationSlice(log, id(1), null)?.turns), [0])
-    assert.equal(observationSlice(logOf([turn(0, 20_000, { status })]), id(0), null), undefined)
+    assert.deepEqual(ids(observationSlice(log, id(1), 128_000)?.turns), [0])
+    assert.equal(observationSlice(logOf([turn(0, 20_000, { status })]), id(0), 128_000), undefined)
   }
 })
 
@@ -124,7 +126,7 @@ it.effect("the model reads both sides, lines sent mid-run and what the tools did
       },
     ]
     const log = logOf([turn(0, 17_000), turn(1, 0, { steps, status: "stopped" })])
-    const { said, call, text } = yield* asking(observationSlice(log, id(1), null)!, {
+    const { said, call, text } = yield* asking(observationSlice(log, id(1), 128_000)!, {
       text: '{"observation":"  The user asked to leave the mood out.  "}',
     })
     for (const piece of ["line 1", "Checking the card.", "cards_validate", "rainy-tavern", "expected integer"])
@@ -144,7 +146,7 @@ it.effect("one turn of any size is read within the request's ceiling, its ends a
     const steps = Array.from({ length: 60 }, (_, n) => said(`step ${n} opens ${"雨".repeat(3_000)} step ${n} ends`))
     const log = logOf([turn(0, 0, { input: { text: `${"长".repeat(400_000)} LAST WORDS` }, steps })])
     assert.ok(turnTokens(log.nodes.get(id(0))!) > 500_000)
-    const { said: read } = yield* asking(observationSlice(log, id(0), null)!)
+    const { said: read } = yield* asking(observationSlice(log, id(0), 128_000)!)
     assert.ok(tokens(read) < 34_000, `${tokens(read)}`)
     for (const piece of ["LAST WORDS", "step 0 opens", "step 59 ends"]) assert.ok(read.includes(piece), piece)
   }),
@@ -159,7 +161,7 @@ it.effect("a stretch is read with what its own branch had kept by then, and an a
       turn(3, 100, { parent: id(0), ...observed("SIBLING", 3) }),
     ]
     const log = Log.of({ nodes: [nodes[0], nodes[1], nodes[3]], head: id(1) })
-    const slice = observationSlice(log, id(1), null)!
+    const slice = observationSlice(log, id(1), 128_000)!
     assert.deepEqual(ids(slice.path), [0, 1])
     const answer = Array.from({ length: 200 }, (_, n) => `${n} ${"word ".repeat(8)}`).join("\n")
     const { said: read, text } = yield* asking(slice, { text: JSON.stringify({ observation: answer }) })
@@ -323,23 +325,5 @@ it.effect("what is observed during a run waits for the next one; the revision an
     S.write({ kind: "drop", node: gone.anchor })
     assert.ok(!S.observe(gone, "Orphan."))
     assert.ok(!S.log.nodes.has(gone.anchor))
-  }),
-)
-
-it.effect("a run is held to what its model says it can read", () =>
-  Effect.gen(function* () {
-    let sent = 0
-    const model = { ...fake(() => (sent++, { text: "Yes." })), contextWindow: 2_000, maxOutputTokens: 1_000 }
-    const S = makeChatSession({
-      models: { resolve: () => ({ pair: { provider: run.provider, model: run.model }, model }) },
-    })
-    const send = (text: string) => Stream.runDrain(S.perform({ kind: "send", input: { text } }))
-    yield* send("Short.")
-    yield* send("雪".repeat(1_000))
-    const last = S.log.nodes.get(S.log.head!)!
-    assert.deepEqual([sent, last.status, last.truncation], [1, "truncated", "step_input_tokens"])
-    S.patchSettings({ sampling: { maxOutputTokens: 100 } })
-    yield* Stream.runDrain(S.perform({ kind: "retry", node: last.id }))
-    assert.equal(sent, 2, "the conversation's own cap leaves more to read")
   }),
 )

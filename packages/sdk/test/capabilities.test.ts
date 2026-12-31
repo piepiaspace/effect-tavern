@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { CapabilityError, tavern, type Tavern } from "@effect-tavern/sdk"
 import { compileAgentPrompt, runAgent } from "@effect-tavern/sdk/agent"
-import { consolidateDream, lookup } from "@effect-tavern/sdk/context"
+import { consolidateDream, createContextEngine, inMemoryContextPort, lookup } from "@effect-tavern/sdk/context"
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { polish } from "@effect-tavern/sdk/polish"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
@@ -223,4 +223,58 @@ test("a story's stream cut before its end says so as its last event", async () =
 
 test("a tavern's provider and model are named together", () => {
   assert.throws(() => tavern("http://tavern.test", { provider: "p" }), TypeError)
+})
+
+test("P1-5: StandaloneContextEngine round-trips chronicle & boundary through toJSON -> reopen -> retrieve -> compileNarratePrompt", async () => {
+  const model = fake((call) => {
+    const prompt = JSON.stringify(call.prompt)
+    if (prompt.includes("<turns>")) {
+      return {
+        text: JSON.stringify({
+          chronicle: [{ text: "They swore an oath by the lighthouse.", turnRefs: [0] }],
+        }),
+      }
+    }
+    return { text: JSON.stringify({ deliver: [], recallNotes: [] }) }
+  })
+
+  const port = inMemoryContextPort([
+    { id: 0, input: "Swear the oath.", prose: "By the lighthouse fire, I will stay." },
+    { id: 1, boundary: "chapter", prose: "Chapter 2 dawns." },
+  ])
+  const engine = createContextEngine({ port, model })
+  const consolidated = await engine.consolidate(0)
+  assert.deepEqual(consolidated.chronicle, [{ text: "They swore an oath by the lighthouse.", turnRefs: [0] }])
+
+  // Serialize to JSON and reopen in a fresh MemoryStore
+  const saved = port.toJSON()
+  const reopened = inMemoryContextPort(saved)
+  assert.deepEqual(
+    reopened.readBranch(1).map((t) => [t.id, t.boundary, t.chronicle?.length ?? 0]),
+    [
+      [0, undefined, 1],
+      [1, "chapter", 0],
+    ],
+  )
+
+  const reopenedEngine = createContextEngine({ port: reopened, model })
+  const budget = { ceiling: 64_000 }
+  const found = await reopenedEngine.retrieve(1, {
+    card: chat,
+    budget,
+    input: { text: "What did we swear?" },
+  })
+  const compiled = compileNarratePrompt({
+    card: chat,
+    turns: reopened.toJSON().nodes.map(({ parent: _p, noteOps: _n, dreamt: _d, ...t }) => t),
+    budget,
+    told: found.deliveries,
+    recalledNotes: found.recalledNotes,
+    recalledHistory: found.recalledHistory,
+    input: { text: "What did we swear?" },
+    wire: { format: "anthropic" },
+  })
+  const joined = compiled.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n")
+  assert.match(joined, /<chronicle>[\s\S]*They swore an oath by the lighthouse\.[\s\S]*<\/chronicle>/)
+  assert.doesNotMatch(joined, /By the lighthouse fire, I will stay\./)
 })

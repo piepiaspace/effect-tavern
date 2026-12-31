@@ -332,4 +332,82 @@ describe("SQLite conversation.search and conversation.read", () => {
         }
       }),
   )
+
+  it.effect("P1-6: preserves interleaved turn-internal user/assistant order and reads long-turn tails via offset", () =>
+    Effect.gen(function* () {
+      const data = openSqlite(":memory:")
+      try {
+        const interleaved = chatTurn(0, null, "Ask A", "", {
+          steps: [
+            {
+              parts: [
+                { type: "reasoning", text: "HIDDEN_REASONING" },
+                { type: "text", text: "Propose B" },
+              ],
+            },
+            {
+              inputs: [{ mode: "steer", input: { text: "Veto B" } }],
+              parts: [{ type: "text", text: "Switch to C" }],
+            },
+          ],
+        })
+        const { chat: created } = data.chats.create({ mode: "agent" }, interleaved)
+        const chatId = created.id
+        data.chats.patch(chatId, { title: "Order & Tail" })
+        const store = data.chatStore(chatId)
+        const tailText = `${"x".repeat(14_200)} TAIL_NEEDLE_WORD`
+        const longTurn = chatTurn(1, 0, "Long request", tailText)
+        let log = Log.of<ChatTurn>({ nodes: [interleaved], head: interleaved.id })
+        const [next, change] = Log.add(log, longTurn)
+        log = next
+        store.write(change, log)
+
+        const ctx: CallContext = {
+          surface: "chat",
+          authority: { kind: "owner" },
+          ports: { conversations: data.conversations },
+        }
+
+        // 1. Real chronological order preserved in `messages` without reasoning
+        const readOrder = yield* execute(
+          conversationReadOp,
+          { conversation: chatId, around: NodeId.make(0), before: 0, after: 0 },
+          ctx,
+        )
+        const turn0 = (readOrder.output as { turns: { messages?: { role: string; text: string }[] }[] }).turns[0]
+        expect(turn0.messages).toEqual([
+          { role: "user", text: "Ask A" },
+          { role: "assistant", text: "Propose B" },
+          { role: "user", text: "Veto B" },
+          { role: "assistant", text: "Switch to C" },
+        ])
+        expect(JSON.stringify(readOrder.output)).not.toContain("HIDDEN_REASONING")
+
+        // 2. Long turn tail hit found by search, truncated at offset 0, readable via offset
+        const found = yield* execute(
+          conversationSearchOp,
+          { query: "TAIL_NEEDLE_WORD", scope: { conversation: chatId } },
+          ctx,
+        )
+        expect((found.output as { hits: unknown[] }).hits).toHaveLength(1)
+
+        const headRead = yield* execute(
+          conversationReadOp,
+          { conversation: chatId, around: NodeId.make(1), before: 0, after: 0 },
+          ctx,
+        )
+        expect((headRead.output as { truncated: boolean }).truncated).toBe(true)
+        expect(JSON.stringify(headRead.output)).not.toContain("TAIL_NEEDLE_WORD")
+
+        const tailRead = yield* execute(
+          conversationReadOp,
+          { conversation: chatId, around: NodeId.make(1), before: 0, after: 0, offset: 13_500 },
+          ctx,
+        )
+        expect(JSON.stringify(tailRead.output)).toContain("TAIL_NEEDLE_WORD")
+      } finally {
+        data.close()
+      }
+    }),
+  )
 })

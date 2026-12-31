@@ -5,7 +5,7 @@ import { chronicleAt } from "./context-engine/chronicle.ts"
 import { makeNoteFold } from "./context-engine/notes.ts"
 import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
 import type { Boundary } from "./card.ts"
-import { transcriptEpoch } from "./epoch.ts"
+import { memoryEpoch, transcriptEpoch } from "./epoch.ts"
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
@@ -433,18 +433,18 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       resident: (opens?: Boundary) =>
         resident(path, opens === undefined ? retained().absolute : path.length, ownResources()),
       playerCatalog: () => playerCatalog(ownResources()),
-      /** The recent transcript's window here (`windowOn`). */
       window: retained,
-      /** The narrator's transcript: the window as messages. */
+      historyRange: (opens?: Boundary) => {
+        const remembered = memoryEpoch(path, opens)
+        const active = new Set<NodeId>(opens !== undefined ? [] : path.slice(retained().absolute).map((t) => t.id))
+        const retired = remembered.filter((t) => !active.has(t.id))
+        return { remembered, active, retired, retiredWithText: retired.filter((t) => turnTranscript(t).length > 0) }
+      },
       history: () => narratorMessages(retained().entries),
-      /** Retired-window story chronicle for Zone 2 `<chronicle>` and Inspector (chronicle.ts). */
-      chronicle: (opens?: Boundary) =>
-        chronicleAt(path, retained().absolute, (t) => turnTranscript(t).length > 0, opens),
-      /** The notes in force here, by key, in the order they were last written; `opens`: for a turn written after this
-       *  path, with that boundary (epoch.ts `memoryEpoch`). */
+      chronicle: (opens?: Boundary, options?: { readonly withRefs?: boolean }) =>
+        chronicleAt(path, retained().absolute, (t) => turnTranscript(t).length > 0, opens, undefined, options),
+      /** The notes in force here, by key, in the order they were last written. */
       notes: (opens?: Boundary) => core.notes(opens === "reset" ? [] : path),
-      /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
-       *  while deterministic `when` diverts settle to fixpoint at each turn's state/events in 0ms. */
       activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {
         const book = prepared.card.storybook
         if (!book) return []

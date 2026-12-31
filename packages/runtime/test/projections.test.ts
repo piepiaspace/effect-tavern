@@ -209,7 +209,7 @@ test("a larger budget never keeps less: 60k and 64k over a long story at the str
 test("small story ceilings clamp stride to half-window so appended turns hold steady between jumps instead of cutting every turn", () => {
   const path = line(120, (id) => ({ reply: [{ type: "text", text: "雾".repeat(220 + (id % 5) * 10) }] }))
   const clamped = windowBudget({ install: { ceiling: 16_000 } })
-  assert.equal(clamped.stride, 8_000)
+  assert.equal(clamped.stride, 4_096)
   const countMoves = (policy: WindowBudgetPolicy) => {
     const cuts = Array.from({ length: path.length }, (_, k) => cut(path.slice(0, k + 1), policy).cutAfter ?? -1)
     return cuts.flatMap((c, k) => (k > 0 && c !== cuts[k - 1] ? [k] : []))

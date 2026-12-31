@@ -168,6 +168,7 @@ const sandbox = await createSandbox(quickjsWasmBytes) // quickjs-wasi/quickjs.wa
 const world = await createWorld({ state: card.state, logic: card.logic, storybook: card.storybook, sandbox })
 const step = world.act({ state: world.initial, action: { type: "travel", payload: { miles: 12 } }, node: 1 })
 
+const budget = { ceiling: 64_000 } // share one recent-transcript ceiling across retrieve and narrate
 const port = inMemoryContextPort(turns) // plain number turn IDs; save via port.toJSON() or implement MemoryStorePort
 const memory = createContextEngine({ port, model, sandbox }) // pass sandbox whenever card.logic is present
 const found = await memory.retrieve(turns.at(-1)?.id ?? null, {
@@ -175,7 +176,7 @@ const found = await memory.retrieve(turns.at(-1)?.id ?? null, {
   state: step.state,
   events: step.events,
   turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves (with no line, only judged entries and dormant notes)
-  budget: { ceiling: 64_000 }, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
+  budget, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
   input: { text: "Make camp by the ford." },
 })
 
@@ -183,6 +184,7 @@ const prompt = compileNarratePrompt({
   card,
   context: { state: step.state, derived: step.derived },
   turns, // folds exchanges and silent `told` steps into `<world_interlude>` in order (or pass plain `{ role, text }` `history`)
+  budget, // cuts `turns` on the exact same boundary as `memory.retrieve` and deduplicates `recalledHistory`
   interlude: step.narrative,
   told: found.deliveries,
   recalledNotes: found.recalledNotes,

@@ -6,7 +6,7 @@
 //      whose covered nodes have ALL exited the active window (never summarizing what is still verbatim).
 import type { NodeId } from "./ids.ts"
 
-/** The prefix of `memoryPath` that has exited the active verbatim window, plus its node-id set and inclusive range.
+/** The prefix of `memoryPath` that has exited the active verbatim window, plus its node-id set.
  *  Never short-circuits on `window.cut.cutAfter === undefined`: when a Story opens a new `chapter`, the prior chapter
  *  (after the last `reset`) is still in `memoryPath` and absent from `activeWindowIds`, so it is retired whole. */
 export interface RetiredWindowRange<N extends { readonly id: NodeId } = { readonly id: NodeId }> {
@@ -14,10 +14,6 @@ export interface RetiredWindowRange<N extends { readonly id: NodeId } = { readon
   readonly nodes: readonly N[]
   /** Fast membership set of `nodes.map((n) => n.id)`. */
   readonly ids: ReadonlySet<NodeId>
-  /** First retired node id, if any. */
-  readonly fromNode?: NodeId
-  /** Last retired node id, if any. */
-  readonly toNode?: NodeId
 }
 
 /** Compute the prefix of `memoryPath` that is no longer inside `activeWindowIds`.
@@ -30,12 +26,7 @@ export const retiredWindowRange = <N extends { readonly id: NodeId }>(
   if (!memoryPath.length) return { nodes: [], ids: new Set() }
   const firstActive = activeWindowIds.size === 0 ? -1 : memoryPath.findIndex((n) => activeWindowIds.has(n.id))
   const nodes = firstActive === -1 ? memoryPath : memoryPath.slice(0, firstActive)
-  const ids = new Set(nodes.map((n) => n.id))
-  return {
-    nodes,
-    ids,
-    ...(nodes.length > 0 && { fromNode: nodes[0].id, toNode: nodes[nodes.length - 1].id }),
-  }
+  return { nodes, ids: new Set(nodes.map((n) => n.id)) }
 }
 
 /** A candidate retired-window summary item (Story chronicle entry or Chat observation slice). */
@@ -56,15 +47,6 @@ export interface RetiredSummarySelection<T extends RetiredSummaryItem> {
   readonly maxTokens: number
   /** Count of earlier eligible (fully retired) items omitted because adding them would exceed `maxTokens`. */
   readonly omittedByBudget: number
-  /** Count of candidate items skipped because `nodeIds` was empty or contained any node not in `retired.ids`
-   *  (e.g. still inside `activeWindowIds` or outside `memoryPath`). */
-  readonly skippedIneligible: number
-  /** Count of nodes in `retired.nodes` not covered by any eligible summary item (unsummarized or straddling the cut). */
-  readonly uncoveredCount: number
-  /** First uncovered retired node id, if any. */
-  readonly uncoveredFrom?: NodeId
-  /** Last uncovered retired node id, if any. */
-  readonly uncoveredTo?: NodeId
 }
 
 /** Select the newest contiguous suffix of fully-retired summary items within `maxTokens`, returned in chronological
@@ -77,15 +59,10 @@ export const selectRetiredSummaries = <T extends RetiredSummaryItem>(
 ): RetiredSummarySelection<T> => {
   const budget = Number.isFinite(maxTokens) ? Math.max(0, Math.floor(maxTokens)) : 0
   const eligible: T[] = []
-  let skippedIneligible = 0
-  const coveredIds = new Set<NodeId>()
 
   for (const item of candidates) {
     if (item.nodeIds.length > 0 && item.nodeIds.every((id) => retired.ids.has(id))) {
       eligible.push(item)
-      for (const id of item.nodeIds) coveredIds.add(id)
-    } else {
-      skippedIneligible++
     }
   }
 
@@ -101,27 +78,10 @@ export const selectRetiredSummaries = <T extends RetiredSummaryItem>(
   }
 
   const items = pickedReversed.reverse()
-  const omittedByBudget = eligible.length - items.length
-
-  let uncoveredCount = 0
-  let uncoveredFrom: NodeId | undefined
-  let uncoveredTo: NodeId | undefined
-  for (const n of retired.nodes) {
-    if (!coveredIds.has(n.id)) {
-      uncoveredCount++
-      uncoveredFrom ??= n.id
-      uncoveredTo = n.id
-    }
-  }
-
   return {
     items,
     tokens,
     maxTokens: budget,
-    omittedByBudget,
-    skippedIneligible,
-    uncoveredCount,
-    ...(uncoveredFrom !== undefined && { uncoveredFrom }),
-    ...(uncoveredTo !== undefined && { uncoveredTo }),
+    omittedByBudget: eligible.length - items.length,
   }
 }

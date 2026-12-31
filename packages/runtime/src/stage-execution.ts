@@ -1,6 +1,5 @@
 // A structured stage settles exactly once through AgentCore (Exploration -> Finalize Reserve). Its terminal tool
 // acknowledges the commit, never echoes the payload.
-import { boundStepInput } from "./budget.ts"
 import { loopBudget, type PreparedInvocation, type Check } from "./agents/index.ts"
 import { modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
@@ -65,10 +64,7 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
       spec.slot === "lookup" && invocation.capabilities.has("external")
         ? (yield* ExternalStageToolsRef).lookup
         : undefined
-    const budget = boundStepInput(
-      loopBudget(invocation.contract, { ...STAGE_BUDGET, ...spec.defaults }),
-      spec.about?.resolved,
-    )
+    const budget = loopBudget(invocation.contract, { ...STAGE_BUDGET, ...spec.defaults })
     const explorationSteps = budget.maxSteps - 1
     const outcome = yield* invocation.run(
       router.native(

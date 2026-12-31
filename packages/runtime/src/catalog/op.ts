@@ -128,6 +128,8 @@ export interface ConversationTurnRaw {
   readonly turn: number
   readonly user: string
   readonly assistant: string
+  /** Chronological visible user/assistant segments when a turn has interleaved mid-run steer/followUp inputs. */
+  readonly messages?: readonly { readonly role: "user" | "assistant"; readonly text: string }[]
   readonly truncated?: boolean
 }
 
@@ -155,6 +157,8 @@ export interface ConversationPort {
     readonly around: NodeId
     readonly before: number
     readonly after: number
+    /** Optional 0-based character offset into the `around` turn's fields for reading past long-turn truncation. */
+    readonly offset?: number
   }) => Effect.Effect<ConversationReadRaw | undefined>
 }
 

@@ -1,5 +1,4 @@
 import { loopBudget } from "./agents/index.ts"
-import { availableInputTokens } from "./budget.ts"
 import { CallCadenceRef, type CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
@@ -153,8 +152,6 @@ export const runChatAgent = (spec: {
           )
         }),
     }
-    // A model that says how much it can read is never sent more: a long run ends as cut off, what it did kept.
-    const maxStepInputTokens = availableInputTokens({ ...p.model, ...p.options })
     const snapshot = {
       task: "chat",
       model: p.model,
@@ -170,8 +167,8 @@ export const runChatAgent = (spec: {
       },
       completion: { kind: "text" as const },
       budget: {
+        maxStepInputTokens: 524_288,
         ...(p.invocation && loopBudget(p.invocation.contract, {})),
-        ...(maxStepInputTokens !== undefined && { maxStepInputTokens }),
       },
     }
     const step = (request: Parameters<typeof providerStep>[0], halt: AbortSignal): Effect.Effect<Streamed, unknown> => {

@@ -5,7 +5,7 @@
 // and strictly caps every serialized JSON output at <= 12 KiB so tool results stay inline without CAS spill.
 import { Effect, Schema } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
-import { truncateUtf8, utf8Bytes } from "../context-engine/evidence.ts"
+import { jsonBytes, truncateUtf8, utf8Bytes } from "../context-engine/evidence.ts"
 import { NodeId, StoryId } from "../ids.ts"
 import {
   defineOp,
@@ -48,11 +48,17 @@ const ConversationSearchOutput = Schema.Struct({
   truncated: Schema.Boolean,
 })
 
+const ConversationSegment = Schema.Struct({
+  role: Schema.Literals(["user", "assistant"]),
+  text: Schema.String,
+})
+
 const ConversationTurn = Schema.Struct({
   node: NodeId,
   turn: Schema.Natural,
   user: Schema.String,
   assistant: Schema.String,
+  messages: Schema.optionalKey(Schema.Array(ConversationSegment)),
   truncated: Schema.optionalKey(Schema.Literal(true)),
 })
 type ConversationTurnType = typeof ConversationTurn.Type
@@ -72,8 +78,6 @@ const portOf = (op: string, { ports }: OpContext) =>
   ports.conversations
     ? Effect.succeed(ports.conversations)
     : Effect.fail(failed("unavailable", `${op}: this host lends no conversation history`))
-
-const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value))
 
 const boundTitle = (title: string | null): { readonly title: string | null; readonly truncated: boolean } => {
   if (title === null) return { title: null, truncated: false }
@@ -197,6 +201,7 @@ const packReadWindow = (raw: ConversationReadRaw): typeof ConversationReadOutput
       turn: source.turn,
       user: source.user,
       assistant: source.assistant,
+      ...(source.messages?.length && { messages: [...source.messages] }),
       ...(source.truncated && { truncated: true as const }),
     }
     if (envelopeBytes(chronological([idx, whole])) <= MAX_CONVERSATION_OUTPUT_BYTES) {
@@ -297,6 +302,7 @@ export const conversationReadOp = /* @__PURE__ */ defineOp({
     after: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_CONVERSATION_READ_RADIUS })),
     ),
+    offset: Schema.optionalKey(Schema.Natural),
   }),
   output: ConversationReadOutput,
   example: { conversation: "self", around: 4, before: 2, after: 2 },
@@ -304,7 +310,13 @@ export const conversationReadOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   binding: "conversation",
   run: (
-    { conversation, around, before = DEFAULT_CONVERSATION_READ_RADIUS, after = DEFAULT_CONVERSATION_READ_RADIUS },
+    {
+      conversation,
+      around,
+      before = DEFAULT_CONVERSATION_READ_RADIUS,
+      after = DEFAULT_CONVERSATION_READ_RADIUS,
+      offset,
+    },
     ctx,
   ) =>
     Effect.gen(function* () {
@@ -323,7 +335,14 @@ export const conversationReadOp = /* @__PURE__ */ defineOp({
             ? ctx.conversationAnchor
             : "head"
       }
-      const result = yield* port.read({ conversation: targetId, anchor, around, before, after })
+      const result = yield* port.read({
+        conversation: targetId,
+        anchor,
+        around,
+        before,
+        after,
+        ...(offset !== undefined && offset > 0 && { offset }),
+      })
       if (!result)
         return yield* failed("rejected", `node ${around} is not on an accessible branch of conversation ${targetId}`)
       return packReadWindow(result)

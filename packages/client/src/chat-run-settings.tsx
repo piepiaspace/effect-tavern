@@ -11,6 +11,7 @@ import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { AUTHOR } from "./agents.ts"
@@ -199,6 +200,25 @@ const Body = (props: { retry: (() => void) | undefined }) => {
       equals: (a, b) => a.length === b.length && a.every((code, i) => code === b[i]),
     },
   )
+  const [windowDraft, setWindowDraft] = createSignal<{
+    readonly value: number | null
+    readonly from: number | null
+  } | null>(null)
+  const windowCeiling = () => settings().window?.ceiling ?? null
+  const windowShown = () => {
+    const draft = windowDraft()
+    return draft ? draft.value : windowCeiling()
+  }
+  const changeWindow = (value: number | null) =>
+    setWindowDraft((now) => {
+      const from = now ? now.from : windowCeiling()
+      return value === from ? null : { value, from }
+    })
+  const commitWindow = (ceiling: number | null) => {
+    setWindowDraft(null)
+    if (ceiling === windowCeiling()) return
+    patch({ window: ceiling === null ? null : { ceiling } })
+  }
   return (
     <>
       <div inert={saving() || draftBusy()} class="drawer-body scroller chat-settings-body">
@@ -219,6 +239,28 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             options={[...authors(), ...pairs()]}
             onPick={(v) => patch({ model: v ? pairOf(v) : null })}
           />
+        </div>
+        <div class="chat-setting">
+          <span>{t("chat.set.window")}</span>
+          <NumberInput
+            class="budget-box"
+            min={1}
+            step={1}
+            smallStep={1}
+            format={{ useGrouping: false, maximumFractionDigits: 0 }}
+            value={windowShown()}
+            onValueChange={changeWindow}
+            onValueCommit={commitWindow}
+          >
+            <NumberInputGroup class="input-box">
+              <NumberInputControl
+                aria-label={t("chat.set.window")}
+                placeholder={t("budget.unlimited")}
+                enterkeyhint="done"
+                class="tabular-nums"
+              />
+            </NumberInputGroup>
+          </NumberInput>
         </div>
         <Show
           when={agent()}

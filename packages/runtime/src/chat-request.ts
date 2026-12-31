@@ -13,7 +13,8 @@ import {
 } from "./budget.ts"
 import { type ChatInput, type ChatRunSnapshot, type ChatToolCallFact, type ChatTurn } from "./chat.ts"
 import { READ_OUTPUT, resultOfFact } from "./chat-fold.ts"
-import { observationsIn, observationsText } from "./chat-observations.ts"
+import type { NodeId } from "./ids.ts"
+import { OBSERVATIONS_WRAPPER_TOKENS, observationsIn, observationsText } from "./chat-observations.ts"
 import { hatToolName, staged, type Hat } from "./fragment.ts"
 import { DELIVER } from "./hat-messages.ts"
 import { resolveWithTrace, type Layer } from "./layer.ts"
@@ -285,7 +286,11 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const { kept, window } = windowed(spec.path, spec.ceiling)
   // The window is cut before this is read and never by it, so what was observed cannot push turns out.
   const retired = retiredWindowRange(spec.path, new Set(kept.map((t) => t.id)))
-  const observed = selectRetiredSummaries(observationsIn(retired.nodes), retired, OBSERVATION_BUDGET_TOKENS)
+  const observed = selectRetiredSummaries(
+    observationsIn(retired.nodes),
+    retired,
+    Math.max(0, OBSERVATION_BUDGET_TOKENS - OBSERVATIONS_WRAPPER_TOKENS),
+  )
   const observations = observationsText(observed.items)
   const { provider, model, activeTools, toolSurfaceFingerprint } = spec.run
   const past = pastAttachments(kept, spec.run.mode, spec.readBodies)
@@ -428,5 +433,31 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       ? [traceForMessage(trace, projected[traceIndex], traceIndex++)]
       : [],
   )
-  return { ...(thinkingPrefix && { thinkingPrefix }), messages: projected, traces, omitted, window }
+  const observationSummary: ChatObservationSummary | undefined =
+    observed.items.length > 0 || observed.omittedByBudget > 0
+      ? {
+          count: observed.items.length,
+          nodeIds: observed.items.flatMap((item) => item.nodeIds),
+          tokens: observed.items.length ? observed.tokens + OBSERVATIONS_WRAPPER_TOKENS : 0,
+          maxTokens: OBSERVATION_BUDGET_TOKENS,
+          omittedByBudget: observed.omittedByBudget,
+        }
+      : undefined
+  return {
+    ...(thinkingPrefix && { thinkingPrefix }),
+    messages: projected,
+    traces,
+    omitted,
+    window,
+    ...(observationSummary && { observations: observationSummary }),
+  }
+}
+
+/** Read-only summary of `<observations>` injected into a chat request, stored on step 0 `ChatCall` for Inspector. */
+export interface ChatObservationSummary {
+  readonly count: number
+  readonly nodeIds: readonly NodeId[]
+  readonly tokens: number
+  readonly maxTokens: number
+  readonly omittedByBudget: number
 }

@@ -107,7 +107,8 @@ it.effect(
 
       const failed = S.log.nodes.get(S.log.head!)!
       assert.deepEqual(failed.recalledHistory, [vow])
-      assert.ok(!JSON.stringify(failed).includes(VOW), "the node keeps the id, not the words")
+      assert.equal(failed.recalledHistorySnapshot?.length, 1)
+      assert.ok(!JSON.stringify(failed).includes(OOC), "the frozen snapshot never carries off-stage notes")
       const block = PASSAGE.exec(narrated.at(-1)!)?.[0] ?? ""
       assert.ok(block.includes(`<turn id="${vow}" number="1">\nPlayer's line: ${VOW}\n\n${ANSWER}\n</turn>`), block)
       assert.ok(
@@ -242,3 +243,103 @@ test("four long turns stay within 12 KiB together, the short one whole and the c
   // alone, a turn that fits is whole
   assert.deepEqual(recalledTurns(path, [path[1].id]), [{ nodeId: 1, turn: 2, input: "line 1", prose: "prose 1" }])
 })
+
+it.effect(
+  "P0-3: with zero on_demand lore and zero notes, agent lookup still wakes across a chapter to recall retired prose, while direct lookup skips",
+  () =>
+    Effect.gen(function* () {
+      const bareCard = decodeCard({
+        id: "bare-vow",
+        title: "灯塔",
+        fiction: [],
+        greetings: [{ text: "雾起了。" }],
+        lore: [],
+        guard: [],
+        pipeline: { lookup: true, narrate: true, record: false, polish: false, theater: false, offstage: false },
+      })
+      const looked: FakeCall[] = []
+      const narrated: string[] = []
+      let vowId = NodeId.make(0)
+      const makeStory = (recall: boolean) =>
+        makeSession({
+          card: bareCard,
+          rows: () => ({}),
+          agents: () => resolveAgents({ "builtin:worldkeeper": { packs: { recall } } }),
+          model: () =>
+            fake((call) => {
+              const doc = readStage(call)
+              if (doc.phase === "lookup") {
+                looked.push(call)
+                return uses("commit", { deliver: [], historyRefs: [vowId] })
+              }
+              if (doc.phase !== "narrate") return defaultAnswer(doc)
+              narrated.push(text(call))
+              return { text: "他复述了那句誓言。" }
+            }),
+        })
+
+      // Agent lookup wakes up even with zero lore and zero notes once a chapter retires prior turns
+      const S = makeStory(true)
+      const root = laid(S, bareCard.greetings[0]).node!.id
+      vowId = (yield* outcome(S.perform({ kind: "advance", parent: root, input: { text: VOW } }))).id
+      const ch2 = laid(S, { text: "次日清晨，雾散了。" }, vowId, { boundary: "chapter" }).node!.id
+      looked.length = narrated.length = 0
+      const asked = yield* outcome(S.perform({ kind: "advance", parent: ch2, input: { text: "我当初怎么起誓的？" } }))
+      assert.equal(looked.length, 1, "agent lookup must wake up for retired history even with 0 lore and 0 notes")
+      assert.deepEqual(S.log.nodes.get(asked.id)?.recalledHistory, [vowId])
+      assert.match(narrated.at(-1)!, new RegExp(VOW))
+
+      // Direct lookup (no history tools) still skips with 0 calls when 0 lore, 0 notes, and no external tools
+      looked.length = narrated.length = 0
+      const D = makeStory(false)
+      const dRoot = laid(D, bareCard.greetings[0]).node!.id
+      const dVow = (yield* outcome(D.perform({ kind: "advance", parent: dRoot, input: { text: VOW } }))).id
+      const dCh2 = laid(D, { text: "次日清晨，雾散了。" }, dVow, { boundary: "chapter" }).node!.id
+      looked.length = narrated.length = 0
+      yield* outcome(D.perform({ kind: "advance", parent: dCh2, input: { text: "我当初怎么起誓的？" } }))
+      assert.equal(looked.length, 0, "direct lookup with no history tools should still skip with 0 calls")
+    }),
+)
+
+it.effect(
+  "P1-1: widening the window before reword drops recalledHistory already back in Zone 2, avoiding duplicates",
+  () =>
+    Effect.gen(function* () {
+      let ceiling: number | null = 1200
+      const narrated: string[] = []
+      let vow = NodeId.make(0)
+      const S = makeSession({
+        card,
+        rows: () => ({}),
+        budget: () => windowBudget({ install: { ceiling } }),
+        agents: () => resolveAgents({ "builtin:worldkeeper": { packs: { recall: true } } }),
+        model: () =>
+          fake((call) => {
+            const doc = readStage(call)
+            if (doc.phase === "lookup") return uses("commit", { deliver: [], historyRefs: [vow] })
+            if (doc.phase !== "narrate") return defaultAnswer(doc)
+            narrated.push(text(call))
+            return { text: SCENE }
+          }),
+      })
+      const root = laid(S, card.greetings[0]).node!.id
+      vow = (yield* outcome(S.perform({ kind: "advance", parent: root, input: { text: VOW } }))).id
+      const step = (parent: NodeId) =>
+        Effect.map(outcome(S.perform({ kind: "advance", parent, input: { text: "继续。" } })), (n) => n.id)
+      const head = yield* step(vow).pipe(Effect.flatMap(step), Effect.flatMap(step), Effect.flatMap(step))
+
+      narrated.length = 0
+      const asked = yield* outcome(S.perform({ kind: "advance", parent: head, input: { text: "重说誓言。" } }))
+      const firstPrompt = narrated.at(-1)!
+      assert.equal(firstPrompt.split(VOW).length - 1, 1, "first run includes vow once in <recalled_history>")
+      assert.ok(S.log.nodes.get(asked.id)!.recalledHistorySnapshot?.length === 1)
+
+      // Widen window so vow is back in Zone 2 recent transcript, then reword: vow must still appear only ONCE
+      ceiling = null
+      narrated.length = 0
+      yield* outcome(S.perform({ kind: "reword", node: asked.id }))
+      const rewordPrompt = narrated.at(-1)!
+      assert.equal(rewordPrompt.split(VOW).length - 1, 1, "widened reword must not duplicate vow in Zone 2 and Zone 4")
+      assert.doesNotMatch(rewordPrompt, PASSAGE)
+    }),
+)

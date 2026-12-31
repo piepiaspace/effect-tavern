@@ -188,7 +188,7 @@ test("projectChronicle enforces strict retired-window eligibility, budget packin
     [t0, t1, t2, t3],
     new Set([NodeId.make(2), NodeId.make(3)]),
     new Set([NodeId.make(3)]),
-    120,
+    200,
   )
   assert.equal(tight.entries.length, 1)
   assert.deepEqual(tight.entries[0].turnRefs, [NodeId.make(1)])
@@ -384,4 +384,85 @@ test("the inspector shows the chronicle a turn was narrated over, not the next t
     assert.equal(s.detail(head).chronicle?.entries.length ? "read" : "none", chronicles.at(-1), `turn ${i + 1}`)
   }
   assert.deepEqual([chronicles[0], chronicles.at(-1)], ["none", "read"])
+})
+
+test("P0-1: valid chronicle does not let a failed notes merge commit a partial forget", async () => {
+  let dreamReply: unknown = {}
+  const bound: Model = fake((call): FakeReply => {
+    if (isDream(call)) return { text: JSON.stringify(dreamReply) }
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: "Scene prose." } : defaultAnswer(doc, { options: [] })
+  })
+  const s = makeSession({ card: chat, rows: () => ({}), model: () => bound })
+  const r = laid(s, { text: "Opening at the lighthouse." }).node!.id
+  committed(s.perform({ kind: "setNote", node: r, key: "A", summary: "Note A", body: "Original A." }))
+  committed(s.perform({ kind: "setNote", node: r, key: "B", summary: "Note B", body: "Important B." }))
+  const t1 = laid(s, { text: "They meet again at the lighthouse." }, r).node!.id
+
+  // Model attempts to merge B into A, forgets B, but A's turnRef (999) is invalid while chronicle is valid.
+  dreamReply = {
+    forget: ["B"],
+    notes: [{ key: "A", summary: "Merged A+B", body: "Combined content.", turnRefs: [999] }],
+    chronicle: [{ text: "They reunited at the lighthouse.", turnRefs: [t1] }],
+  }
+  await runAll(s.prepareDream(t1, true))
+
+  const anchor = s.log.nodes.get(t1)!
+  assert.equal(anchor.dreamt, true)
+  assert.equal(anchor.noteOps, undefined)
+  assert.deepEqual(anchor.chronicle, [{ text: "They reunited at the lighthouse.", turnRefs: [t1] }])
+
+  const notes = makeNoteFold()([s.log.nodes.get(r)!, anchor])
+  assert.equal(notes.has("A"), true)
+  assert.equal(notes.has("B"), true)
+  assert.equal(notes.get("A")!.summary, "Note A")
+  assert.equal(notes.get("B")!.summary, "Note B")
+})
+
+test("P1-8: duplicate identical (turnRefs, text) chronicle entries from re-dreaming an ancestor are deduplicated", () => {
+  const t0 = makeTurn(0, null, {
+    dreamt: true,
+    chronicle: [{ text: "Met at the pier.", turnRefs: [NodeId.make(0)] }],
+  })
+  const t1 = makeTurn(1, 0, {
+    dreamt: true,
+    chronicle: [
+      { text: "Met at the pier.", turnRefs: [NodeId.make(0)] },
+      { text: "Swore an oath by the lantern.", turnRefs: [NodeId.make(0)] },
+    ],
+  })
+  const t2 = makeTurn(2, 1, { boundary: "chapter" })
+  const proj = projectChronicle([t0, t1, t2], new Set([NodeId.make(2)]), new Set())
+  assert.deepEqual(proj.entries, [
+    { text: "Met at the pier.", turnRefs: [NodeId.make(0)] },
+    { text: "Swore an oath by the lantern.", turnRefs: [NodeId.make(0)] },
+  ])
+})
+
+test("P1-2: late-arriving Dream on a parent node does not leak into an earlier turn's Inspector detail()", async () => {
+  const s = makeSession({
+    card: { ...chat, theaters: [] },
+    rows: () => ({}),
+    model: () =>
+      fake((call): FakeReply => {
+        if (isDream(call))
+          return { text: JSON.stringify({ chronicle: [{ text: "Late dream chronicle.", turnRefs: [0] }] }) }
+        const doc = readStage(call)
+        return doc.phase === "narrate" ? { text: "New chapter prose." } : defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const r = laid(s, { text: "Chapter 1 scene." }).node!.id
+  const ch2 = laid(s, { text: "Chapter 2 opens." }, r, { boundary: "chapter" }).node!.id
+  // Narrate turn t2 BEFORE dreaming r: narrate call had NO <chronicle>
+  const t2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "Look around." } })))
+  ).id
+  assert.equal(s.detail(t2).chronicle, undefined)
+
+  // Now Dream lands late on r (parent of ch2)
+  await runAll(s.prepareDream(r, true))
+  assert.equal(s.log.nodes.get(r)!.chronicle?.length, 1)
+
+  // Inspecting t2 must STILL show no chronicle, because t2's narrate call never received it
+  assert.equal(s.detail(t2).chronicle, undefined)
 })

@@ -9,13 +9,22 @@ import { messageSourceOf } from "./agent-core/provenance.ts"
 import { traceForMessage } from "./document-builder.ts"
 import type { MessageTrace, OmittedItem, SourceRef, Span } from "./trace.ts"
 import type { WindowView } from "./budget.ts"
+import type { ChatObservationSummary } from "./chat-request.ts"
 import type { NodeId } from "./ids.ts"
 import { chatStats } from "./chat.ts"
 import type { ChatCall } from "./session.ts"
 
 export const trackChatCalls = (
   model: string,
-  { window, omitted }: { readonly window: WindowView; readonly omitted?: readonly OmittedItem[] },
+  {
+    window,
+    omitted,
+    observations,
+  }: {
+    readonly window: WindowView
+    readonly omitted?: readonly OmittedItem[]
+    readonly observations?: ChatObservationSummary
+  },
   file: (call: ChatCall) => void,
   traces?: (messages: readonly Message[]) => readonly MessageTrace[],
 ) => {
@@ -28,7 +37,11 @@ export const trackChatCalls = (
       kind: "call",
       phase: "chat",
       ...(model && { model }),
-      ...(open.step === 0 && { window, ...(omitted?.length && { omitted: stripOmittedRawText(omitted) }) }),
+      ...(open.step === 0 && {
+        window,
+        ...(omitted?.length && { omitted: stripOmittedRawText(omitted) }),
+        ...(observations && { observations }),
+      }),
       ...open,
       ...call,
     })

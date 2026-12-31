@@ -463,7 +463,6 @@ export const handle = (
       .handle("nodes", ({ headers, query, request }) =>
         onStory(headers, (story, session) => {
           const s = session()
-          // named by its story: one URL serves them all, and a browser offers one story's tag when it asks for another
           const etag = `"story-${story}-rev-${s.timelineTag()}-v${lib.configVersion()}"`
           const cacheHeaders = { etag, "cache-control": "no-cache", vary: "x-tavern-story" }
           if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
@@ -471,7 +470,9 @@ export const handle = (
           return HttpServerResponse.jsonUnsafe(s.timeline(Number(query.since)), { headers: cacheHeaders })
         }),
       )
-      .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
+      .handle("nodeDetail", ({ headers, params }) =>
+        onNode(headers, params, ({ story, s, id }) => s.detail(id, lib.trace(story, id))),
+      )
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
       .handle("stop", ({ headers, query }) => onStory(headers, (story) => ({ stopped: lib.stop(story, query.runId) })))

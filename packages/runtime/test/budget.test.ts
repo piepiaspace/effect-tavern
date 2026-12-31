@@ -6,8 +6,6 @@ import { Exit, Schema, SchemaGetter } from "effect"
 import { test } from "vite-plus/test"
 import {
   APP_DEFAULT_RECENT_TOKENS,
-  availableInputTokens,
-  boundStepInput,
   effectiveWindowStride,
   requestedBudget,
   STORY_WINDOW_STRIDE_TOKENS,
@@ -31,40 +29,41 @@ test("no ceiling unless one is brought, and nothing made up", () => {
     from: "install",
     stride: STORY_WINDOW_STRIDE_TOKENS,
   })
-  // small ceilings clamp stride to at most floor(ceiling / 2) so half-window marks still hold
+  // small ceilings clamp stride by power-of-2 halving to at most floor(ceiling / 2)
   assert.deepEqual(windowBudget({ install: { ceiling: 20_000 }, defaultCeiling: 128_000 }), {
     ceiling: 20_000,
     from: "install",
-    stride: 10_000,
+    stride: 8_192,
   })
   assert.deepEqual(windowBudget({ install: { ceiling: 48_000 }, defaultCeiling: 128_000 }), {
     ceiling: 48_000,
     from: "install",
-    stride: 24_000,
+    stride: 16_384,
   })
-  assert.equal(effectiveWindowStride(16_000, STORY_WINDOW_STRIDE_TOKENS), 8_000)
+  assert.equal(effectiveWindowStride(16_000, STORY_WINDOW_STRIDE_TOKENS), 4_096)
+  assert.equal(effectiveWindowStride(16_384, STORY_WINDOW_STRIDE_TOKENS), 8_192)
   assert.equal(effectiveWindowStride(1, STORY_WINDOW_STRIDE_TOKENS), 1)
   assert.equal(effectiveWindowStride(null, STORY_WINDOW_STRIDE_TOKENS), STORY_WINDOW_STRIDE_TOKENS)
 })
 
-test("availableInputTokens and boundStepInput respect declared contextWindow when tighter than default", () => {
-  assert.equal(availableInputTokens(undefined), undefined)
-  assert.equal(availableInputTokens({}), undefined)
-  assert.equal(availableInputTokens({ contextWindow: 128_000 }), 128_000)
-  assert.equal(availableInputTokens({ contextWindow: 128_000, maxOutputTokens: 8_192 }), 119_808)
-  assert.equal(availableInputTokens({ contextWindow: 4_096, maxOutputTokens: 8_192 }), 1)
-  assert.deepEqual(boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, undefined), {
-    maxStepInputTokens: 262_144,
-    maxSteps: 8,
-  })
-  assert.deepEqual(
-    boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, { contextWindow: 128_000, maxOutputTokens: 8_192 }),
-    { maxStepInputTokens: 119_808, maxSteps: 8 },
-  )
-  assert.deepEqual(
-    boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, { contextWindow: 1_000_000, maxOutputTokens: 16_384 }),
-    { maxStepInputTokens: 262_144, maxSteps: 8 },
-  )
+test("P1-4: power-of-2 stride clamping prevents non-monotonic window shrinkage across nearby ceilings", () => {
+  const entries = Array.from({ length: 30 }, (_, i) => ({
+    kind: "exchange" as const,
+    nodeId: NodeId.make(i),
+    user: `line ${i}`,
+    lines: [],
+    assistant: [{ type: "text" as const, text: "x" }],
+    tokens: 1_000,
+  }))
+  const kept = (ceiling: number) => resolveDeterministicWindow(entries, windowBudget({ install: { ceiling } })).tokens
+  // Raising ceiling within an octave (e.g. 10_000 -> 10_500 -> 12_000 -> 12_500) never drops kept tokens
+  const ceilings = [10_000, 10_500, 12_000, 12_500, 14_000, 16_000]
+  for (let i = 1; i < ceilings.length; i++) {
+    assert.ok(
+      kept(ceilings[i]) >= kept(ceilings[i - 1]),
+      `expected ceiling ${ceilings[i]} (${kept(ceilings[i])}) >= ceiling ${ceilings[i - 1]} (${kept(ceilings[i - 1])})`,
+    )
+  }
 })
 
 const turns = (n: number): Turn[] =>

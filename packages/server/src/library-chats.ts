@@ -391,24 +391,23 @@ export const chatLibrary = ({
       const answer = readInput(decodeAnswer, raw)
       return withSync(h, frames(h.gate.begin(h.session.resume(answer), { answers })))
     },
-    /** Patch settings, title, and star. */
     patch: (id: StoryId, p: ChatPatchPayload): ChatPatched => {
       const h = open(id)
-      let revision = h.session.revision()
-      if (p.settings) revision = h.session.patchSettings(p.settings, p.expectedRevision).revision
-      else checkRevision(revision, p.expectedRevision)
+      const prev = h.session.settings.window?.ceiling ?? null
+      const revision = p.settings
+        ? h.session.patchSettings(p.settings, p.expectedRevision).revision
+        : (checkRevision(h.session.revision(), p.expectedRevision), h.session.revision())
+      const next = h.session.settings.window?.ceiling ?? null
+      if (next !== null && (prev === null || next < prev)) observations.auto(id, h.session)
       const meta = {
         ...(p.title !== undefined && { title: p.title?.trim() || null }),
         ...(p.starred !== undefined && { starred: p.starred }),
       }
       const r = Object.keys(meta).length ? data.chats.patch(id, meta) : data.chats.get(id)
       if (!r) throw notFound(id)
-      h.meta = r
-      return { chat: row(r), revision }
+      return { chat: row((h.meta = r)), revision }
     },
-    /** Read or request a generated title. */
     title: async (id: StoryId, auto = false) => titles.title(id, open(id), auto),
-    /** Gone with its nodes, its calls and every blob no other edge keeps; `Busy` while a run holds it. */
     del: (id: StoryId): ChatRow[] => {
       if (held.peek(id)?.gate.current) throw new Busy()
       if (!data.chats.del(id)) throw notFound(id)

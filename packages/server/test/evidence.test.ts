@@ -331,3 +331,52 @@ test("SQLite and memory evidence share snippet boundaries, turn numbering and sa
     data.close()
   }
 })
+
+test("P1-3: SQLite and memory searchHistory push down fromNodeId, excludeNodeIds, and excludePlayerNotes before LIMIT", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("pushdown-filters")
+    data.cards.put(stubCard(cardId, "Pushdown"), stubFacets, { via: "file" })
+    const turns = [
+      makeTurn(0, null, "before reset lantern", "old prose lantern"),
+      makeTurn(1, 0, "retired lantern", "first chapter lantern"),
+      makeTurn(2, 1, "alpha", "normal prose", "secret"),
+      makeTurn(3, 2, "active lantern", "recent prose lantern"),
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(3))
+    let log = Log.of<Turn>()
+    for (const turn of turns) [log] = Log.add(log, turn)
+    const memory = createMemoryEvidencePort(() => log)
+    const sqlite = data.evidence(story)
+
+    // 1. outsideWindowOnly (excludeNodeIds: [3]) with limit: 1 must return node 1 on page 1, not an empty page
+    const outsideAsk = {
+      anchorNodeId: NodeId.make(3),
+      query: "lantern",
+      limit: 1,
+      fromNodeId: NodeId.make(1),
+      excludeNodeIds: [NodeId.make(3)],
+    }
+    const sqlOut = sqlite.searchHistory(outsideAsk)
+    const memOut = memory.searchHistory(outsideAsk)
+    assert.deepEqual(sqlOut, memOut)
+    assert.deepEqual(
+      sqlOut.hits.map((h) => h.nodeId),
+      [NodeId.make(1)],
+    )
+    assert.equal(sqlOut.nextCursor, undefined, "fromNodeId excluded node 0 before pagination")
+
+    // 2. excludePlayerNotes prevents cross-field matching (input='alpha', note='secret')
+    const noteAsk = {
+      anchorNodeId: NodeId.make(3),
+      query: "alpha secret",
+      excludePlayerNotes: true,
+    }
+    const sqlNote = sqlite.searchHistory(noteAsk)
+    const memNote = memory.searchHistory(noteAsk)
+    assert.deepEqual(sqlNote, memNote)
+    assert.equal(sqlNote.hits.length, 0)
+  } finally {
+    data.close()
+  }
+})

@@ -9,6 +9,11 @@ interface ObservedStretch extends RetiredSummaryItem {
   readonly text: string
 }
 
+/** Estimated token cost of the `<observations>` wrapper tag and header line. */
+export const OBSERVATIONS_WRAPPER_TOKENS = tokens(
+  "<observations>\nA record of earlier exchanges in this conversation, oldest first. They came before the messages below.\n</observations>",
+)
+
 /** The observations that stand on `turns` (a branch, oldest first), in order. A stretch that a later one read whole again,
  *  as a branch forked inside it leaves behind, is said once, in the later one's words. */
 export const observationsIn = (turns: readonly ChatTurn[]): ObservedStretch[] => {
@@ -17,7 +22,7 @@ export const observationsIn = (turns: readonly ChatTurn[]): ObservedStretch[] =>
   for (const { observation } of turns.toReversed()) {
     if (!observation || observation.nodeIds.every((id) => told.has(id))) continue
     for (const id of observation.nodeIds) told.add(id)
-    if (observation.text) out.push({ ...observation, tokens: tokens(observation.text) })
+    if (observation.text) out.push({ ...observation, tokens: tokens(`\n${observation.text}\n`) })
   }
   return out.reverse()
 }

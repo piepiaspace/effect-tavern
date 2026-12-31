@@ -32,38 +32,16 @@ export const APP_DEFAULT_RECENT_TOKENS = 128_000
 export const CHRONICLE_BUDGET_TOKENS = 8_192
 export const OBSERVATION_BUDGET_TOKENS = 4_096
 
-/** Effective stride for a given ceiling: never exceeds half the ceiling, so resting marks stay inside
- *  `resolveDeterministicWindow`'s half-window guard instead of degenerating to per-turn exact cuts on small ceilings. */
+/** Effective stride for a given ceiling: power-of-2 halving from `stride` down to at most `floor(ceiling / 2)` so
+ *  resting marks stay nested (every larger stride is an integer multiple of smaller ones) and inside
+ *  `resolveDeterministicWindow`'s half-window guard without non-monotonic regressions on small ceiling adjustments. */
 export const effectiveWindowStride = (ceiling: number | null, stride: number): number => {
   const base = Math.max(1, Math.floor(stride))
   if (ceiling === null || !Number.isFinite(ceiling)) return base
-  return Math.max(1, Math.min(base, Math.floor(Math.max(0, ceiling) / 2)))
-}
-
-/** Available input token budget for a single model call when the model declares its context window, leaving room for
- *  `maxOutputTokens` when declared. Returns `undefined` when `contextWindow` is unknown. */
-export const availableInputTokens = (
-  model: { readonly contextWindow?: number; readonly maxOutputTokens?: number } | undefined,
-): number | undefined => {
-  if (model?.contextWindow === undefined || !Number.isFinite(model.contextWindow) || model.contextWindow < 1)
-    return undefined
-  const total = Math.floor(model.contextWindow)
-  const output =
-    model.maxOutputTokens !== undefined && Number.isFinite(model.maxOutputTokens) && model.maxOutputTokens > 0
-      ? Math.floor(model.maxOutputTokens)
-      : 0
-  return Math.max(1, total - output)
-}
-
-/** Respect a model's declared context window when tighter than a loop's default per-step input cap. */
-export const boundStepInput = <B extends { readonly maxStepInputTokens?: number }>(
-  budget: B,
-  model: { readonly contextWindow?: number; readonly maxOutputTokens?: number } | undefined,
-): B => {
-  const available = availableInputTokens(model)
-  if (available === undefined || budget.maxStepInputTokens === undefined || available >= budget.maxStepInputTokens)
-    return budget
-  return { ...budget, maxStepInputTokens: available }
+  const limit = Math.max(1, Math.floor(Math.max(0, ceiling) / 2))
+  let s = base
+  while (s > limit && s > 1) s = Math.floor(s / 2)
+  return Math.max(1, s)
 }
 
 /** A ceiling a window is cut to, over entries of any measure: what `resolveDeterministicWindow` reads. */

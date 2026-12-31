@@ -415,19 +415,21 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // 2. The lookup model's reads, assumed: what the turn may recall on its own (pre-turn.ts `recallable`, its lookup on;
   //    a preview recalls no note) read through contextLookup.read(), never bypassing access.model or parent-face rules
   const preInjected = latest([...resident, ...deliveries])
+  const agentLookup = "stages" in plan && plan.stages.lookup === "agent"
   const recall = recallable(
     {
       path: basePath,
       boundary: undefined,
       recall: true,
+      execution: agentLookup ? "agent" : "direct",
       input: { ...input, invoke: invokedIds },
       resources,
       notes: new Map(),
+      activeWindowIds: new Set(basePath.slice(transcript.window().absolute).map((t) => t.id)),
     },
     preInjected,
   )
   const lookupCtx = contextLookup(resources, preInjected, recall.entries)
-  const agentLookup = "stages" in plan && plan.stages.lookup === "agent"
   const catalogBefore = lookupCtx.catalog(input.text || input.note || "", agentLookup ? "agent" : "direct")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
   const assumedReads: string[] = []

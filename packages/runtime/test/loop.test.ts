@@ -246,7 +246,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(!str(lastNarr()).includes("<correction>"))
     // Record events carry into the next turn's lore gate: t5's "warmth:close" opens li's third layer on t6.
     assert.ok(S.node(t5.id).events.includes("warmth:close"))
-    assert.deepEqual(since(i), ["narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.ok(t6.read.some((d) => d.id === "li" && d.layer === 3))
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(stateOf(S.node(t6.id)).bond, 16)
@@ -262,7 +262,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     i = calls().length
     keepTwo(t6.id)
     const t7 = yield* go(S.perform({ kind: "advance", parent: t6.id, input: { text: "speak about Li" } }))
-    assert.deepEqual(since(i), ["narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(t7.read, [])
     keepTwo(t7.id)
     yield* go(S.perform({ kind: "advance", parent: t7.id, input: { text: "wait more" } }))

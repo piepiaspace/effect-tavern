@@ -390,6 +390,10 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
     case "diagnostics_incident":
     case "diagnostics_messages":
       return { orb: "searching", verb: "trace.diagnostics" }
+    case "conversation_search":
+      return { orb: "searching", verb: "trace.conversationSearch" }
+    case "conversation_read":
+      return { orb: "searching", verb: "trace.conversationRead" }
     default:
       return call.name.startsWith("mcp__")
         ? { orb: "working", verb: "trace.external", object: names("external", call.name) ?? call.name }
@@ -418,6 +422,8 @@ const DONE: Readonly<Record<string, Key>> = {
   cards_unroll: "digest.cardsUnroll",
   attachments_list: "digest.attachments",
   attachments_read: "digest.attachments",
+  conversation_search: "digest.conversations",
+  conversation_read: "digest.conversations",
   prompt_preview: "digest.promptPreview",
   world_act: "digest.world",
   world_holds: "digest.world",

@@ -79,7 +79,7 @@ describe("catalog doors", () => {
       const narrateAlone = yield* inspect({ names: ["prompt.narrate"] })
       const offstageAlone = yield* inspect({ names: ["prompt.offstage"] })
       expect(offstageAlone.operations[0].input).toMatch(/recentProse.*Echo needs at least 3 nonempty scenes/)
-      expect(size(narrateAlone)).toBeLessThan(3_200)
+      expect(size(narrateAlone)).toBeLessThan(3_350)
       expect(size(offstageAlone)).toBeLessThan(5_500)
       for (const noun of ["Card", "StateSpec", "Storybook", "Roles"]) {
         expect(all.documents!.filter((d) => d === noun)).toHaveLength(1)

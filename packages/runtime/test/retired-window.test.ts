@@ -5,7 +5,6 @@ import { test } from "vite-plus/test"
 import { inputGuard } from "../src/agent-core/budget.ts"
 import {
   APP_DEFAULT_RECENT_TOKENS,
-  boundStepInput,
   CHAT_WINDOW_STRIDE_TOKENS,
   CHRONICLE_BUDGET_TOKENS,
   OBSERVATION_BUDGET_TOKENS,
@@ -49,8 +48,6 @@ test("retiredWindowRange identifies prior chapter even when current chapter is s
     retired.nodes.map((n) => n.id),
     [id(0), id(1), id(2)],
   )
-  assert.equal(retired.fromNode, id(0))
-  assert.equal(retired.toNode, id(2))
 })
 
 test("retiredWindowRange handles chapter opening beat, reset isolation, and reset-then-chapter", () => {
@@ -64,8 +61,6 @@ test("retiredWindowRange handles chapter opening beat, reset isolation, and rese
   // Opening beat of a reset: memoryEpoch is empty, nothing leaks from the prior life
   const onResetOpen = retiredWindowRange(memoryEpoch(preChapter, "reset"), new Set())
   assert.deepEqual(onResetOpen.nodes, [])
-  assert.equal(onResetOpen.fromNode, undefined)
-  assert.equal(onResetOpen.toNode, undefined)
 
   // Reset at #2, then chapter at #4: only post-reset #2..#3 are retired when #4..#5 are active
   const multi = [turn(0), turn(1), turn(2, { boundary: "reset" }), turn(3), turn(4, { boundary: "chapter" }), turn(5)]
@@ -113,11 +108,6 @@ test("selectRetiredSummaries enforces zero overlap with active window, packs new
   assert.equal(picked.tokens, 900)
   assert.equal(picked.maxTokens, 950)
   assert.equal(picked.omittedByBudget, 1)
-  assert.equal(picked.skippedIneligible, 3)
-  // #0..#4 are covered by eligible items (e1..e3); #5 was only in the straddling item so it is uncovered!
-  assert.equal(picked.uncoveredCount, 1)
-  assert.equal(picked.uncoveredFrom, id(5))
-  assert.equal(picked.uncoveredTo, id(5))
 })
 
 test("selectRetiredSummaries keeps a contiguous newest suffix without cherry-picking older tiny items over a gap", () => {
@@ -138,9 +128,6 @@ test("selectRetiredSummaries keeps a contiguous newest suffix without cherry-pic
     ["recent"],
   )
   assert.equal(picked.omittedByBudget, 2)
-  assert.equal(picked.uncoveredCount, 1)
-  assert.equal(picked.uncoveredFrom, id(3))
-  assert.equal(picked.uncoveredTo, id(3))
 
   // Budget smaller than even the newest eligible item -> returns empty, never exceeds maxTokens
   const none = selectRetiredSummaries(candidates, retired, 100)
@@ -162,8 +149,6 @@ test("selectRetiredSummaries excludes pre-reset candidates that are not in retir
   )
   assert.equal(picked.items.length, 1)
   assert.deepEqual(picked.items[0].nodeIds, [id(2), id(3)])
-  assert.equal(picked.skippedIneligible, 1)
-  assert.equal(picked.uncoveredCount, 0)
 })
 
 test("chatRequest uses decoupled 8K chat stride (clamped for small ceilings) and safely drops an oversized single ChatTurn without breaking tool pairs", () => {
@@ -208,7 +193,7 @@ test("chatRequest uses decoupled 8K chat stride (clamped for small ceilings) and
     ceiling: 4_000,
     readBodies: () => new Map(),
   })
-  assert.equal(tight.window.budget.stride, 2_000)
+  assert.equal(tight.window.budget.stride, 1_024)
   assert.equal(tight.window.cut.outside, 1)
   assert.equal(tight.window.cut.cutAfter, id(0))
   // The oversized turn is dropped whole (empty past), never split mid-tool-pair
@@ -249,15 +234,11 @@ test("chatRequest uses decoupled 8K chat stride (clamped for small ceilings) and
   assert.equal(obs.omittedByBudget, 1)
 })
 
-test("NARRATE_BUDGET and STAGE_BUDGET allow 128K-window agent step 0 without blocking, while boundStepInput respects tighter model contextWindow", async () => {
+test("NARRATE_BUDGET and STAGE_BUDGET allow 128K-window agent step 0 without blocking", async () => {
   // ~140K tokens: 128K recent transcript + 8K chronicle + standing context + tools
   const bigPrompt = [{ role: "user" as const, content: "word ".repeat(110_000) }]
   const narrateGuard = await inputGuard(NARRATE_BUDGET)
   assert.equal(narrateGuard(bigPrompt, 0), undefined, "128K+ narrate prompt must not trip step_input_tokens at step 0")
   const stageGuard = await inputGuard(STAGE_BUDGET)
   assert.equal(stageGuard(bigPrompt, 0), undefined, "large structured stage prompt must not trip step_input_tokens")
-
-  // When a model declares a tighter contextWindow (e.g. 64K), boundStepInput clamps maxStepInputTokens to fit
-  const tightGuard = await inputGuard(boundStepInput(NARRATE_BUDGET, { contextWindow: 65_536, maxOutputTokens: 8_192 }))
-  assert.equal(tightGuard(bigPrompt, 0), "step_input_tokens")
 })

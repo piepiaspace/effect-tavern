@@ -2,6 +2,7 @@
 // world told on the turn and the prose that followed; notes with their bodies. A story's turns and notes are the same with more on them (journal.ts
 // `Turn`, context-engine/notes.ts).
 import { Schema } from "effect"
+import { Boundary } from "../card.ts"
 import type { NoteMeta, Notes } from "../context-engine/notes.ts"
 import { NodeId, ObjectId } from "../ids.ts"
 import { prose as proseOf, type Turn } from "../journal.ts"
@@ -9,6 +10,7 @@ import { turnTranscript } from "../projection.ts"
 import { hashUtf8 } from "../storage.ts"
 
 export const Disclosures = Schema.Array(Schema.Struct({ id: Schema.String, layer: Schema.Number }))
+export const ChronicleEntryJson = Schema.Struct({ text: Schema.String, turnRefs: Schema.Array(Schema.Int) })
 
 export const TranscriptTurn = Schema.Struct({
   /** The turn's id: what a note cites (`turnRefs`) and what a store anchors on; increasing along the history. */
@@ -20,6 +22,10 @@ export const TranscriptTurn = Schema.Struct({
   told: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Lore layers disclosed on this turn, as returned by lookup. */
   disclosures: Schema.optionalKey(Disclosures),
+  /** Passage boundary opened on this turn (`chapter` retires prior verbatim text; `reset` clears prior memory). */
+  boundary: Schema.optionalKey(Boundary),
+  /** Chronological entries attached to this dream anchor turn. */
+  chronicle: Schema.optionalKey(Schema.Array(ChronicleEntryJson)),
   prose: Schema.String,
 })
 export type TranscriptTurn = typeof TranscriptTurn.Type
@@ -32,6 +38,10 @@ export const turnOf = (t: TranscriptTurn, parent: number | null): Turn => ({
   ...(t.told?.length && { pre: { patches: [], events: [], narrative: t.told } }),
   deliveries: [],
   read: t.disclosures ?? [],
+  ...(t.boundary && { boundary: t.boundary }),
+  ...(t.chronicle?.length && {
+    chronicle: t.chronicle.map((e) => ({ text: e.text, turnRefs: e.turnRefs.map((id) => NodeId.make(id)) })),
+  }),
   proseStatus: t.prose ? "generated" : "omitted",
   reply: t.prose ? [{ type: "text", text: t.prose }] : [],
   theaters: {},
@@ -50,6 +60,8 @@ export const transcriptOf = (t: Turn): TranscriptTurn => {
     ...(t.input.note !== undefined && { note: t.input.note }),
     ...(told.length && { told }),
     ...(t.read.length && { disclosures: t.read }),
+    ...(t.boundary && { boundary: t.boundary }),
+    ...(t.chronicle?.length && { chronicle: [...t.chronicle] }),
     prose: proseOf(t),
   }
 }

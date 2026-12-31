@@ -1,4 +1,4 @@
-import type { CapabilityPack } from "../agents/index.ts"
+import { openHandle, type CapabilityPack } from "../agents/index.ts"
 // One pre-turn lookup. Skip empty scopes, try decision triage where applicable, then allow read-only probes.
 // Only a validated selection can deliver resources and note bodies.
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
@@ -45,7 +45,7 @@ import { makeRecalled, noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import type { ExecutionMode } from "../plan.ts"
 import type { Rejected } from "../rejected.ts"
-import { decisionAgent } from "../story-agents.ts"
+import { agentOfWork, decisionAgent, defaultAgents, storyGrants } from "../story-agents.ts"
 import { dataStageFor } from "./data-stage.ts"
 import { lastScene, type ContextEngineDeps } from "./shared.ts"
 
@@ -143,6 +143,7 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
 export const recallable = (
   args: Pick<
     PrepareTurnInput,
+    | "execution"
     | "path"
     | "boundary"
     | "recall"
@@ -153,7 +154,7 @@ export const recallable = (
     | "resources"
     | "notes"
     | "activeWindowIds"
-  >,
+  > & { readonly history?: boolean },
   held: readonly DeliverySnapshot[],
 ) => {
   const { input, notes, resources } = args
@@ -163,6 +164,7 @@ export const recallable = (
     return {
       entries: new Set<string>(),
       notes: new Map() as Notes,
+      retired: new Set<NodeId>(),
       skipped: !args.recall
         ? "Recall is off."
         : "Nothing to recall from: no player line, note, invocation or told text.",
@@ -173,11 +175,13 @@ export const recallable = (
     if (hasInput) for (const section of unit.sections ?? []) entries.add(section.resourceId)
   }
   const dormant = dormantNotes(notes, windowOf(args))
+  const retired = args.execution === "agent" && args.history !== false ? retiredTurns(args) : new Set<NodeId>()
   return {
     entries,
     notes: dormant,
+    retired,
     skipped:
-      entries.size || dormant.size || args.external
+      entries.size || dormant.size || args.external || retired.size
         ? undefined
         : hasInput
           ? "No entry remains to read and no note is dormant outside the window."
@@ -189,7 +193,7 @@ export const recallable = (
  *  may recall, whether it asks a model at all (it may recall something), where the story stands (the transcript's last
  *  scene, what the world's steps told since and what the turn's own told before its prose, as both the decision and the
  *  lookup model read it, not the last prose alone), and its state as the stage reads it. */
-const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
+const readingOf = (compiledState: CompiledState, args: PrepareTurnInput & { readonly history?: boolean }) => {
   const { path, boundary, input, openState, resources, resident, deliveries } = args
   const told = (args.turnNarrative ?? []).filter((s) => s.trim())
   const prose = args.turnProse?.trim() ? args.turnProse : undefined
@@ -201,6 +205,7 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
     lookup,
     leads: args.leads?.length && !can.skipped ? checkLeads(lookup, args.leads) : undefined,
     notes: can.notes,
+    retired: can.retired,
     skipped: can.skipped,
     queryText,
     standing: prose
@@ -260,7 +265,7 @@ const documentOf = (
 export const lookupStageDocument =
   (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "sources">) =>
   (args: PrepareTurnInput, codeMode: boolean) => {
-    const r = readingOf(deps.compiledState, args)
+    const r = readingOf(deps.compiledState, { ...args, history: deps.sources?.history !== false })
     return r.skipped === undefined
       ? { document: documentOf(deps, args, r, latest([...args.resident, ...args.deliveries]), codeMode) }
       : { skipped: r.skipped }
@@ -310,8 +315,16 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
-      const reading = readingOf(compiledState, args)
+      const role = (router.agents?.() ?? defaultAgents())[agentOfWork("lookup")]
+      const hasHistoryCap =
+        deps.sources?.history !== false &&
+        (!role ||
+          openHandle(role, storyGrants("lookup", !!deps.runCodeModeEffect))
+            .prepare("lookup", { tools: true })
+            .capabilities.has("history"))
+      const reading = readingOf(compiledState, { ...args, history: hasHistoryCap })
       const { lookup, notes: recallNotes, standing } = reading
+      const needsHistoryLookup = reading.retired.size > 0
       const noteList = [...recallNotes.values()]
       // Snapshot the recallable notes' bodies from CAS before any async LLM call so a concurrent background dream
       // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
@@ -430,7 +443,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       if (Option.isNone(fast)) return undefined
       // A fast-path failure is traced on its decision call. The slow lookup still gets its chance to succeed.
       if (fast.value._tag === "Success" && fast.value.success) return yield* commitValidatedOnce(fast.value.success)
-      if (noQuestions && !outside) return yield* commitValidatedOnce(EMPTY_SELECTION)
+      if (noQuestions && !outside && !needsHistoryLookup) return yield* commitValidatedOnce(EMPTY_SELECTION)
 
       const remembered = memoryEpoch(path, args.boundary)
       const llmStep = Effect.gen(function* () {

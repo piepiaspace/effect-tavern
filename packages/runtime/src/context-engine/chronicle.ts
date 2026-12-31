@@ -3,7 +3,7 @@
 import { CHRONICLE_BUDGET_TOKENS } from "../budget.ts"
 import type { Boundary } from "../card.ts"
 import { memoryEpoch } from "../epoch.ts"
-import type { NodeId } from "../ids.ts"
+import { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
 import { retiredWindowRange, selectRetiredSummaries, type RetiredSummaryItem } from "../retired-window.ts"
 import { tokens } from "../tokens.ts"
@@ -33,8 +33,16 @@ interface ChronicleCandidate extends RetiredSummaryItem {
   readonly entry: ChronicleEntry
 }
 
-/** Estimated token cost of rendering one chronicle entry into Zone 2 `<chronicle>`. */
-export const chronicleEntryTokens = (entry: ChronicleEntry): number => tokens(entry.text)
+/** Estimated token cost of the `<chronicle>` wrapper tag and reference comment. */
+const CHRONICLE_WRAPPER_TOKENS = tokens(
+  "<chronicle>\n<!-- Earlier story chronicle before the recent transcript below. Reference only — not a new player line; do not answer it directly. -->\n\n</chronicle>",
+)
+
+/** Estimated token cost of rendering one chronicle entry (including separator, and `[turns: #…]` when shown in lookup). */
+export const chronicleEntryTokens = (entry: ChronicleEntry, withRefs = false): number =>
+  withRefs
+    ? tokens(`${entry.text} [turns: ${entry.turnRefs.map((id) => `#${id}`).join(", ")}]\n`)
+    : tokens(`${entry.text}\n\n`)
 
 /** Project the chronicle entries from `memoryPath` whose `turnRefs` have ALL exited `activeWindowIds`, packing the
  *  newest contiguous suffix within `maxTokens` in chronological order. `undreamtIds`: ids of turns with text after
@@ -44,27 +52,34 @@ export const projectChronicle = (
   activeWindowIds: ReadonlySet<NodeId>,
   undreamtIds: ReadonlySet<NodeId>,
   maxTokens: number = CHRONICLE_BUDGET_TOKENS,
+  options?: { readonly withRefs?: boolean },
 ): ChronicleProjection => {
   const retired = retiredWindowRange(memoryPath, activeWindowIds)
   if (!retired.nodes.length) {
     return { entries: [], tokens: 0, maxTokens, omittedByBudget: 0, undreamtTurns: 0 }
   }
+  const withRefs = options?.withRefs ?? false
   const candidates: ChronicleCandidate[] = []
+  const seen = new Set<string>()
   for (const turn of memoryPath) {
     if (!turn.chronicle?.length) continue
     for (const entry of turn.chronicle) {
-      candidates.push({ entry, nodeIds: entry.turnRefs, tokens: chronicleEntryTokens(entry) })
+      const dedupKey = `${entry.turnRefs.join(",")}\0${entry.text}`
+      if (seen.has(dedupKey)) continue
+      seen.add(dedupKey)
+      candidates.push({ entry, nodeIds: entry.turnRefs, tokens: chronicleEntryTokens(entry, withRefs) })
     }
   }
-  const selection = selectRetiredSummaries(candidates, retired, maxTokens)
+  const entryBudget = maxTokens > CHRONICLE_WRAPPER_TOKENS ? maxTokens - CHRONICLE_WRAPPER_TOKENS : maxTokens
+  const selection = selectRetiredSummaries(candidates, retired, entryBudget)
   let undreamtTurns = 0
   for (const node of retired.nodes) {
     if (undreamtIds.has(node.id)) undreamtTurns++
   }
   return {
     entries: selection.items.map((item) => item.entry),
-    tokens: selection.tokens,
-    maxTokens: selection.maxTokens,
+    tokens: selection.items.length ? selection.tokens + CHRONICLE_WRAPPER_TOKENS : 0,
+    maxTokens,
     omittedByBudget: selection.omittedByBudget,
     undreamtTurns,
   }
@@ -78,6 +93,7 @@ export const chronicleAt = (
   hasText: (t: Turn) => boolean,
   opens?: Boundary,
   maxTokens: number = CHRONICLE_BUDGET_TOKENS,
+  options?: { readonly withRefs?: boolean },
 ): ChronicleProjection => {
   const memoryPath = memoryEpoch(path, opens)
   const activeWindowIds = opens !== undefined ? new Set<NodeId>() : new Set(path.slice(windowStart).map((t) => t.id))
@@ -88,5 +104,55 @@ export const chronicleAt = (
       .filter(hasText)
       .map((t) => t.id),
   )
-  return projectChronicle(memoryPath, activeWindowIds, undreamtIds, maxTokens)
+  return projectChronicle(memoryPath, activeWindowIds, undreamtIds, maxTokens, options)
+}
+
+/** Reconstruct the exact chronicle sent on a historical narrate call from its stored trace and messages, so a late
+ *  background Dream landing on a parent node after this turn finished never leaks into the old turn's Inspector. */
+export const chronicleFromCall = (
+  call: {
+    readonly msgs: readonly { readonly content: unknown }[]
+    readonly trace?: readonly {
+      readonly index: number
+      readonly subzone?: string
+      readonly spans: readonly {
+        readonly start: number
+        readonly end: number
+        readonly kind: string
+        readonly source?: { readonly nodeId?: number; readonly nodes?: { readonly from: number; readonly to: number } }
+      }[]
+    }[]
+  },
+  ancestorPath: readonly Turn[],
+  maxTokens: number = CHRONICLE_BUDGET_TOKENS,
+): ChronicleProjection | undefined => {
+  const tr = call.trace?.find((t) => t.subzone === "chronicle")
+  if (!tr) return undefined
+  const raw = call.msgs[tr.index]?.content
+  if (typeof raw !== "string") return undefined
+  const known = new Map<string, readonly NodeId[]>()
+  for (const turn of ancestorPath) {
+    for (const entry of turn.chronicle ?? []) {
+      if (!known.has(entry.text)) known.set(entry.text, entry.turnRefs)
+    }
+  }
+  const entries: ChronicleEntry[] = []
+  let total = 0
+  for (const span of tr.spans) {
+    if (span.kind !== "history") continue
+    const text = raw.slice(span.start, span.end).trim()
+    if (!text) continue
+    const turnRefs =
+      known.get(text) ??
+      (span.source?.nodeId !== undefined
+        ? [NodeId.make(span.source.nodeId)]
+        : span.source?.nodes
+          ? [NodeId.make(span.source.nodes.from), NodeId.make(span.source.nodes.to)]
+          : [])
+    const entry: ChronicleEntry = { text, turnRefs }
+    entries.push(entry)
+    total += chronicleEntryTokens(entry)
+  }
+  if (!entries.length) return undefined
+  return { entries, tokens: total, maxTokens, omittedByBudget: 0, undreamtTurns: 0 }
 }

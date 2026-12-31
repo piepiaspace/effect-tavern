@@ -13,6 +13,18 @@ import type { Turn, Call, Store, Filed } from "../session.ts"
  *  it leaves, so a change is stamped with exactly that one. */
 export const storyLog = (store: Store | undefined, clock: RevisionClock = revisionClock()) => {
   const inner = Log.hold<Turn, Filed>(store)
+  const localCalls = new Map<NodeId, Call[]>()
+  const rememberCalls = (meta?: Filed) => {
+    if (!meta?.calls.length) return
+    const list = localCalls.get(meta.node) ?? []
+    list.push(...meta.calls)
+    localCalls.delete(meta.node)
+    localCalls.set(meta.node, list)
+    for (const old of localCalls.keys()) {
+      if (localCalls.size <= 200) break
+      localCalls.delete(old)
+    }
+  }
   const held = {
     get log() {
       return inner.log
@@ -20,6 +32,8 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
     commit: (written: Log.Written<Turn>, meta?: Filed, quiet = false): Log.Change<Turn> & { revision: Revision } => {
       const head = inner.log.head
       const c = inner.commit(written, meta)
+      rememberCalls(meta)
+      if (c.dropped?.length) for (const id of c.dropped) localCalls.delete(id)
       const moved = !!c.node || !!c.nodes?.length || !!c.dropped?.length || c.head !== head
       if (moved && quiet) clock.touch([...(c.nodes ?? []), ...(c.node ? [c.node] : [])].map((t) => t.id))
       return { ...c, revision: moved && !quiet ? clock.tick() : clock.now() }
@@ -80,6 +94,7 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
     content: clock.content,
     chain,
     turnOf,
+    callsOf: (id: NodeId): readonly Call[] | undefined => localCalls?.get(id),
     commit,
     file,
     rest,

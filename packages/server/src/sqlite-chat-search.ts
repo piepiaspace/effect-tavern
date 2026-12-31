@@ -8,6 +8,7 @@ import type {
   ConversationSearchHitRaw,
   ConversationTurnRaw,
 } from "@effect-tavern/runtime/src/catalog/op.ts"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { searchTerms } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
@@ -17,6 +18,8 @@ import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 const MAX_FTS_PHRASES = 8
 /** Cap per-field transfer across MyGo `/__db` just above the 12 KiB output budget; runtime packs exact UTF-8 JSON bytes. */
 const SQL_FIELD_CHAR_CAP = 13_000
+/** Tighter per-field transfer cap for neighbor turns in a read window to avoid hauling MB across `/__db`. */
+const SQL_NEIGHBOR_CHAR_CAP = 3_500
 
 const USER_TEXT = (alias: string) =>
   `case when trim(coalesce(${alias}.note, ''), ${SPACE}) = '' then coalesce(${alias}.text, '') when trim(coalesce(${alias}.text, ''), ${SPACE}) = '' then coalesce(${alias}.note, '') else ${alias}.text || char(10) || ${alias}.note end`
@@ -58,14 +61,14 @@ order by ${orderBy}`
 
 const branchSearchSql = (fts: boolean) => `with recursive
 seed as (
-  select s.id as story, s.title, s.updated
+  select s.id as story, s.title, s.updated, coalesce(?2, s.head) as anchor
   from story s
-  where s.id = ?1 and s.kind = 'chat'
+  where s.id = ?1 and s.kind = 'chat' and coalesce(?2, s.head) is not null
 ),
 ancestors(story, title, updated, id, parent, step) as (
   select sd.story, sd.title, sd.updated, n.id, n.parent, 0
   from seed sd
-  join node n on n.story = sd.story and n.id = ?2
+  join node n on n.story = sd.story and n.id = sd.anchor
   union all
   select a.story, a.title, a.updated, n.id, n.parent, a.step + 1
   from ancestors a
@@ -213,15 +216,17 @@ windowed as (
   join target t on o.step between t.step - ?5 and t.step + ?4
 )
 select
-  title,
-  id,
-  turn,
-  substr(user_text, 1, ${SQL_FIELD_CHAR_CAP}) as user_text,
-  length(user_text) > ${SQL_FIELD_CHAR_CAP} as user_cut,
-  substr(prose, 1, ${SQL_FIELD_CHAR_CAP}) as prose,
-  length(prose) > ${SQL_FIELD_CHAR_CAP} as prose_cut
-from windowed
-order by step desc`
+  w.title,
+  w.id,
+  w.turn,
+  substr(w.user_text, case when w.id = ?3 then ?6 + 1 else 1 end, case when w.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_text,
+  length(w.user_text) > (case when w.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_cut,
+  substr(w.prose, case when w.id = ?3 then ?6 + 1 else 1 end, case when w.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose,
+  length(w.prose) > (case when w.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose_cut,
+  case when instr(n.json, '"inputs"') > 0 then n.json else null end as node_json
+from windowed w
+join node n on n.story = ?1 and n.id = w.id
+order by w.step desc`
 
 const BRANCH_FTS_SQL = branchSearchSql(true)
 const BRANCH_SHORT_SQL = branchSearchSql(false)
@@ -249,6 +254,35 @@ interface ReadRow {
   user_cut: number
   prose: string
   prose_cut: number
+  node_json: string | null
+}
+
+/** Reconstruct real chronological visible segments (opening user -> step 0 assistant -> steer/followUp -> step k
+ *  assistant) when a turn has interleaved mid-run user inputs. Never includes reasoning, tool JSON, or attachments. */
+const interleavedMessages = (rawJson: string | null): { role: "user" | "assistant"; text: string }[] | undefined => {
+  if (!rawJson) return undefined
+  let turn: ChatTurn
+  try {
+    turn = JSON.parse(rawJson) as ChatTurn
+  } catch {
+    return undefined
+  }
+  if (!turn.steps?.some((s) => s.inputs?.length)) return undefined
+  const out: { role: "user" | "assistant"; text: string }[] = []
+  const push = (role: "user" | "assistant", raw: string | undefined) => {
+    const text = raw?.trim()
+    if (text) out.push({ role, text })
+  }
+  push("user", turn.input?.text)
+  for (const step of turn.steps) {
+    for (const inp of step.inputs ?? []) push("user", inp.input?.text)
+    const reply = (step.parts ?? [])
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text)
+      .join("")
+    push("assistant", reply)
+  }
+  return out.length ? out : undefined
 }
 
 const toHit = (r: SearchRow): ConversationSearchHitRaw => ({
@@ -269,15 +303,24 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
       const ftsQuery = phrases.join(" AND ")
 
       if (scope.kind === "conversation" || scope.kind === "branch") {
-        const meta = db.query(CHAT_META_SQL).get(scope.conversation) as { id: number; head: number | null } | null
-        if (!meta) return undefined
-        const anchor = scope.kind === "branch" ? scope.anchor : meta.head
-        if (anchor === null || !terms.length) return { hits: [], hasMore: false }
+        const explicitAnchor = scope.kind === "branch" ? scope.anchor : null
+        if (scope.kind === "branch" && explicitAnchor === null) {
+          const meta = db.query(CHAT_META_SQL).get(scope.conversation) as { id: number } | null
+          return meta ? { hits: [], hasMore: false } : undefined
+        }
+        if (!terms.length) {
+          const meta = db.query(CHAT_META_SQL).get(scope.conversation) as { id: number } | null
+          return meta ? { hits: [], hasMore: false } : undefined
+        }
         const rows = (
           phrases.length
-            ? db.query(BRANCH_FTS_SQL).all(scope.conversation, anchor, termsJson, limit + 1, ftsQuery)
-            : db.query(BRANCH_SHORT_SQL).all(scope.conversation, anchor, termsJson, limit + 1)
+            ? db.query(BRANCH_FTS_SQL).all(scope.conversation, explicitAnchor, termsJson, limit + 1, ftsQuery)
+            : db.query(BRANCH_SHORT_SQL).all(scope.conversation, explicitAnchor, termsJson, limit + 1)
         ) as SearchRow[]
+        if (!rows.length) {
+          const meta = db.query(CHAT_META_SQL).get(scope.conversation) as { id: number } | null
+          if (!meta) return undefined
+        }
         const hasMore = rows.length > limit
         return { hits: (hasMore ? rows.slice(0, limit) : rows).map(toHit), hasMore }
       }
@@ -296,21 +339,26 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
       return { hits: (hasMore ? rows.slice(0, limit) : rows).map(toHit), hasMore }
     }),
 
-  read: ({ conversation, anchor, around, before, after }) =>
+  read: ({ conversation, anchor, around, before, after, offset = 0 }) =>
     Effect.sync((): ConversationReadRaw | undefined => {
       if (anchor === null) return undefined
       const explicitAnchor = anchor === "head" ? null : anchor
-      const rows = db.query(READ_WINDOW_SQL).all(conversation, explicitAnchor, around, before, after) as ReadRow[]
+      const charOffset = Math.max(0, Math.floor(offset))
+      const rows = db
+        .query(READ_WINDOW_SQL)
+        .all(conversation, explicitAnchor, around, before, after, charOffset) as ReadRow[]
       if (!rows.length) return undefined
       let anyCut = false
       const turns: ConversationTurnRaw[] = rows.map((r) => {
         const cut = Boolean(r.user_cut || r.prose_cut)
         if (cut) anyCut = true
+        const messages = interleavedMessages(r.node_json)
         return {
           node: NodeId.make(Number(r.id)),
           turn: Number(r.turn),
           user: r.user_text ?? "",
           assistant: r.prose ?? "",
+          ...(messages && { messages }),
           ...(cut && { truncated: true }),
         }
       })

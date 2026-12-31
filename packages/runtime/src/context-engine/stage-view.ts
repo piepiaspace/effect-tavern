@@ -205,8 +205,18 @@ export const stageView = (opts: StageViewOptions) => {
               query: string,
               options: { limit?: number; cursor?: string; maxBytes?: number; outsideWindowOnly?: boolean } = {},
             ) => {
-              const { nextCursor, ...result } = evidence.searchHistory({ ...options, query, anchorNodeId })
-              // hits come newest first: past the oldest readable turn there is nothing more to page to
+              if (!transcript.length) return { anchorNodeId, hits: [], truncated: false }
+              const excludeNodeIds =
+                options.outsideWindowOnly && activeWindowIds?.size ? [...activeWindowIds] : undefined
+              const { nextCursor, ...result } = evidence.searchHistory({
+                ...options,
+                query,
+                anchorNodeId,
+                fromNodeId: transcript[0].id,
+                ...(excludeNodeIds && { excludeNodeIds }),
+                ...(opts.withoutPlayerNotes && { excludePlayerNotes: true }),
+              })
+              // Still guard against any custom StoryEvidencePort that ignores the pushdown options.
               const over = result.hits.some((h) => !ids.has(h.nodeId))
               return {
                 ...result,

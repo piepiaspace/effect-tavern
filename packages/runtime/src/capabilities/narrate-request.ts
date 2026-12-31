@@ -4,14 +4,17 @@ import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Schema } from "effect"
 import { assemble, prepareCard, type Assembly } from "../assembly.ts"
+import { requestedBudget, WindowRequest } from "../budget.ts"
 import { Card } from "../card.ts"
+import { chronicleAt } from "../context-engine/chronicle.ts"
+import { transcriptEpoch } from "../epoch.ts"
 import { ExternalEvidence } from "../external-evidence.ts"
-import { Hat } from "../fragment.ts"
+import { Hat, type Msg } from "../fragment.ts"
 import { NodeId, ResourceId } from "../ids.ts"
 import { Layer, StoryPaletteChoices, StoryProductChoices, StoredPersonaChoice } from "../layer.ts"
 import { Names } from "../names.ts"
 import { ExecutionMode } from "../plan.ts"
-import { narratorMessages, projectModelTranscript } from "../projection.ts"
+import { narratorMessages, projectModelTranscript, resolveDeterministicWindow, turnTranscript } from "../projection.ts"
 import { TurnInput } from "../prompt-input.ts"
 import { Rejected } from "../rejected.ts"
 import { compilingRoles, RolesInput, storyInvocation } from "../story-agents.ts"
@@ -78,6 +81,8 @@ export const NarratePromptRequest = Schema.Struct({
   /** Structured turn history (`TranscriptTurn[]`, the same shape `lookup`, `dream`, and `inMemoryContextPort` take):
    *  exchanges and silent `told` steps fold into `<world_interlude>` in order. Mutually exclusive with `history`. */
   turns: Schema.optionalKey(Schema.Array(TranscriptTurn)),
+  /** Optional window ceiling applied to `turns` (matches `memory.retrieve` `budget` so retired turns are not re-sent). */
+  budget: Schema.optionalKey(WindowRequest),
   /** What the turn's own action told before its prose, in its creator's words. */
   interlude: Schema.optionalKey(Schema.Array(Schema.String)),
   told: Schema.optionalKey(Schema.Array(Delivery)),
@@ -116,8 +121,25 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     throw new Rejected({ message: "narrate prompt takes either history or turns, not both" })
   const { logic: _logic, ...card } = r.card // the card's code shapes state, never the document
   const A = assemble(prepareCard(card, 0), r.rows ?? {})
-  const history =
-    r.turns !== undefined ? narratorMessages(projectModelTranscript(branchOf(r.turns))) : (r.history ?? [])
+  let history: readonly Msg[] = r.history ?? []
+  let chronicle = r.chronicle
+  let recalledHistory = r.recalledHistory
+  if (r.turns !== undefined) {
+    const branch = branchOf(r.turns)
+    const ep = transcriptEpoch(branch)
+    const win = resolveDeterministicWindow(projectModelTranscript(branch), requestedBudget(r.budget))
+    const outside = win.cutAfter === undefined ? 0 : ep.findIndex((t) => t.id === win.cutAfter) + 1
+    const windowStart = branch.length - ep.length + outside
+    history = narratorMessages(win.entries)
+    if (chronicle === undefined) {
+      const projected = chronicleAt(branch, windowStart, (t) => turnTranscript(t).length > 0).entries
+      if (projected.length) chronicle = projected
+    }
+    if (recalledHistory?.length) {
+      const activeIds = new Set(branch.slice(windowStart).map((t) => t.id))
+      recalledHistory = recalledHistory.filter((t) => !activeIds.has(t.nodeId))
+    }
+  }
   return {
     card: A.prepared.card,
     ...(r.execution && { execution: r.execution }),
@@ -125,13 +147,13 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     resolvedTrace: A.trace,
     lore: A.lore,
     state: r.context ?? { state: A.prepared.state.initial },
-    ...(r.chronicle?.length && { chronicle: r.chronicle }),
+    ...(chronicle?.length && { chronicle }),
     history,
     ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],
     ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),
     ...(r.externalEvidence && { externalEvidence: r.externalEvidence }),
-    ...(r.recalledHistory && { recalledHistory: r.recalledHistory }),
+    ...(recalledHistory?.length && { recalledHistory }),
     ...(r.storybook && { storybook: r.storybook }),
     ...(r.stateText !== undefined && { stateText: r.stateText }),
     ...(r.motifs && { motifs: r.motifs }),

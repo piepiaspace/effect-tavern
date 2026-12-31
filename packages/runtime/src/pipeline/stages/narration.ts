@@ -207,6 +207,8 @@ export const narrationFor = (
         ...(reused && base!.recalledNotes?.length && { recalledNotes: base!.recalledNotes }),
         ...(reused && base!.externalEvidence?.length && { externalEvidence: base!.externalEvidence }),
         ...(reused && base!.recalledHistory?.length && { recalledHistory: base!.recalledHistory }),
+        ...(reused &&
+          base!.recalledHistorySnapshot?.length && { recalledHistorySnapshot: base!.recalledHistorySnapshot }),
         ...(reused && { stages: { lookup: base!.stages?.lookup ?? LOOKED } }),
         reply: supplied?.reply ?? [],
         ...(sibling && { sibling }),
@@ -266,6 +268,7 @@ export const narrationFor = (
           recalledBodies: contextEngine.recalled(kept).recalledBodies,
           externalEvidence: cur.externalEvidence ?? [],
           recalledHistory: cur.recalledHistory ?? [],
+          recalledHistorySnapshot: cur.recalledHistorySnapshot,
         }
       }
       // the lookup capability, on the story's handles
@@ -294,7 +297,14 @@ export const narrationFor = (
       )
       if (!prepared) return undefined
       const { deliveries, recalledNotes, recalledBodies, externalEvidence, recalledHistory, disclosures } = prepared
-      const { recalledNotes: _notes, externalEvidence: _outside, recalledHistory: _past, ...rest } = turnOf(id)
+      const recalledHistorySnapshot = recalledHistory.length ? recalledTurns(path, recalledHistory) : undefined
+      const {
+        recalledNotes: _notes,
+        externalEvidence: _outside,
+        recalledHistory: _past,
+        recalledHistorySnapshot: _pastSnap,
+        ...rest
+      } = turnOf(id)
       const landed = setStage(
         {
           ...rest,
@@ -303,12 +313,13 @@ export const narrationFor = (
           ...(recalledNotes.length && { recalledNotes }),
           ...(externalEvidence.length && { externalEvidence }),
           ...(recalledHistory.length && { recalledHistory }),
+          ...(recalledHistorySnapshot?.length && { recalledHistorySnapshot }),
         },
         "lookup",
         prepared.stages.lookup ?? LOOKED,
       )
       yield* write(emit, landed, recalledBodies.size ? recalledBodies : undefined)
-      return { deliveries, recalledNotes, recalledBodies, externalEvidence, recalledHistory }
+      return { deliveries, recalledNotes, recalledBodies, externalEvidence, recalledHistory, recalledHistorySnapshot }
     })
 
   /** The written node's lookup and, when its prose is pending, its narration, each written onto the node in place.
@@ -323,7 +334,9 @@ export const narrationFor = (
       const looked = yield* lookedUp(emit, signal, f)
       if (!looked) return undefined
       const { deliveries, recalledNotes, recalledBodies, externalEvidence } = looked
-      const recalledHistory = recalledTurns(path, looked.recalledHistory)
+      const activeIds = here.historyRange(boundary).active
+      const frozenRecalled = looked.recalledHistorySnapshot ?? recalledTurns(path, looked.recalledHistory)
+      const recalledHistory = frozenRecalled.filter((t) => !activeIds.has(t.nodeId))
       const frame: Frame = { from: f.from, input, pre }
       const landed: Landed = { id, frame, stages }
       if (turnOf(id).proseStatus !== "pending") return landed

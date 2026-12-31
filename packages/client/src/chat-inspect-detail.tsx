@@ -214,6 +214,21 @@ export const StepDetail = (props: { call: ChatCall; prev?: ChatCall; turn: ChatT
         <TabsPanel value="prompt" class="dbody">
           <Show when={c().fault}>{(f) => <ChatFault fault={f()} />}</Show>
           <Show when={cut()}>{(n) => <p class="cut-line">{t("chat.cutLine", { n: n() })}</p>}</Show>
+          <Show when={c().observations}>
+            {(obs) => (
+              <p class="cut-line">
+                {t("chat.observationsSummary", {
+                  count: obs().count,
+                  nodes: obs().nodeIds.length,
+                  tokens: obs().tokens,
+                  max: obs().maxTokens,
+                })}
+                <Show when={obs().omittedByBudget > 0}>
+                  {t("chat.observationsOmitted", { n: obs().omittedByBudget })}
+                </Show>
+              </p>
+            )}
+          </Show>
           <Show when={split().prevCount > 0} fallback={<RequestView messages={c().msgs} traces={c().trace} compact />}>
             <Show when={split().diverged}>
               <div class="chat-prefix-warn" role="status">

@@ -21,7 +21,7 @@ import {
 import { turnNoteHashes } from "./notes.ts"
 
 export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvidencePort => ({
-  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
+  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes, fromNodeId, excludeNodeIds, excludePlayerNotes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
     const terms = searchTerms(query)
@@ -37,15 +37,20 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
       numbered.push({ node, turn })
     }
 
+    const fromIdx = fromNodeId === undefined ? 0 : numbered.findIndex((x) => x.node.id === fromNodeId)
+    if (fromIdx < 0) return { anchorNodeId, hits: [], truncated: false }
+    const excluded = excludeNodeIds?.length ? new Set(excludeNodeIds) : undefined
+
     const allHits: HistorySearchHit[] = []
     // Newest-first along the ancestor chain (matches SQLite adapter ordering)
-    for (let i = numbered.length - 1; i >= 0; i--) {
+    for (let i = numbered.length - 1; i >= fromIdx; i--) {
       const { node, turn: turnNo } = numbered[i]
+      if (excluded?.has(node.id)) continue
       const h = historyOf(node)
       const hit = matchTerms(
         [
           { kind: "input", text: h.input },
-          { kind: "note", text: h.note ?? "" },
+          ...(excludePlayerNotes ? [] : [{ kind: "note" as const, text: h.note ?? "" }]),
           { kind: "reply", text: h.prose },
           { kind: "told", text: h.told.join("\n") },
         ],

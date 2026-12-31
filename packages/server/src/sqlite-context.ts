@@ -58,17 +58,19 @@ ${
   select nt.node as id
   from node_fts
   join node_text nt on nt.id = node_fts.rowid
-  where nt.story = ?1 and node_fts match ?6
+  where nt.story = ?1 and node_fts match ?9
 ),
 `
     : ""
 }page as materialized (
   select o.*
   from ordered o
-  where not exists (
+  where (?6 is null or o.step <= (select step from ordered where id = ?6))
+    and o.id not in (select value from json_each(?7))
+    and not exists (
     select 1 from json_each(?3) t
     where instr(lower(o.text), t.value) = 0
-      and instr(lower(o.note), t.value) = 0
+      and (?8 = 1 or instr(lower(o.note), t.value) = 0)
       and instr(lower(o.prose), t.value) = 0
       and instr(lower(o.told), t.value) = 0
   )${fts ? " and o.id in (select id from fts_hits)" : ""}
@@ -78,11 +80,11 @@ ${
 kinds as (
   select p.*, case
     when ${holdsAll("p.text")} then 'input'
-    when ${holdsAll("p.note")} then 'note'
+    when ?8 = 0 and ${holdsAll("p.note")} then 'note'
     when ${holdsAll("p.prose")} then 'reply'
     when ${holdsAll("p.told")} then 'told'
     when ${holdsAny("p.text")} then 'input'
-    when ${holdsAny("p.note")} then 'note'
+    when ?8 = 0 and ${holdsAny("p.note")} then 'note'
     when ${holdsAny("p.prose")} then 'reply'
     else 'told'
   end as kind
@@ -153,7 +155,7 @@ type WindowRow = {
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
   readNoteBodies: (hashes) => namedBodies(db, "story", storyId, hashes),
 
-  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
+  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes, fromNodeId, excludeNodeIds, excludePlayerNotes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
     const terms = searchTerms(query)
@@ -163,7 +165,16 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
     const cappedBytes = clampMaxBytes(maxBytes)
     const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
     // Fetch limit + 1 bounded SQL snippets so pagination never hauls the whole branch across /__db.
-    const params = [storyId, anchorNodeId, JSON.stringify(terms), cappedLimit + 1, offset] as const
+    const params = [
+      storyId,
+      anchorNodeId,
+      JSON.stringify(terms),
+      cappedLimit + 1,
+      offset,
+      fromNodeId ?? null,
+      JSON.stringify(excludeNodeIds ?? []),
+      excludePlayerNotes ? 1 : 0,
+    ] as const
     const rows = (
       phrases.length
         ? db.query(BRANCH_FTS_SEARCH_SQL).all(...params, phrases.join(" AND "))

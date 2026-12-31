@@ -4,6 +4,7 @@
 // its own database). In memory or as JSON here (`createMemoryStore`), or the app's own. A story keeps its memory in its
 // own log (pipeline/story.ts): the same nodes, the same note deltas.
 import { Schema } from "effect"
+import type { ChronicleEntry } from "../context-engine/chronicle.ts"
 import { makeNoteFold, mergeNoteOps, type NoteDeltaOp, type Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -12,10 +13,11 @@ import { ObjectId } from "../storage.ts"
 import { stripUndefined } from "./env.ts"
 import { branchOf, NoteOpJson, transcriptOf, TranscriptTurn, turnOf } from "./transcript.ts"
 
-/** What a consolidation keeps: the ops on the notes, and the bodies their upserts name by hash. */
+/** What a consolidation keeps: the ops on the notes, the bodies their upserts name by hash, and optional chronicle. */
 export interface NoteDelta {
   readonly ops: readonly NoteDeltaOp[]
   readonly bodies: ReadonlyMap<string, string>
+  readonly chronicle?: readonly ChronicleEntry[]
 }
 
 /** A value at once, or a promise of it. */
@@ -107,6 +109,7 @@ export const createMemoryStore = (from: readonly TranscriptTurn[] | MemoryStoreJ
     commitNotes: (anchor, delta) => {
       amend(anchor, (node) => ({
         ...(delta.ops.length && { noteOps: mergeNoteOps(node.noteOps, delta.ops) }),
+        ...(delta.chronicle?.length && { chronicle: delta.chronicle }),
         dreamt: true,
       }))
       for (const [hash, body] of delta.bodies) bodies.set(ObjectId.make(hash), body)

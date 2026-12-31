@@ -79,7 +79,8 @@ export const chatObservations = ({
     /** Look at the branch a run of `session` just ended on. */
     auto: (id: StoryId | undefined, session: ChatSession): void => {
       const head = session.log.head
-      if (id === undefined || head === null) return
+      const ceiling = effectiveChatSettings(session.settings).window?.ceiling ?? null
+      if (id === undefined || head === null || ceiling === null) return
       const running = observing.get(id)
       if (running) {
         running.next = head

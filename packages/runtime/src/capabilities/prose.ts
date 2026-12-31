@@ -17,7 +17,7 @@ import type { ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema, Stream } from "effect"
 import { loopBudget, type PreparedInvocation } from "../agents/index.ts"
-import { boundStepInput, type WindowView } from "../budget.ts"
+import type { WindowView } from "../budget.ts"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import type { LoopHold } from "../pipeline/agent-call.ts"
@@ -289,7 +289,7 @@ export const deliverProse = (
   Effect.gen(function* () {
     const router = yield* ModelRouter
     const { emit } = yield* TraceSinkRef
-    const budget = boundStepInput(loopBudget(invocation.contract, defaults), resolved)
+    const budget = loopBudget(invocation.contract, defaults)
     let text = ""
     const deliver = loopTool(
       DeliverProseInput,

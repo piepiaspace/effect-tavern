@@ -314,6 +314,7 @@ const offstageMaterials = (c: Common, a: Exclude<Ask, { stage: "narrate" }>, w: 
         ...shared,
         reference: () =>
           referred("lookup.references", [
+            ...lines("chronicle", (a.chronicle ?? []).map(chronicleLead)),
             ...lines(
               "recent_scenes",
               (a.history ?? []).map((s) =>
@@ -323,7 +324,6 @@ const offstageMaterials = (c: Common, a: Exclude<Ask, { stage: "narrate" }>, w: 
               ),
               "\n\n",
             ),
-            ...lines("chronicle", (a.chronicle ?? []).map(chronicleLead)),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),

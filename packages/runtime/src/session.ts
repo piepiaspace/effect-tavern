@@ -6,6 +6,7 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
+import type { ChatObservationSummary } from "./chat-request.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -29,6 +30,7 @@ import { actsFor } from "./session-act.ts"
 import { timelineOf } from "./session-timeline.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
+import { chronicleFromCall } from "./context-engine/chronicle.ts"
 import { recalledTurns } from "./context-engine/recalled-history.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
 import { performer } from "./perform.ts"
@@ -125,6 +127,8 @@ export interface ChatCall {
   readonly finishReason?: string
   readonly fault?: Fault
   readonly window?: WindowView
+  /** On step 0, read-only diagnostics of `<observations>` injected for retired turns. */
+  readonly observations?: ChatObservationSummary
 }
 /** A call as a store files it with its node and the Inspector reads it back: a story's, or a free chat's. */
 export type FiledCall = Call | ChatCall
@@ -372,11 +376,17 @@ export const makeSession = ({
     revision: story.revision, // the revision the story stands at (revision.ts)
     contentRevision: story.content.now, // how far the background's own writes have got (revision.ts `content`)
     timelineTag: story.tag, // what a stored copy of `timeline` is good for
-    detail: (id: NodeId) => {
+    detail: (id: NodeId, calls?: readonly Call[]) => {
       const S = now()
       const path = chain(id)
       const at = S.derived.at(path)
       const before = S.derived.at(path.slice(0, -1))
+      const node = path.at(-1)!
+      const nodeCalls = calls ?? story.callsOf(id)
+      const narrateCall = nodeCalls?.findLast((c) => c.phase === "narrate" && !c.fault)
+      const chronicle = narrateCall
+        ? chronicleFromCall(narrateCall, path.slice(0, -1))
+        : before.chronicle(node.boundary)
       const detail = turnDetail(
         at.node(false),
         before.state,
@@ -384,10 +394,9 @@ export const makeSession = ({
         at.notes(),
         freshTurns(path).length,
         activeKnotViews(S.scene.card.storybook, at.activeKnots(), S.scene.layer.names, at.context()),
-        // what this turn's own request carried, not what the next one will
-        before.chronicle(path.at(-1)!.boundary),
+        chronicle,
       )
-      const recalledHistory = recalledTurns(path, path.at(-1)!.recalledHistory)
+      const recalledHistory = node.recalledHistorySnapshot ?? recalledTurns(path, node.recalledHistory)
       return { ...detail, ...(recalledHistory.length && { recalledHistory }) }
     },
     node: (id: NodeId): Node => now().scene.project(turnOf(id)),

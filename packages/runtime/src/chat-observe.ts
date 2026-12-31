@@ -130,6 +130,8 @@ export const observationSlice = (
   ceiling: number | null,
   failed?: FailedObservation,
 ): (ObservationSlice & { readonly unread: FailedObservation }) | undefined => {
+  // Without a finite window ceiling no turn ever exits the window, so <observations> would never be consumed.
+  if (ceiling === null || !Number.isFinite(ceiling)) return undefined
   if (!log.nodes.has(at)) return undefined
   const branch = Log.chain(log, at)
   const open = branch.findIndex(unsettled)

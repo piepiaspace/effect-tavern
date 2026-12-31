@@ -114,7 +114,7 @@ test("with no model for it the conversation goes on in silence, and one set late
     // the Author's model is not borrowed
     lib.agents.set("builtin:author", { works: { chat: { model: pair("big") } } })
     await withServer(lib, async (base) => {
-      const id = await begin(base, LONG, { mode: "agent" })
+      const id = await begin(base, LONG, { mode: "agent", window: { ceiling: 128_000 } })
       await send(base, id, "继续")
       assert.equal(bodies.length, 2)
       assert.ok((await view(base, id)).nodes.every((n) => n.status === "generated" && !n.observation))
@@ -136,7 +136,7 @@ test("a failing model costs one try until much more is said, and the conversatio
     (_o, n) => (n === 0 ? { text: "not json" } : answer("成了。")),
   )
   await withServer(lib, async (base) => {
-    const id = await begin(base, LONG)
+    const id = await begin(base, LONG, { window: { ceiling: 128_000 } })
     await until(() => observes[0])
     await send(base, id, "继续")
     await send(base, id, "继续")
@@ -185,8 +185,8 @@ test("a chat deleted, or a library closed, ends its observing with nothing writt
   )
   const nodes: ChatTurn[] = []
   await withServer(lib, async (base) => {
-    const gone = await begin(base, LONG)
-    const kept = await begin(base, LONG)
+    const gone = await begin(base, LONG, { window: { ceiling: 128_000 } })
+    const kept = await begin(base, LONG, { window: { ceiling: 128_000 } })
     await until(() => observes[1])
     assert.equal((await fetch(`${base}/chats/${gone}`, { method: "DELETE" })).status, 200)
     await Effect.runPromise(lib.close)
@@ -263,4 +263,25 @@ test("a run waiting for an answer goes on over the request it left with, whateve
         next.data.close()
       }
     })
+})
+
+test("P0-4: without a finite window ceiling Sweep does not pre-record; enabling a finite ceiling via PATCH triggers observation", async () => {
+  const { lib, observes } = host(
+    () => ({ text: "好的" }),
+    () => answer("补齐的纪要。"),
+  )
+  await withServer(lib, async (base) => {
+    const id = await begin(base, LONG, { mode: "playground" })
+    await new Promise((r) => setTimeout(r, 30))
+    assert.equal(observes.length, 0, "must not burn Sweep calls when window.ceiling is unset")
+
+    const res = await fetch(`${base}/chats/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ settings: { window: { ceiling: 4_000 } } }),
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(await observed(base, id, 0), { text: "补齐的纪要。", nodeIds: [0] })
+    assert.equal(observes.length, 1)
+  })
 })

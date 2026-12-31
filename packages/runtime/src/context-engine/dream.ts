@@ -179,9 +179,9 @@ const planChronicle = (
   return { chronicle, refused }
 }
 
-/** What an answer does to the notes and chronicle at the end of `path`. Each note change and chronicle entry is judged
- *  alone: one that cites a turn outside its allowed turns, or rewrites a note it did not `read` whole, is left out and
- *  said why. A note that changed since `before` is whoever changed it's. */
+/** What an answer does to the notes and chronicle at the end of `path`. Note changes are all or none: if any `forget`
+ *  or `notes` draft is refused (invalid turnRef, missing key, or rewriting a note not read whole), the whole notes
+ *  batch is dropped so a failed merge cannot delete an old note alone. Chronicle entries are validated independently. */
 export const planDream = (
   path: readonly Turn[],
   {
@@ -223,14 +223,15 @@ export const planDream = (
       }),
     ),
   ])
-  const ops = withoutTouched(joined.ops, before, now)
+  const notesRefused = refused.length > 0
+  const ops = notesRefused ? [] : withoutTouched(joined.ops, before, now)
   const chron = planChronicle(fresh ?? path, out.chronicle)
   return {
     ops,
-    bodies: pruneNoteBodies(ops, joined.bodies),
+    bodies: notesRefused ? new Map<ObjectId, string>() : pruneNoteBodies(ops, joined.bodies),
     chronicle: chron.chronicle,
     refused: [...refused, ...chron.refused],
-    notesRefused: refused.length > 0,
+    notesRefused,
   }
 }
 

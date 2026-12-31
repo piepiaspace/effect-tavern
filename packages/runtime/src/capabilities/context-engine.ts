@@ -66,6 +66,7 @@ export const standaloneContextEngine = <R>(store: MemoryStorePort, work: MemoryW
           store.commitNotes(out.anchor, {
             ops: out.ops,
             bodies: new Map(Object.entries(out.bodies)),
+            ...(out.chronicle?.length && { chronicle: out.chronicle }),
           }),
         )
         return out

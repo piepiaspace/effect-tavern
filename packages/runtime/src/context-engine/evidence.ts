@@ -20,6 +20,12 @@ export interface HistorySearchRequest {
   readonly cursor?: string
   /** Optional byte budget, clamped to <= MAX_EVIDENCE_BYTES. */
   readonly maxBytes?: number
+  /** Earliest readable ancestor nodeId (inclusive); older ancestors are excluded before matching and paging. */
+  readonly fromNodeId?: NodeId
+  /** Ancestor nodeIds to exclude before matching and paging (e.g. active window turns when `outsideWindowOnly`). */
+  readonly excludeNodeIds?: readonly NodeId[]
+  /** Exclude off-stage player notes (`note`) from matching and hits (e.g. Dream). */
+  readonly excludePlayerNotes?: boolean
 }
 
 export interface HistorySearchHit {
