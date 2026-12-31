@@ -278,6 +278,20 @@
     color: var(--ink-3);
   }
 }
+/* A placeholder is a word of the interface, at the interface's size. Under a finger what is typed grows to 16px, since iOS
+   zooms the page to an input of less; it reads the input's own size alone, so the placeholder does not grow with it. Its
+   line stays the text's, and the first letter typed moves nothing. Names, titles and open prose keep theirs: there the
+   placeholder stands for the text itself. Held by test/reach.ts. */
+:is(
+  .field,
+  :is(.input-box:not(.name), .field-well, .name-chip, .invocation-menu, .inspect .search) :is(input, textarea)
+)::placeholder {
+  font-size: var(--text-body);
+  line-height: 1lh;
+}
+:is(.input-box.sm, .inline-search) input::placeholder {
+  font-size: var(--text-footnote);
+}
 /* Focus, for what is neither pressed (reader.css's ring) nor a field of its own: every recipe is here, and no page's sheet
    draws one (test/standards.node.test.ts). A box that holds a field takes the field's line, one that holds a text the
    composer's lift, and the rest the ring, inward where their container clips. */
@@ -292,7 +306,11 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-:is(.media-hit, .media-peek):focus-visible {
+.m-row:has(> .m-open:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:is(.media-hit, .media-peek, .m-open):focus-visible {
   outline: none;
 }
 [data-slot="slider-thumb"] {

@@ -1695,9 +1695,13 @@ main.chat-flow {
     background: var(--alpha-1);
     color: var(--ink);
     font: inherit;
-    font-size: var(--text-body);
+    font-size: var(--text-field);
     line-height: 1.5;
     resize: none;
+    &::placeholder {
+      font-size: var(--text-body);
+      line-height: 1lh;
+    }
   }
   > .row {
     flex: none;

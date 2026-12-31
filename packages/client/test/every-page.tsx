@@ -33,7 +33,7 @@ import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { strayCorners } from "./corners.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
-import { offAxis, offGrid, overflown, overreach, pointerCursors, ragged, underfilled } from "./reach.ts"
+import { missized, offAxis, offGrid, overflown, overreach, pointerCursors, ragged, underfilled } from "./reach.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -95,6 +95,7 @@ runBrowserFixture(
       for (const corner of strayCorners(root)) check(false, `${name} nests a corner off its container's: ${corner}`)
       for (const key of overreach(root)) check(false, `${name} has a key reaching onto another: ${key}`)
       for (const row of ragged(root)) check(false, `${name} has a ragged row: ${row}`)
+      for (const field of missized(root)) check(false, `${name} has a field off its size: ${field}`)
       for (const key of pointerCursors(root)) check(false, `${name} has a hand cursor: ${key}`)
       for (const block of offAxis(root)) check(false, `${name} leaves its title's line: ${block}`)
       for (const block of underfilled(root)) check(false, `${name} leaves its panel unfilled: ${block}`)

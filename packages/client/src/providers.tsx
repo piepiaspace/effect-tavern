@@ -34,7 +34,7 @@ import {
   type Pane,
   dialogHandle,
 } from "./controls.tsx"
-import { DecisionGlyph, Family } from "./family.tsx"
+import { DecisionGlyph } from "./family.tsx"
 import {
   Check,
   Close,
@@ -45,7 +45,6 @@ import {
   Key,
   Lightning,
   Minus,
-  Next,
   Settings as Gear,
   Play,
   Plus,
@@ -53,9 +52,8 @@ import {
   Sync,
   Trash,
 } from "./icons.tsx"
-import { ModelGroups, ModelName } from "./model-groups.tsx"
+import { ModelFace, ModelGroups } from "./model-groups.tsx"
 import { byName, groupedModels } from "./model-name.ts"
-import { ModelCapBadges } from "./model-badges.tsx"
 import { ProbeButton, ProbeError, verdict } from "./probe-view.tsx"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import { applied, correctedModels, FORMATS, proxyMode, requestOf, staleModels, type Request } from "./connections.ts"
@@ -933,9 +931,15 @@ const ProviderDetail = (props: {
                     return (
                       <>
                         <div class="m-row">
-                          <Family id={id()} />
-                          <ModelName id={id()} twin={twin()} />
-                          <ModelCapBadges id={id()} compact />
+                          {/* the whole row, under the keys beside it (settings.css) */}
+                          <button
+                            type="button"
+                            class="m-face m-open"
+                            aria-label={t("providers.modelSettings", { model: id() })}
+                            onClick={() => openModel(x().models.find((m) => m.id === id())!)}
+                          >
+                            <ModelFace id={id()} twin={twin()} />
+                          </button>
                           {/* the test's slot: one width through its states, so the row never reflows; a
                               result shows the time or 失败, and a press tests again */}
                           <ProbeButton
@@ -943,15 +947,7 @@ const ProviderDetail = (props: {
                             label={t("providers.probeOne", { model: id() })}
                             onClick={() => void probing.test(id())}
                           />
-                          {/* in a narrow list this key is the whole row (settings.css), and removing is in its dialog */}
-                          <Tip
-                            class="icon sm m-open"
-                            label={t("providers.modelSettings")}
-                            onClick={() => openModel(x().models.find((m) => m.id === id())!)}
-                          >
-                            <Gear />
-                            <Next class="m-more" aria-hidden="true" />
-                          </Tip>
+                          {/* a narrow list has no room for it: removing is in the model's settings */}
                           <Tip
                             class="icon sm m-remove"
                             label={t("providers.removeModel")}
@@ -1239,9 +1235,9 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                       const added = () => x().models.some((m) => m.id === id())
                       return (
                         <div class={{ "m-row": true, added: added() }}>
-                          <Family id={id()} />
-                          <ModelName id={id()} twin={twin()} />
-                          <ModelCapBadges id={id()} compact />
+                          <span class="m-face">
+                            <ModelFace id={id()} twin={twin()} />
+                          </span>
                           <Tip
                             class="icon sm"
                             label={added() ? t("providers.removeModel") : t("models.addModel")}

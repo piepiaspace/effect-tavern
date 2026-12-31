@@ -52,7 +52,7 @@ export const PROMPT_CLS = {
   titleIn:
     "prompt-title-input w-full px-0 py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:
-    "prompt-sec-title-input flex-1 min-w-0 px-0 py-1 border-0 bg-transparent text-ink text-heading font-[550] leading-tight outline-none",
+    "prompt-sec-title-input flex-1 min-w-0 px-0 py-1 border-0 bg-transparent text-ink text-[length:max(var(--text-heading),var(--text-field))] font-[550] leading-tight outline-none",
 } as const
 
 /** Shared modal-editor state, pack-switch reset, and async save/delete epoch guard for Pack Workbench tabs. */

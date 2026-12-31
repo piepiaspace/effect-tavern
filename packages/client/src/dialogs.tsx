@@ -320,7 +320,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                       }
                     >
                       <TextInput
-                        class="min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-prose"
+                        class="min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-field"
                         enterkeyhint="done"
                         defaultValue={row()[0]} // read when Enter takes it; the row can be redrawn meanwhile
                         size={Math.max(row()[0].length + 2, 4)}

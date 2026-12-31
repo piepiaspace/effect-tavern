@@ -1,5 +1,5 @@
-// A provider's model rows (test/ui.ts): on a phone the name has a line to itself and the row opens the model's settings,
-// where removing is; the test stays on the row. On a wide page every key is in the row. A model's settings give it to the
+// A provider's model rows (test/ui.ts): a press anywhere on a row opens the model's settings, its own keys apart. On a
+// phone the name has a line to itself, and removing is in the settings; a wide row keeps it beside the test. A model's settings give it to the
 // tasks of the roles built in, and to no companion. Providers, owners and models are each listed by name, whatever order they are stored in.
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
@@ -75,6 +75,17 @@ runBrowserFixture(async ({ check, post }) => {
   const rows = () => [...document.querySelectorAll<HTMLElement>(".m-row")]
   const box = (row: HTMLElement, sel: string) => row.querySelector(sel)!.getBoundingClientRect()
   const at = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button")
+  const mid = (r: DOMRect) => at(r.left + r.width / 2, r.top + r.height / 2)
+  /** Along the row's middle, from edge to edge: every key met, in order. */
+  const met = (row: HTMLElement) => {
+    const r = row.getBoundingClientRect()
+    const keys = new Set<string>()
+    for (let x = r.left + 2; x < r.right - 1; x += 2) {
+      const key = at(x, r.top + r.height / 2)
+      keys.add(key?.matches(".m-open") ? "open" : (key?.className ?? "nothing"))
+    }
+    return [...keys]
+  }
   check(rows().length === 3, `three models are listed: ${rows().length}`)
   for (const row of rows()) {
     row.scrollIntoView({ block: "center" })
@@ -82,13 +93,9 @@ runBrowserFixture(async ({ check, post }) => {
     const name = box(row, ".keep-tail")
     check(name.width >= whole.width * 0.5, `the name has the line: ${name.width} of ${whole.width}`)
     check(row.scrollWidth <= row.clientWidth, `nothing leaves the row: ${row.scrollWidth} in ${row.clientWidth}`)
-    const open = at(name.left + 8, name.top + name.height / 2)
-    check(open?.getAttribute("aria-label") === t("providers.modelSettings"), "a press on the name opens the settings")
-    const probe = box(row, ".m-probe")
-    check(
-      at(probe.left + probe.width / 2, probe.top + probe.height / 2)?.classList.contains("m-probe"),
-      "the test takes its own press",
-    )
+    check(met(row).join() === "open,m-probe", `the row opens the settings, the test apart: ${met(row).join()}`)
+    check(at(name.left + 8, name.top + name.height / 2)?.matches(".m-open"), "a press on the name opens them")
+    check(mid(box(row, ".m-probe"))?.matches(".m-probe"), "the test takes its own press")
     check(!row.querySelector(".m-remove")?.getClientRects().length, "removing is not on the row")
   }
   const twin = rows().find((row) => row.querySelector(".m-caps"))!
@@ -128,6 +135,10 @@ runBrowserFixture(async ({ check, post }) => {
 
   openRow(auto)
   await until(done)
+  const output = document.querySelector<HTMLInputElement>(`.modal input[aria-label="${t("models.maxOutput")}"]`)!
+  const [typed, said] = [undefined, "::placeholder"].map((part) => parseFloat(getComputedStyle(output, part).fontSize))
+  check(output.placeholder === t("models.unset") && typed >= 16, `iOS zooms to no field: ${typed}`)
+  check(said === 14, `and a placeholder stays at the interface's size: ${said}`)
   const effort = [...document.querySelectorAll<HTMLElement>(".effort-tick")].at(-1)!
   effort.click()
   await quiet()
@@ -161,8 +172,19 @@ runBrowserFixture(async ({ check, post }) => {
   const keys = [...wide.querySelectorAll("button")].map((b) => b.getBoundingClientRect())
   check(
     keys.length === 3 && keys.every((k, i) => k.width > 0 && (i === 0 || k.left >= keys[i - 1].right)),
-    "a wide row keeps the test, the settings and removing side by side",
+    "a wide row keeps its face, the test and removing side by side",
   )
+  check(met(wide).join() === "open,m-probe,icon sm m-remove", `a wide row opens the settings too: ${met(wide).join()}`)
+  const known = rows().find((row) => row.querySelector(".m-caps"))!
+  check(mid(box(known, ".m-caps"))?.matches(".m-open"), "what the model can do is no gap in it")
+  check(!wide.querySelector(".m-open")!.closest("[data-tip]"), "and no tip stands over it")
+  const face = wide.getBoundingClientRect()
+  await post("/__input", {
+    method: "POST",
+    body: JSON.stringify({ kind: "click", x: face.left + face.width / 2, y: face.top + 3 } satisfies InputCommand),
+  })
+  await press(done)
+  await closed()
   check(wide.offsetHeight < 48, `a wide row is one line: ${wide.offsetHeight}`)
 
   // A model's settings give it to the tasks with none, then to every one; a provider that is off gives none.
@@ -254,6 +276,7 @@ runBrowserFixture(async ({ check, post }) => {
   await until(() => drawer()?.querySelector(".m-row"))
   await quiet()
   lists(drawer()!, ["deepseek: deepseek-v4", "glm: glm-5.4 glm-5.10", "zeta: zeta-1"], "the listing")
+  check(!mid(box(drawer()!.querySelector<HTMLElement>(".m-row")!, ".m-face")), "a row that opens nothing is no key")
 
   // With none picked the first is shown; renamed past the others, it is still the one shown.
   setPicked(undefined)

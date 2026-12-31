@@ -433,7 +433,7 @@ const fixtures: FixtureEntry[] = [
   [
     "test/model-rows.tsx",
     () =>
-      "a phone's model rows give the name a line and open the settings, removal included; a wide row keeps its keys",
+      "a model's row opens its settings from anywhere on it; a phone's gives the name a line, a wide one keeps its keys",
     ["--window-size=390,844", COARSE],
   ],
   [

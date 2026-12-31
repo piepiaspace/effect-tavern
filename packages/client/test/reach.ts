@@ -51,6 +51,27 @@ export const overreach = (root: ParentNode = document): string[] => {
 const FIELDS = "input.field, .input-box:not(.name), .select, .stepper-group"
 const BESIDE = `${FIELDS}, .btn, .icon.boxed`
 
+const TYPED = 'input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea'
+/** Where the placeholder stands for the text itself, at the text's own size: a name, a title, prose, a message. */
+const WRITTEN =
+  ".input-box.name input, .modal-title-input, .prompt-title-input, .prompt-sec-title-input, .prompt-field-text, .prompt-editor-textarea, .workshop-title, .manuscript, .composer textarea, .cmd-input"
+
+/** Under a finger: what is typed in at less than the 16px iOS zooms a page for, and a field's placeholder that has grown
+ *  with it past the interface's own words, in words. */
+export const missized = (root: ParentNode = document): string[] => {
+  if (!matchMedia("(pointer: coarse)").matches) return []
+  const stray = new Set<string>()
+  const body = parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.875
+  for (const field of all(root, TYPED) as (HTMLInputElement | HTMLTextAreaElement)[]) {
+    const own = parseFloat(getComputedStyle(field).fontSize)
+    if (own < 16) stray.add(`${name(field)} is typed at ${own}`)
+    const said = parseFloat(getComputedStyle(field, "::placeholder").fontSize)
+    if (field.placeholder && !field.matches(WRITTEN) && said > body)
+      stray.add(`${name(field)} has a placeholder of ${said}`)
+  }
+  return [...stray]
+}
+
 const FEET = ".master-foot, .modal-foot, .drawer-foot, .workbench-toolbar-in"
 const PEERS = ".btn, .icon.boxed, .input-box, .select"
 

@@ -705,7 +705,7 @@ const zh = {
     headers: "自定义请求头",
     keyPlaceholder: "输入或从密钥库选择",
     keyRejected: "密钥被拒",
-    modelSettings: "模型设置",
+    modelSettings: "设置 {model}",
     models: "模型",
     name: "服务商名称",
     nameExample: "例如 OpenAI / 硅基中转",

@@ -150,7 +150,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: var(--text-heading);
+  font-size: max(var(--text-heading), var(--text-field));
   &::placeholder {
     color: var(--ink-3);
   }

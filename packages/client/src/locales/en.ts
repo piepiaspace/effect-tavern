@@ -706,7 +706,7 @@ const en: Dict = {
     headers: "Custom headers",
     keyPlaceholder: "Type one or pick from the vault",
     keyRejected: "Key rejected",
-    modelSettings: "Model settings",
+    modelSettings: "Settings for {model}",
     models: "Models",
     name: "Provider name",
     nameExample: "e.g. OpenAI / a relay",

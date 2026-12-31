@@ -3,22 +3,28 @@ import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Next } from "./icons.tsx"
 import { KeepTail } from "./keep-tail.tsx"
 import { nameTable } from "./library.ts"
+import { ModelCapBadges } from "./model-badges.tsx"
 import { groupedModels, sharedNames } from "./model-name.ts"
 
-/** A model row's single-line text: the resolved display name, with an inline path/bare detail only where two rows in
- *  the same group share a display name (`twin`). */
-export const ModelName = (props: { id: string; twin: boolean }) => {
+/** What a model's row shows of it: its family, the resolved display name, with an inline path/bare detail only where two
+ *  rows in the same group share a display name (`twin`), and what it is known to do. */
+export const ModelFace = (props: { id: string; twin: boolean }) => {
   const model = createMemo(() => identify(read(nameTable)().names, props.id))
   const detail = () => (props.twin ? model().path || model().bare : undefined)
   return (
-    <span class="m-name">
-      <KeepTail text={model().displayName} />
-      <Show when={detail()}>{(d) => <span class="detail">{d()}</span>}</Show>
-    </span>
+    <>
+      <Family id={props.id} />
+      <span class="m-name">
+        <KeepTail text={model().displayName} />
+        <Show when={detail()}>{(d) => <span class="detail">{d()}</span>}</Show>
+      </span>
+      <ModelCapBadges id={props.id} compact />
+    </>
   )
 }
 
