@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
 import { test } from "vite-plus/test"
+import { upTo } from "../../provider/test/arbitraries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { createMemoryEvidencePort } from "@effect-tavern/runtime/src/context-engine/memory-port.ts"
@@ -278,7 +279,7 @@ const word = Arbitrary.schema(Schema.Literals(["Elena", "艾琳娜", "打火机"
 const fieldText = Arbitrary.map(Arbitrary.array(word, { maxLength: 60 }), (words) => words.join(""))
 
 it.prop(
-  "SQLite and memory answer every multi-term query alike, page by page",
+  "SQLite and memory answer every multi-term query and window alike, page by page, from the oldest turn asked for",
   {
     nodes: Arbitrary.array(Arbitrary.all({ text: fieldText, note: fieldText, prose: fieldText }), {
       minLength: 1,
@@ -286,8 +287,9 @@ it.prop(
     }),
     words: Arbitrary.array(word, { minLength: 1, maxLength: 4 }),
     quoted: Schema.Boolean,
+    from: upTo(6),
   },
-  ({ nodes, words, quoted }) => {
+  ({ nodes, words, quoted, from }) => {
     const data = open(":memory:")
     try {
       const cardId = CardId.make("parity")
@@ -297,13 +299,21 @@ it.prop(
       const sqlite = data.evidence(writeTree(data, cardId, turns, anchorNodeId))
       const memory = createMemoryEvidencePort(() => Log.of<Turn>({ nodes: turns, head: anchorNodeId }))
       const query = quoted ? `"${words.join("")}"` : words.join(" ")
+      const fromNodeId = NodeId.make(from)
       let cursor: string | undefined
       do {
-        const ask = { anchorNodeId, query, limit: 2, cursor }
+        const ask = { anchorNodeId, fromNodeId, query, limit: 2, cursor }
         const got = sqlite.searchHistory(ask)
         assert.deepEqual(got, memory.searchHistory(ask))
+        assert.ok(got.hits.every((h) => h.nodeId >= from))
         cursor = got.nextCursor
       } while (cursor)
+      for (const { id } of turns) {
+        const ask = { anchorNodeId, fromNodeId, aroundNodeId: id, maxBytes: 700 }
+        const got = sqlite.readHistoryWindow(ask)
+        assert.deepEqual(got, memory.readHistoryWindow(ask))
+        assert.equal(got.turns.length > 0, id >= from)
+      }
     } finally {
       data.close()
     }
