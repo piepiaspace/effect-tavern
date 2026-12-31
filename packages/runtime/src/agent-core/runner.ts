@@ -82,7 +82,7 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
     const total = zero()
     const seenCalls = new Map<string, SeenToolCall>()
     const ceiling = snapshot.budget.maxTotalOutputTokens ?? Number.POSITIVE_INFINITY
-    const computeLimit = options.maxActiveComputeMs ?? snapshot.budget.maxActiveComputeMs ?? snapshot.budget.timeoutMs
+    const computeLimit = options.maxActiveComputeMs ?? snapshot.budget.maxActiveComputeMs
     const modelId =
       (typeof snapshot.model.model === "string" ? snapshot.model.model : snapshot.model.model.modelId) || undefined
     let generation = options.resume?.checkpoint.generation ?? 0
