@@ -438,6 +438,8 @@ const together = async () => {
   check(await until(() => !dialog()), "it is done and gone")
   const models = Object.values(last()?.delta.works ?? {}).map((w) => w.model?.model)
   check(last()?.id === WORLDKEEPER && models.join() === "m-able,m-able,m-able,m-able,m-able", `over each: ${says()}`)
+  check(!triggerOf("任务")?.querySelector(".tag.warn"), "assigning all tasks clears the task menu badge")
+  check(!rosterRow("世界书记")?.querySelector(".dot.pending"), "and clears the unset indicator in the roster")
   await open()
   check(
     offers().join() === "填入未配置任务（0）-,统一设为此模型（0）-",
@@ -452,10 +454,66 @@ const together = async () => {
 const desktop = async () => {
   await overview()
   check(!document.querySelector(".master-list .p-mark"), "no built-in role is faulty at start")
+  check(
+    rosterRow("世界书记")?.querySelector(".dot.pending")?.getAttribute("aria-label") ===
+      t("agents.unsetTasks", { n: 4 }) &&
+      rosterRow("杂务")?.querySelector(".dot.pending")?.getAttribute("aria-label") ===
+        t("agents.unsetTasks", { n: 3 }) &&
+      !rosterRow("主笔")?.querySelector(".dot.pending") &&
+      !rosterRow("创作搭档")?.querySelector(".dot.pending"),
+    "roster marks non-faulty roles with unset tasks using a warning dot",
+  )
   check(words(".master-list .p-row").length === 5, "overview plus the four built-in roles")
   await skeleton()
   await toOverview()
   await together()
+
+  // clicking a partially configured poster opens directly on its first unset task with an attention badge and menu dots
+  await pressed(
+    all(".agent-poster").find((el) => el.textContent?.includes("世界书记")),
+    "worldkeeper's poster",
+  )
+  check(
+    heading() === "世界书记" && reads("任务") === "结算",
+    `partially configured poster targets the first unset task: ${reads("任务")}`,
+  )
+  const taskBadge = () => triggerOf("任务")?.querySelector(".tag.warn")?.textContent
+  check(
+    taskBadge() === t("agents.attention", { n: 4 }) &&
+      triggerOf("任务")?.dataset["tip"] === t("agents.attentionTip", { n: 4 }),
+    `closed task menu shows attention badge and tooltip: ${taskBadge()}, ${triggerOf("任务")?.dataset["tip"]}`,
+  )
+  triggerOf("任务")?.click()
+  check(await until(() => items().length === 5), "task menu opens all five tasks")
+  const dotted = items()
+    .filter((el) => "dot" in el.dataset && !!el.querySelector(".menu-dot"))
+    .map((el) => `${el.querySelector(".text")?.textContent}:${el.querySelector(".detail")?.textContent}`)
+  check(
+    dotted.join() === "结算:未选择,选取笔记:未选择,整理笔记:未选择,小剧场:未选择",
+    `every unset task including the active one has a dot and detail: ${dotted.join()}`,
+  )
+  key("Escape")
+  await quiet()
+  await pick("模型", "m-main")
+  check(
+    taskBadge() === t("agents.attention", { n: 3 }) &&
+      rosterRow("世界书记")?.querySelector(".dot.pending")?.getAttribute("aria-label") ===
+        t("agents.unsetTasks", { n: 3 }),
+    `configuring a task updates the badge and roster indicator immediately: ${taskBadge()}`,
+  )
+  chooseLocale("en")
+  await quiet()
+  check(
+    triggerOf("Task")?.querySelector(".tag.warn")?.textContent === t("agents.attention", { n: 3 }) &&
+      triggerOf("Task")?.dataset["tip"] === t("agents.attentionTip", { n: 3 }) &&
+      rosterRow("Worldkeeper")?.querySelector(".dot.pending")?.getAttribute("aria-label") ===
+        t("agents.unsetTasks", { n: 3 }),
+    "switching locale updates badge, tooltip, and roster dot label reactively",
+  )
+  chooseLocale("zh-CN")
+  await quiet()
+  await pick("模型", "未选择")
+  await toOverview()
 
   // a poster and the list both open the role
   await pressed(
@@ -632,8 +690,11 @@ const desktop = async () => {
   check(!lacking(), "a need its model answers leaves the row plain")
   await pick("模型", "m-plain")
   check(
-    demands()[0] === "当前模型不支持工具调用!-" && lacking(),
-    `one it does not is marked in the list: ${demands().join()}`,
+    demands()[0] === "当前模型不支持工具调用!-" &&
+      lacking() &&
+      !rosterRow("创作搭档")?.querySelector(".dot.pending") &&
+      triggerOf("任务")?.querySelector(".tag.warn")?.textContent === t("agents.attention", { n: 1 }),
+    `one it does not is marked in the list and task menu: ${demands().join()}`,
   )
   check(
     words(".agent-model .warn").join() === t("agents.refused.tools"),

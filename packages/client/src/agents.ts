@@ -167,6 +167,43 @@ export const isFaulty = (providers: readonly Provider[], hats: readonly Hat[], t
   !!stalePair(providers, settingsOf(task.role, task.work).model) ||
   demandsOf(providers, task).some((d) => d.needed && d.met === false) ||
   taskConflicts(providers, hats, task).length > 0
+type TaskStatus = "faulty" | "unset" | "ready"
+interface RoleAttention {
+  readonly statuses: Readonly<Record<string, TaskStatus>>
+  readonly faulty: number
+  readonly unset: number
+  readonly count: number
+  /** First faulty task, else first unset task, else undefined. */
+  readonly first: string | undefined
+}
+/** Each task of a role classified as faulty, unset, or ready, with counts and the first task needing attention. */
+export const roleAttention = (
+  providers: readonly Provider[],
+  hats: readonly Hat[],
+  role: ResolvedAgent,
+): RoleAttention => {
+  const statuses: Record<string, TaskStatus> = {}
+  let faulty = 0
+  let unset = 0
+  let firstFaulty: string | undefined
+  let firstUnset: string | undefined
+  for (const work of worksOf(role)) {
+    const status: TaskStatus = !settingsOf(role, work).model
+      ? "unset"
+      : isFaulty(providers, hats, { role, work })
+        ? "faulty"
+        : "ready"
+    statuses[work] = status
+    if (status === "faulty") {
+      faulty++
+      firstFaulty ??= work
+    } else if (status === "unset") {
+      unset++
+      firstUnset ??= work
+    }
+  }
+  return { statuses, faulty, unset, count: faulty + unset, first: firstFaulty ?? firstUnset }
+}
 /** The models a role's tasks run on: each once, and how many tasks have none. */
 export const modelsOf = (role: ResolvedAgent): { readonly models: readonly Pair[]; readonly unset: number } => {
   const each = worksOf(role).map((work) => settingsOf(role, work).model)

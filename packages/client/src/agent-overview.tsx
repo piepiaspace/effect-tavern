@@ -2,26 +2,34 @@
 // all of their tasks and leads to the decision model, which answers the roles' yes-or-no questions and is set up under
 // its provider.
 import { identify } from "@effect-tavern/provider/src/names.ts"
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { RoleModels } from "./agent-models.tsx"
-import { builtinRoles, modelsOf, roleAbout, roleName } from "./agents.ts"
+import { builtinRoles, modelsOf, roleAbout, roleAttention, roleName } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { pairLabel } from "./connections.ts"
 import { dialogHandle, ToList } from "./controls.tsx"
 import { DecisionGlyph, Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Model } from "./icons.tsx"
-import { agents, decision, nameTable, providers } from "./library.ts"
+import { agents, decision, hats, nameTable, providers } from "./library.ts"
 import { DECISION, decisionPick } from "./providers.tsx"
-import { moveTo } from "./settings-navigation.ts"
+import { moveTo, pickTask } from "./settings-navigation.ts"
 import { Tip } from "./tooltip.tsx"
 
 export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) => void }) => {
   const roles = read(agents)
   const list = read(providers)
+  const hatList = read(hats)
   const names = read(nameTable)
   const dec = read(decision)
+  const open = (role: ResolvedAgent) => {
+    const id = role.definition.id
+    const target = roleAttention(list(), hatList(), role).first
+    if (target) pickTask(id, target)
+    props.onPick(id)
+  }
   const activeDecision = () => {
     const { providers: dlist, active } = dec()
     if (!active) return undefined
@@ -64,7 +72,7 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
                 return unset ? t("agents.unsetTasks", { n: unset }) : t("agents.severalModels", { n: models.length })
               }
               return (
-                <button type="button" class="agent-poster" onClick={() => props.onPick(role().definition.id)}>
+                <button type="button" class="agent-poster" onClick={() => open(role())}>
                   <span class="agent-print">
                     <AgentCrest id={role().definition.id} />
                   </span>

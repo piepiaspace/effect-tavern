@@ -32,6 +32,7 @@ import {
   reachOf,
   resetRole,
   resetWork,
+  roleAttention,
   roleOf,
   stageTask,
   SWEEP,
@@ -374,6 +375,52 @@ test("a task is at fault on a model that is gone, short of what it needs or at o
   assert.equal(at(AUTHOR, "review", running(pair("plain"), "chat")), false, "another task's fault is its own")
   assert.equal(at(NARRATOR, "narrate", running(pair("gone"), "narrate")), true)
   assert.equal(at(NARRATOR, "narrate", { works: { narrate: { model: pair("plain"), hat: HatId.make("h") } } }), true)
+})
+
+test("roleAttention classifies tasks, counts attention, and targets faulty before unset", () => {
+  const prefill = [hat({ narrate: { tail: [{ role: "assistant", text: "Sure," }] } })]
+  const ready = roleAttention(
+    providers,
+    prefill,
+    role(NARRATOR, { [NARRATOR]: running(pair("able"), "narrate", "polish") }),
+  )
+  assert.deepEqual(ready, {
+    statuses: { narrate: "ready", polish: "ready" },
+    faulty: 0,
+    unset: 0,
+    count: 0,
+    first: undefined,
+  })
+  const partial = roleAttention(
+    providers,
+    prefill,
+    role(WORLDKEEPER, { [WORLDKEEPER]: running(pair("able"), "lookup") }),
+  )
+  assert.equal(partial.faulty, 0)
+  assert.equal(partial.unset, 4)
+  assert.equal(partial.count, 4)
+  assert.equal(partial.first, "record")
+  assert.equal(partial.statuses["lookup"], "ready")
+  assert.equal(partial.statuses["record"], "unset")
+  // faulty task later in the list takes priority over an earlier unset task
+  const mixed = roleAttention(
+    providers,
+    prefill,
+    role(WORLDKEEPER, {
+      [WORLDKEEPER]: {
+        works: {
+          lookup: { model: pair("able") },
+          dream: { model: pair("gone") },
+        },
+      },
+    }),
+  )
+  assert.equal(mixed.faulty, 1)
+  assert.equal(mixed.unset, 3)
+  assert.equal(mixed.count, 4)
+  assert.equal(mixed.first, "dream")
+  assert.equal(mixed.statuses["record"], "unset")
+  assert.equal(mixed.statuses["dream"], "faulty")
 })
 
 test("each stage is one built-in task's", () => {

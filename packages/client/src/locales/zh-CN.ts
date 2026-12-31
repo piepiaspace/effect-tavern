@@ -882,6 +882,8 @@ const zh = {
     undoFailed: "部分模型已被改动，未能撤销。",
     severalModels: "{n} 个模型",
     unsetTasks: "{n} 项未配置",
+    attention: "{n} 项待处理",
+    attentionTip: "{n} 项任务待配置或不可用",
     narrator: "主笔",
     narratorAbout: "撰写与润色正文",
     worldkeeper: "世界书记",

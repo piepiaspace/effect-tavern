@@ -257,6 +257,9 @@
     &.on {
       background: var(--ok);
     }
+    &.pending {
+      background: var(--warn);
+    }
   }
 }
 .p-name {

@@ -5,7 +5,7 @@
 // role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a dialog. A phone goes from
 // the list to a role and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, For, Show, untrack } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { RoleModels } from "./agent-models.tsx"
 import { AgentOverview } from "./agent-overview.tsx"
@@ -16,14 +16,13 @@ import { saveRole } from "./agent-wire.ts"
 import {
   builtinRoles,
   isChanged,
-  isFaulty,
   isWorkChanged,
   resetRole,
   resetWork,
   roleAbout,
+  roleAttention,
   roleName,
   roleOf,
-  settingsOf,
   workName,
   worksOf,
 } from "./agents.ts"
@@ -77,7 +76,7 @@ const Roster = (props: {
     <For each={props.roles} keyed={(r) => r.definition.id}>
       {(role) => {
         const id = () => role().definition.id
-        const faulty = () => worksOf(role()).some((work) => isFaulty(list(), hatList(), { role: role(), work }))
+        const att = createMemo(() => roleAttention(list(), hatList(), role()))
         return (
           <button
             type="button"
@@ -89,7 +88,14 @@ const Roster = (props: {
               <AgentCrest id={id()} square />
             </span>
             <span class="p-name">{roleName(role())}</span>
-            <Show when={faulty()}>
+            <Show
+              when={att().faulty > 0}
+              fallback={
+                <Show when={att().unset > 0}>
+                  <span class="dot pending" role="img" aria-label={t("agents.unsetTasks", { n: att().unset })} />
+                </Show>
+              }
+            >
               <Warning class="p-mark text-warn" aria-label={t("agents.faulty")} />
             </Show>
           </button>
@@ -100,10 +106,14 @@ const Roster = (props: {
 }
 
 const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
+  const list = read(providers)
+  const hatList = read(hats)
   const id = () => props.role.definition.id
   const works = () => worksOf(props.role)
   const shown = read(taskAtom)
-  const work = () => works().find((w) => w === shown()[id()]) ?? works()[0]
+  // capture once on mount so configuring the initial unset task does not jump away mid-edit
+  const initial = untrack(() => roleAttention(list(), hatList(), props.role).first)
+  const work = () => works().find((w) => w === shown()[id()]) ?? initial ?? works()[0]
   const batch = dialogHandle()
   const restore = () => {
     const at = id()
@@ -160,16 +170,20 @@ const Task = (props: { role: ResolvedAgent; work: string }) => {
   const list = read(providers)
   const hatList = read(hats)
   const id = () => props.role.definition.id
+  const att = createMemo(() => roleAttention(list(), hatList(), props.role))
   const options = createMemo(() =>
     worksOf(props.role).map((work) => {
-      const state = !settingsOf(props.role, work).model
-        ? t("settings.unset")
-        : isFaulty(list(), hatList(), { role: props.role, work })
-          ? t("agents.faulty")
-          : undefined
+      const status = att().statuses[work]
+      const state = status === "unset" ? t("settings.unset") : status === "faulty" ? t("agents.faulty") : undefined
       return { value: work, label: workName(work), state }
     }),
   )
+  const badge = createMemo(() => {
+    const { count } = att()
+    return count > 0
+      ? { text: t("agents.attention", { n: count }), tip: t("agents.attentionTip", { n: count }) }
+      : undefined
+  })
   const pick = (work: string) => (blurField(), pickTask(id(), work))
   const restore = () => {
     const [at, work] = [id(), props.work]
@@ -195,9 +209,11 @@ const Task = (props: { role: ResolvedAgent; work: string }) => {
         <Menu
           label={t("agents.work")}
           value={props.work}
+          badge={badge()}
           options={options().map(({ state, ...o }) => ({
             ...o,
-            ...(state && o.value !== props.work && { detail: state }),
+            dot: !!state,
+            ...(state && { detail: state }),
           }))}
           onPick={pick}
         />

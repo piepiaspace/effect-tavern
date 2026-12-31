@@ -590,6 +590,13 @@ p.warn {
   font-size: var(--text-caption);
   font-weight: 400;
 }
+.popup-list .item .menu-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+}
 .select-face {
   position: relative;
   width: 100%;

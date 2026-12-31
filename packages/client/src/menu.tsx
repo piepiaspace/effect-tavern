@@ -62,6 +62,8 @@ export const Menu = <T extends string>(props: {
   // what the trigger shows when the value is set but not among the options (a dangling pick); its reason is a warn tag
   // after the label, which truncates first
   stale?: Option<T> & { reason?: "removed" | "disabled" }
+  /** Optional warning badge rendered inside the closed trigger before the caret. */
+  badge?: { readonly text: string; readonly tip?: string }
   label?: string
   small?: boolean
   fit?: boolean
@@ -75,6 +77,7 @@ export const Menu = <T extends string>(props: {
   const options = createMemo(() => props.options, { equals: sameValue })
   const value = createMemo(() => props.value)
   const stale = createMemo(() => props.stale, { equals: sameValue })
+  const badge = createMemo(() => props.badge, { equals: sameValue })
   const live = createMemo(() => options().find((o) => o.value === value()))
   const current = () => live() ?? stale()
   const reason = () => (live() ? undefined : stale()?.reason)
@@ -136,10 +139,14 @@ export const Menu = <T extends string>(props: {
       <Show
         when={props.trigger}
         fallback={
-          <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label}>
+          <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label} data-tip={badge()?.tip}>
             <span class="select-face">
               <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
-              <OptionName class="label" text={current()?.label ?? props.placeholder ?? ""} detail={current()?.detail} />
+              <OptionName
+                class="label"
+                text={current()?.label ?? props.placeholder ?? ""}
+                detail={badge() ? undefined : current()?.detail}
+              />
               <Show when={current()?.wrap}>
                 <WrapMark />
               </Show>
@@ -148,6 +155,7 @@ export const Menu = <T extends string>(props: {
                   <span class="tag warn">{r() === "removed" ? t("settings.removed") : t("settings.disabled")}</span>
                 )}
               </Show>
+              <Show when={badge()}>{(b) => <span class="tag warn">{b().text}</span>}</Show>
               <Caret class="caret" />
             </span>
           </SelectTrigger>
@@ -191,10 +199,19 @@ export const Menu = <T extends string>(props: {
         <SelectList class="rows scroller">
           <For each={rows()} keyed={(o) => o.value}>
             {(o) => (
-              <SelectItem value={o().value} disabled={o().disabled} class="item" aria-label={optionWords(o())}>
+              <SelectItem
+                value={o().value}
+                disabled={o().disabled}
+                class="item"
+                data-dot={o().dot ? "" : undefined}
+                aria-label={optionWords(o())}
+              >
                 <span class="name">
                   <Show when={o().glyph}>{(g) => <Family id={g()} />}</Show>
                   <OptionName class="text" text={o().label} detail={o().detail} />
+                  <Show when={o().dot}>
+                    <span class="menu-dot" aria-hidden="true" />
+                  </Show>
                   <Show when={o().wrap}>
                     <WrapMark />
                   </Show>

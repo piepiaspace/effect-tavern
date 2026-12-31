@@ -886,6 +886,8 @@ const en: Dict = {
     undoFailed: "Some models have changed since and were not undone.",
     severalModels: "{n} models",
     unsetTasks: "{n} not set",
+    attention: "{n} pending",
+    attentionTip: "{n} pending setup or fix",
     narrator: "Narrator",
     narratorAbout: "Writes and polishes the prose",
     worldkeeper: "Worldkeeper",
