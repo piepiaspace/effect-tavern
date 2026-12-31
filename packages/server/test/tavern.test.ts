@@ -29,7 +29,7 @@ test("a fresh library takes its secrets and providers from the environment", () 
     assert.deepEqual(delta, onWorks(definition.id, { model }))
     return Object.keys(delta.works!)
   })
-  assert.equal(set.length, 13)
+  assert.equal(set.length, 14)
   assert.ok(!set.includes("cue") && !set.includes("judge"))
   assert.deepEqual(fresh.lib.stories.list(), []) // and no story made for it
   assert.deepEqual(fresh.lib.cards.list(), []) // nor a card: the program comes with none

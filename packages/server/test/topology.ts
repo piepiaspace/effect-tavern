@@ -201,9 +201,9 @@ export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format, 
     const named = await post(`${base}/chats/${chat}/title`, {})
     assert.deepEqual([named.status, ((await named.json()) as { title: string }).title], [200, "渡口的灯"])
   })
-  const titles = lab.received().filter((r) => r.title)
-  assert.ok(titles.length)
-  for (const r of titles) assert.deepEqual([r.format, r.status], [sweep, 200])
+  const quick = lab.received().filter((r) => r.beside)
+  assert.ok(quick.length)
+  for (const r of quick) assert.deepEqual([r.format, r.status], [sweep, 200])
 
   // the file, offline: every turn of the tree stands, each tool told what it should
   const tree = JSON.stringify(await lab.inspect("t.db", "tree", "--chat", String(chat)))

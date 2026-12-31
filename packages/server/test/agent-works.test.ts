@@ -248,7 +248,7 @@ test("many roles are written in one step: a stale one leaves all as they were, a
       written.receipts.map((r) => [r.targetId, r.summary]),
       [
         [NARRATOR, "Narrator: narrate model, polish model"],
-        [SWEEP, "Sweep: title model, motifs model"],
+        [SWEEP, "Sweep: title model, observe model, motifs model"],
       ],
     )
 
@@ -376,7 +376,7 @@ test("tavern agent fill, assign and set --work: a model where there was none, th
     const models = async () =>
       Object.values(await deltas()).flatMap((works) => Object.values(works ?? {}).map((w) => w.model?.model))
     const given = await models()
-    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [13, 12])
+    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [14, 13])
     assert.deepEqual((await deltas())[NARRATOR]!.polish, own, "the one it had is kept")
     assert.deepEqual(((await cli("fill", ...on("m"))) as AgentsWritten).receipts, [], "none is left without one")
 

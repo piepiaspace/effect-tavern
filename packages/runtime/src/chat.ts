@@ -269,6 +269,11 @@ export const ChatTurnStatus = Schema.Literals([
 ])
 export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
+/** What passed in the turns `nodeIds` names (this node the last of them), written down beside the conversation for when
+ *  they have left its window (chat-observe.ts). An empty `text` is an answer too: they were read, and nothing in them
+ *  needed keeping. */
+const ChatObservation = Schema.Struct({ text: Schema.String, nodeIds: Schema.Array(NodeId) })
+
 /** 自由对话日志树节点（满足 log.ts 的 `Noded` 约束：`{ id: NodeId; parent: NodeId | null }`）。 */
 export const ChatTurn = Schema.Struct({
   id: NodeId,
@@ -297,6 +302,8 @@ export const ChatTurn = Schema.Struct({
   ),
   /** The upstream failure (masked, no stack). */
   fault: Schema.optionalKey(Fault),
+  /** On the last turn of a stretch that has been observed: how far along its branch the observing has come. */
+  observation: Schema.optionalKey(ChatObservation),
 })
 export type ChatTurn = typeof ChatTurn.Type
 

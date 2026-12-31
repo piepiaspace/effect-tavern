@@ -641,7 +641,7 @@ test("each work has its own model and no other's; a model or a Hat gone goes fro
   }
   const pair = (id: string) => ({ provider: relay.id, model: ModelId.make(id) })
   const works = lib.agents.list().flatMap((role) => languageWorks(role.definition).map((w) => [role.definition.id, w]))
-  assert.equal(works.length, 13)
+  assert.equal(works.length, 14)
   /** The works that have a model, each with its name; one that has none says which it is. */
   const runs = () =>
     Object.fromEntries(

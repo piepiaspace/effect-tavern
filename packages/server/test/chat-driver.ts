@@ -8,12 +8,14 @@ import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
 
 /** A request for a chat's title, not for a turn of it. */
 export const titling = (o: FakeCall) => o.prompt[0]?.role === "system" && o.prompt[0].content === TITLE_TASK
+/** A request to observe a stretch of a chat, not for a turn of it. */
+export const observing = (o: FakeCall) => o.responseFormat?.type === "json" && o.responseFormat.name === "observe"
 type Script = (o: FakeCall) => FakeReply | Promise<FakeReply>
-/** A script read by a chat's turns alone: its title is asked for beside them and none is given. */
+/** A script read by a chat's turns alone: its title and its record are asked for beside them and none is given. */
 export const turns =
   (script: Script): Script =>
   (o) =>
-    titling(o) ? { text: "" } : script(o)
+    titling(o) || observing(o) ? { text: "" } : script(o)
 
 export const call = (name: string, input: unknown, id: string): FakeReply => ({
   text: "",

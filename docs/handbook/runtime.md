@@ -100,6 +100,15 @@ The independent installation budget (`GET /budget`, field `ceiling`) bounds rece
 - Cuts land on fixed path marks (`32,768`-token stride for stories, `8,192` for free chats, clamped to at most half the ceiling so small ceilings never degenerate to per-turn cuts), never splitting a turn or interlude. Between stride jumps, the message prefix stays byte-identical.
 - `Budget` decides **what the model reads** (and drives `window` residency and note dormancy in `handbook/context-engine`). Provider prefix caching (`handbook/models-and-hats`) decides **what reading it costs** and never moves the cut.
 
+### A free chat's earlier turns
+
+A free chat has no ceiling until its player sets one. Under one, what it says of the turns outside the window is a record that `builtin:sweep`'s `observe` keeps beside the conversation, in both modes:
+
+- It starts after a run once `16,000` tokens are unread, or once the oldest unread turn has left the window. One request reads whole turns, up to `32,000` tokens, without the model's reasoning and with tool arguments and results cut short. A turn too large for that is shortened evenly.
+- What it writes stands on the last turn it read (`ChatTurn.observation`), from that branch's own past alone, so a fork never learns what another branch said. An empty text means those turns were read and nothing needed keeping.
+- `chatRequest` sends the newest records whose turns have all left the window, up to `4,096` tokens, as one `<observations>` message between the head and the past. The record never moves the cut, and its bytes are part of `thinkingPrefix`: signed reasoning written before it changed stays behind.
+- A run keeps the request it left with, a question answered after a restart included. A record finished meanwhile is read from the next turn on.
+
 ## Passage `boundary`: `chapter` and `reset`
 
 A `chapter` closes the recent transcript, and the story remembers what came before. A `reset` closes the memory with it (a time loop, a new life): what the card keeps on purpose is all that crosses. `epoch.ts` holds both views, `transcriptEpoch` (since the last boundary of either kind) and `memoryEpoch` (since the last `reset`). Both already count on the transition node itself, while it is being written.

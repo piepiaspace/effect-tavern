@@ -37,7 +37,11 @@ const UNLISTED = { tools: true }
 
 /** The name a model handed in whole (MODEL=fake, a test's own) is asked for a work by. */
 export const envPhase = (work: string): Phase =>
-  isStoryWork(work) ? phaseOfWork(work) : work === "chat" || work === "title" ? "direct" : "record"
+  isStoryWork(work)
+    ? phaseOfWork(work)
+    : work === "chat" || work === "title" || work === "observe"
+      ? "direct"
+      : "record"
 
 export const agentLibrary = ({
   data,

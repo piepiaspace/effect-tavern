@@ -37,15 +37,15 @@ A role is made of works, and each work has settings of its own: `works.<work>.{ 
 | `builtin:narrator`    | `narrate`, `polish`                                 |                 |
 | `builtin:worldkeeper` | `lookup`, `record`, `dreamPick`, `dream`, `product` |                 |
 | `builtin:author`      | `chat`, `compile`, `sort`, `review`                 |                 |
-| `builtin:sweep`       | `title`, `motifs`                                   | `cue`, `judge`  |
+| `builtin:sweep`       | `title`, `observe`, `motifs`                        | `cue`, `judge`  |
 
 - These four are every role there is: a card brings none and names none. `product` writes every theater, a card's or a pack's. `dreamPick` chooses which notes to open when a dream runs in one request and they do not all fit.
 - `cue` and `judge` ask the decision service, which is set up apart from providers. They take no settings here.
-- `hat` and `userAdditions` are accepted only by a work whose prompt has a place for them. Every built-in work above takes additions, and every one but `chat` and `title` takes a Hat.
+- `hat` and `userAdditions` are accepted only by a work whose prompt has a place for them. Every built-in work above takes additions, and every one but `chat`, `title` and `observe` takes a Hat.
 - With no `effort`, the model entry's own stands, except on a work whose `demands.cost` is `economy` (all of Sweep's): that one asks for the least its model can do.
 - `packs`, `knowledge` and `externalMcp` belong to the role and cover all its works.
 - An Agent chat may name another model for itself. A Playground has no role: it runs on the model picked in it, with its own optional Hat, effort and sampling, and no tools.
-- Work nobody asked for is passed over in silence while it has no model: a chat's first title, motifs, the story's own dream. A dream passed over is not a failed try, so the first turn after a model is set may dream at once. The same work asked for by hand reports `no-model`.
+- Work nobody asked for is passed over in silence while it has no model: a chat's first title, the record of its earlier turns (`observe`), motifs, the story's own dream. A dream passed over is not a failed try, so the first turn after a model is set may dream at once. The same work asked for by hand reports `no-model`.
 - A new request reads current settings. An existing turn keeps its frozen execution plan.
 
 Set them in Settings → Agent or on the command line:

@@ -19,6 +19,7 @@ import {
 import type { ChatEvent, ChatError } from "./chat-session.ts"
 import type { PublicRunCommand, ResumeCommand, RunCommand } from "./chat-session-plan.ts"
 import { acceptsAnswer } from "./chat-ask.ts"
+import type { ObservationSlice } from "./chat-observe.ts"
 import type { RevisionClock } from "./revision.ts"
 import { checkRevision, type Revision } from "./revision.ts"
 import type { ChatSignal } from "./chat-tools.ts"
@@ -46,6 +47,7 @@ export const chatSessionApi = <P>(spec: {
     expectedRevision?: Revision,
   ) => { readonly settings: ChatSettings; readonly revision: Revision }
   readonly inherited: () => ChatInherited
+  readonly observe: (slice: ObservationSlice, text: string) => boolean
   readonly prepare: (command: PublicRunCommand, onExchange: OnExchange) => P
   readonly prepared: WeakMap<PublicRunCommand, (observe: OnExchange) => P>
   readonly resumed: WeakSet<object>
@@ -62,6 +64,7 @@ export const chatSessionApi = <P>(spec: {
   readonly stopSuspended: (runId?: RunId) => "halted" | null
   readonly patchSettings: typeof spec.patchSettings
   readonly inherited: typeof spec.inherited
+  readonly observe: typeof spec.observe
   readonly timeline: () => ChatTimeline
   readonly command: (raw: unknown) => ChatCommand
   readonly resume: (answer: ChatWireAnswer) => ChatCommand
@@ -110,6 +113,7 @@ export const chatSessionApi = <P>(spec: {
   },
   patchSettings: spec.patchSettings,
   inherited: spec.inherited,
+  observe: spec.observe,
   timeline: () => {
     const grant = spec.store.grant()
     const resumable = spec.store.checkpoints?.().flatMap((saved) => {
