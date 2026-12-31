@@ -106,13 +106,14 @@ export const dreamerFor = (
             if (!asked) story.tried.delete(base)
             return
           }
-          const { ops, bodies } = kept
+          const { ops, bodies, chronicle } = kept
           const change = scene.amend(
             anchor,
             (cur) => ({
               node: {
                 ...cur,
                 ...(ops.length && { noteOps: mergeNoteOps(cur.noteOps, ops) }),
+                ...(chronicle.length && { chronicle }),
                 dreamt: true as const,
               },
               fold: false,

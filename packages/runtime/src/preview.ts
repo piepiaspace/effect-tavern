@@ -469,6 +469,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
   }
   const execution = agent ? "agent" : "direct"
+  const chronicle = transcript.chronicle().entries
   const prepped = compileNarrate({
     execution,
     agents: opts.agents,
@@ -477,6 +478,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     hat,
     wire: { ...connection, model: connection.modelId, cadence: "session" }, // narrate runs inside a turn (pipeline/run.ts)
     state: s1Context,
+    ...(chronicle.length && { chronicle }),
     history: transcript.history(),
     told: latest([...resident, ...deliveries]),
     ...(activeStorybook.length && { storybook: activeStorybook }),

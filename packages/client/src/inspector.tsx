@@ -1,3 +1,4 @@
+import { ChronicleActions, ChronicleList } from "./chronicle.tsx"
 import { DirectResult, From, FROM, Icon, Part, Pills, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
@@ -172,6 +173,8 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
       return EyeOff
     case "notes":
       return Read
+    case "chronicle":
+      return List
     case "record":
       return RecordIcon
     case "track":
@@ -255,6 +258,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
     <Match when={props.line.of.kind === "notes"}>{t("notes.title")}</Match>
+    <Match when={props.line.of.kind === "chronicle"}>{t("chronicle.title")}</Match>
     <Match when={props.line.of.kind === "record"}>{t("inspector.record")}</Match>
     <Match when={is(props.line.of, "track")}>{(of) => <>{t(`inspector.${of().track}`)}</>}</Match>
     <Match when={is(props.line.of, "call")}>
@@ -293,6 +297,7 @@ interface Shown {
   input: string
   untold: number
   notes: number
+  chronicle: number
 }
 /** The rest of a line: what its stage decided, in what room is left. */
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
@@ -316,6 +321,7 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
         <Match when={props.line.of.kind === "notes"}>{props.shown.notes || ""}</Match>
+        <Match when={props.line.of.kind === "chronicle"}>{props.shown.chronicle || ""}</Match>
         <Match when={head()}>
           {(h) => (
             <>
@@ -331,7 +337,9 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
 }
 
 const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
-  const firstMeta = createMemo(() => props.lines.find((l) => l.of.kind === "untold" || l.of.kind === "notes")?.id)
+  const firstMeta = createMemo(
+    () => props.lines.find((l) => l.of.kind === "untold" || l.of.kind === "notes" || l.of.kind === "chronicle")?.id,
+  )
   return (
     <For each={props.lines} keyed={(l) => l.id}>
       {(line) => {
@@ -674,6 +682,9 @@ const Detail = (props: {
         <Show when={is(of(), "notes") && read(stories)()?.current}>
           {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
         </Show>
+        <Show when={is(of(), "chronicle") && read(stories)()?.current}>
+          {(story) => <ChronicleActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
+        </Show>
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>
             <Lightning class="size-[13px]" aria-hidden="true" />
@@ -757,6 +768,9 @@ const Detail = (props: {
             </Match>
             <Match when={is(of(), "notes") && read(stories)()?.current}>
               {(story) => <NoteList story={story()} id={props.node.id} notes={props.node.notes} q={props.q} />}
+            </Match>
+            <Match when={is(of(), "chronicle") && props.node.chronicle}>
+              {(chronicle) => <ChronicleList chronicle={chronicle()} q={props.q} />}
             </Match>
             <Match when={is(of(), "record")?.landed}>
               <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>
@@ -891,6 +905,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
           landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
           notes: true,
+          chronicle: !!n.chronicle,
         })
       : []
   })
@@ -958,6 +973,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                     input: lineOf(n()),
                     untold: context().playerCatalog.length,
                     notes: n().notes.length,
+                    chronicle: n().chronicle?.entries.length ?? 0,
                   }}
                 />
               </Tree>

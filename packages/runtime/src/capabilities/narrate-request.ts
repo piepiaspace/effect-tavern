@@ -7,7 +7,7 @@ import { assemble, prepareCard, type Assembly } from "../assembly.ts"
 import { Card } from "../card.ts"
 import { ExternalEvidence } from "../external-evidence.ts"
 import { Hat } from "../fragment.ts"
-import { ResourceId } from "../ids.ts"
+import { NodeId, ResourceId } from "../ids.ts"
 import { Layer, StoryPaletteChoices, StoryProductChoices, StoredPersonaChoice } from "../layer.ts"
 import { Names } from "../names.ts"
 import { ExecutionMode } from "../plan.ts"
@@ -60,6 +60,7 @@ export const NarratePromptRequest = Schema.Struct({
    *  card's initial state when absent. */
   context: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   stateText: Schema.optionalKey(Schema.String),
+  chronicle: Schema.optionalKey(Schema.Array(Schema.Struct({ text: Schema.String, turnRefs: Schema.Array(NodeId) }))),
   history: Schema.optionalKey(
     Schema.Array(Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String })),
   ),
@@ -112,6 +113,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     resolvedTrace: A.trace,
     lore: A.lore,
     state: r.context ?? { state: A.prepared.state.initial },
+    ...(r.chronicle?.length && { chronicle: r.chronicle }),
     history,
     ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],

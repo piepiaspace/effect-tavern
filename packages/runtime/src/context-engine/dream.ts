@@ -2,12 +2,14 @@
 // notes have been kept; the turns after it are the fresh ones. The calls are post-turn.ts `keepNotes`, started by
 // pipeline/stages/dreamer.ts.
 import { Schema } from "effect"
+import { NodeId } from "../ids.ts"
 import { textOf, type Turn } from "../journal.ts"
 import { memoryEpoch } from "../epoch.ts"
 import { turnTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { tag, worldInterlude } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
+import type { ChronicleEntry } from "./chronicle.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
 import { MAX_LISTED_NOTES, noteDirectory } from "./notes-host.ts"
 import {
@@ -38,6 +40,14 @@ export const DreamOutput = Schema.Struct({
     ),
   ),
   forget: Schema.optionalKey(Schema.Array(Schema.String)),
+  chronicle: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        text: Schema.String,
+        turnRefs: Schema.Array(Schema.Number),
+      }),
+    ),
+  ),
 })
 
 export type DreamOutput = typeof DreamOutput.Type
@@ -45,9 +55,9 @@ export type DreamOutput = typeof DreamOutput.Type
 /** The first of a dream's two answers (prompts.ts `DREAM_PICK`). */
 export const DreamPick = Schema.Struct({ inspect: Schema.Array(Schema.String) })
 
-// A turn as the model transcript reads it (projection.ts): the player's line only beside the prose that answered it,
-// and what the world's steps told in their creator's words; a purely internal step is nothing here.
-const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")
+// A turn as the model transcript reads it (projection.ts): only the player's actual spoken line beside the prose that
+// answered it — never off-stage director notes (`input.note`) or automatic `Passage.note`.
+const said = (t: Turn) => t.input.text.trim()
 const hasTurnText = (t: Turn): boolean => turnTranscript(t).length > 0
 const turnTokens = (t: Turn) => turnTranscript(t).reduce((n, u) => n + u.tokens, 0)
 export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n + turnTokens(t), 0)
@@ -132,14 +142,61 @@ export const dreamReference = (
   ...(hostApi ? [tag("host_api", hostApi)] : []),
 ]
 
-/** What an answer does to the notes at the end of `path`. Each change is judged alone: one that cites a turn off the
- *  branch, or rewrites a note it did not `read` whole, is left out and said why. A note that changed since `before` is
- *  whoever changed it's. */
+const planChronicle = (
+  fresh: readonly Turn[],
+  drafts: DreamOutput["chronicle"],
+): { readonly chronicle: readonly ChronicleEntry[]; readonly refused: readonly string[] } => {
+  if (!drafts?.length) return { chronicle: [], refused: [] }
+  const order = new Map<number, number>(fresh.map((t, i) => [t.id, i]))
+  const chronicle: ChronicleEntry[] = []
+  const refused: string[] = []
+  for (const draft of drafts) {
+    const text = draft.text.trim()
+    if (!text) {
+      refused.push("chronicle: empty text")
+      continue
+    }
+    if (!draft.turnRefs.length) {
+      refused.push("chronicle: must cite at least one turn from <turns>")
+      continue
+    }
+    let bad: number | undefined
+    const seen = new Set<number>()
+    for (const ref of draft.turnRefs) {
+      if (!Number.isInteger(ref) || !order.has(ref)) {
+        bad = ref
+        break
+      }
+      seen.add(ref)
+    }
+    if (bad !== undefined) {
+      refused.push(`chronicle: turn #${bad} is not in this dream slice`)
+      continue
+    }
+    const turnRefs = [...seen].sort((a, b) => order.get(a)! - order.get(b)!).map((id) => NodeId.make(id))
+    chronicle.push({ text, turnRefs })
+  }
+  return { chronicle, refused }
+}
+
+/** What an answer does to the notes and chronicle at the end of `path`. Each note change and chronicle entry is judged
+ *  alone: one that cites a turn outside its allowed turns, or rewrites a note it did not `read` whole, is left out and
+ *  said why. A note that changed since `before` is whoever changed it's. */
 export const planDream = (
   path: readonly Turn[],
-  { before, now, read }: { readonly before: Notes; readonly now: Notes; readonly read: ReadonlySet<string> },
+  {
+    before,
+    now,
+    read,
+    fresh,
+  }: {
+    readonly before: Notes
+    readonly now: Notes
+    readonly read: ReadonlySet<string>
+    readonly fresh?: readonly Turn[]
+  },
   out: typeof DreamOutput.Type,
-): NotePlan & { readonly refused: readonly string[] } => {
+): NotePlan & { readonly chronicle: readonly ChronicleEntry[]; readonly refused: readonly string[] } => {
   const refused: string[] = []
   const attempt = (plan: () => NotePlan): NotePlan[] => {
     try {
@@ -162,16 +219,24 @@ export const planDream = (
     ),
   ])
   const ops = withoutTouched(joined.ops, before, now)
-  return { ops, bodies: pruneNoteBodies(ops, joined.bodies), refused }
+  const chron = planChronicle(fresh ?? path, out.chronicle)
+  return {
+    ops,
+    bodies: pruneNoteBodies(ops, joined.bodies),
+    chronicle: chron.chronicle,
+    refused: [...refused, ...chron.refused],
+  }
 }
 
-/** Shared commit validator for both sandbox and 0-tool `calls.obj` dream runs: refuses partial invalid writes. */
+/** Shared commit validator for both sandbox and 0-tool `calls.obj` dream runs: refuses partial invalid writes when no
+ *  valid chronicle entry was produced, while allowing valid chronicle entries to survive refused note drafts. */
 export const validateDreamCommit = (
   path: readonly Turn[],
   notes: Notes,
   read: ReadonlySet<string>,
   value: DreamOutput,
+  fresh?: readonly Turn[],
 ): { readonly ok: true; readonly value: DreamOutput } | { readonly ok: false; readonly message: string } => {
-  const { refused } = planDream(path, { before: notes, now: notes, read }, value)
-  return refused.length ? { ok: false, message: refused.join("\n") } : { ok: true, value }
+  const { refused, chronicle } = planDream(path, { before: notes, now: notes, read, fresh }, value)
+  return refused.length && !chronicle.length ? { ok: false, message: refused.join("\n") } : { ok: true, value }
 }

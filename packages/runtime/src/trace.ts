@@ -76,6 +76,7 @@ export type MessageSubzone =
   | "standing_context" // `<standing_context>`: resolved head fragments and standing pack entries
   | "fiction"
   | "hat-head"
+  | "chronicle" // `<chronicle>`: retired-window story record before the recent transcript (#390)
   | "history"
   | "interlude" // `<world_interlude>`: in the history, the steps between two exchanges; after the input, this turn's own
   | "hat-turn"

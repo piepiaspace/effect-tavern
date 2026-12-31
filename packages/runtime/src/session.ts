@@ -380,6 +380,7 @@ export const makeSession = ({
         at.notes(),
         freshTurns(path).length,
         activeKnotViews(S.scene.card.storybook, at.activeKnots(), S.scene.layer.names, at.context()),
+        at.chronicle(),
       )
     },
     node: (id: NodeId): Node => now().scene.project(turnOf(id)),

@@ -1,5 +1,6 @@
 import type { JsonPatch, Schema } from "effect"
 import type { Boundary } from "./card.ts"
+import type { ChronicleEntry } from "./context-engine/chronicle.ts"
 import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { ExternalEvidence } from "./external-evidence.ts"
@@ -90,6 +91,7 @@ export interface Turn {
   activeKnots?: readonly KnotId[] // storybook active knot pointers after this turn's post-turn diverts (#343)
   motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
+  chronicle?: readonly ChronicleEntry[] // chronological entries for the turns covered by this anchor's dream (#390)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
   reply: readonly Part[] // the narrator's output as parts, never rewritten; what the turn reads as is `prose(t)`
   polished?: Polished // polish's take on the same prose, beside the narrator's; absent when polish changed nothing

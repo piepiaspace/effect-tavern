@@ -26,7 +26,7 @@ import { fetchNote } from "./wire.ts"
 const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
 
 /** Branch turn numbers for a note's `turnRefs`, with click-to-jump into the inspector. */
-const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {
+export const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {
   const all = read(log)
   const place = (id: NodeId) => {
     let n = 0

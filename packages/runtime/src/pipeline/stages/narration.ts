@@ -330,12 +330,14 @@ export const narrationFor = (
         return text ? [{ key: n.key, text }] : []
       })
       const activeStorybook = projectedStorybook(card.storybook, knots, pre, gateEvents, layer.names)
+      const chronicle = here.chronicle(boundary).entries
       const told = toldLines({ before: turnOf(id).pre?.narrative, facts: turnOf(id).facts, prose: "" })
       const prompt: NarratePrompt = {
         card,
         compiledState,
         resolvedTrace: layerTrace,
         state: pre,
+        ...(chronicle.length && { chronicle }),
         history: boundary ? [] : here.history(),
         // what the turn's own steps told before the prose, the facts its command set down with them: the prose is
         // written knowing them, and stands for the facts once it lands (projection.ts `toldLines`)

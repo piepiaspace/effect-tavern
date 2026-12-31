@@ -10,6 +10,7 @@ import { Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
 import { activeLore, type Card } from "../card.ts"
 import { type State as Paths } from "../cond.ts"
+import type { ChronicleEntry } from "../context-engine/chronicle.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { evaluateHead, staged, type Hat, type HeadInput, type Msg, type Slotted } from "../fragment.ts"
 import { PromptInput } from "../prompt-input.ts"
@@ -38,6 +39,7 @@ export interface NarrateDocumentInput {
   /** The connection's say on what the wire takes. */
   wire: { format?: Format; model?: string | undefined; prefill?: boolean; reasoningBack?: boolean }
   state: Paths
+  chronicle?: readonly ChronicleEntry[]
   history: readonly Msg[]
   /** What this turn's own action told before its prose (its pre's narrative): the prose is written knowing it. */
   interlude?: readonly string[]
@@ -217,6 +219,7 @@ export const assembleNarrate = (
     stage: "narrate",
     agent,
     fiction: keptFiction,
+    ...(o.chronicle?.length && { chronicle: o.chronicle }),
     history: o.history,
     ...(o.interlude?.length && { interlude: o.interlude }),
     told: [

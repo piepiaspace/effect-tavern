@@ -38,6 +38,12 @@ export const DreamInput = Schema.Struct({
 })
 export type DreamInput = typeof DreamInput.Type
 
+const ChronicleEntryJson = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    text: Schema.String,
+    turnRefs: Schema.Array(NodeId),
+  }))()
+
 export const DreamResult = /* @__PURE__ */ (() =>
   Schema.Struct({
     /** The turn the delta stands on: the last one read. */
@@ -45,6 +51,8 @@ export const DreamResult = /* @__PURE__ */ (() =>
     ops: Schema.Array(NoteOpJson),
     /** The bodies the upserts name, by hash. */
     bodies: Schema.Record(Schema.String, Schema.String),
+    /** Validated chronological entries for the slice, when produced. */
+    chronicle: Schema.optionalKey(Schema.Array(ChronicleEntryJson)),
     /** The changes left out, and why. */
     refused: Schema.Array(Schema.String),
   }))()
@@ -84,9 +92,9 @@ export const dreamOn = (
     const { path, fresh, anchor } = slice
     const { out, read } = yield* engine.runDream({ path, fresh, ...scope })
     if (after.stands && !after.stands()) return undefined
-    const plan = planDream(path, { before: scope.notes, now: after.now?.() ?? scope.notes, read }, out)
-    if (plan.refused.length && !plan.ops.length)
-      return yield* modelError(new Error(`no note could be kept: ${plan.refused[0]}`))
+    const plan = planDream(path, { before: scope.notes, now: after.now?.() ?? scope.notes, read, fresh }, out)
+    if (plan.refused.length && !plan.ops.length && !plan.chronicle.length)
+      return yield* modelError(new Error(`nothing could be kept: ${plan.refused[0]}`))
     return { anchor, ...plan }
   })
 
@@ -144,6 +152,7 @@ export const consolidateDream = (input: DreamInput) =>
       anchor: kept!.anchor,
       ops: kept!.ops,
       bodies: Object.fromEntries(kept!.bodies),
+      ...(kept!.chronicle.length && { chronicle: kept!.chronicle }),
       refused: kept!.refused,
     } satisfies DreamResult
   })

@@ -1266,6 +1266,12 @@ const zh = {
     key: "键名",
     summary: "摘要",
   },
+  chronicle: {
+    title: "编年史",
+    entry: "编年史条目 {n}",
+    omitted: "因预算省略了更早的 {n} 条",
+    undreamt: "有 {n} 轮已退窗尚未整理",
+  },
   budget: {
     title: "近期原文",
     unlimited: "不限制",

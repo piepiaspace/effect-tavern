@@ -1,6 +1,7 @@
 import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
+import { chronicleAt } from "./context-engine/chronicle.ts"
 import { makeNoteFold } from "./context-engine/notes.ts"
 import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
 import type { Boundary } from "./card.ts"
@@ -12,6 +13,7 @@ import {
   narratorMessages,
   projectModelTranscript,
   resolveDeterministicWindow,
+  turnTranscript,
   type PlayerCatalogItem,
 } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
@@ -42,14 +44,8 @@ export interface Node {
 }
 
 const folds = new WeakMap<CompiledState, (prev: Schema.Json, t: Sources) => TurnFold>()
-/** A node's fold under the state's shape: every folded state is one the shape admits, as each was when its write was
- *  checked, and a write by anyone but card.logic lands completed on the state it lands on now (state-authority.ts
- *  `foldOthers`). Each source is judged as a step: one whose patch, landed whole, would leave a state that fits one that
- *  does not (a fact before it changed: a record rerun switched the union branch it adds into) lands nothing, though a
- *  later source would fit again; the reason stays beside it for the Inspector (projection.ts `SourceView.dropped`), and
- *  the source stays stored, landing again once it fits. A state that already does not fit (the card's shape changed
- *  under the story) is not judged. Every reader folds here: the turns' settlements, a turn's open state and a Code Mode
- *  host's replay alike (context-engine/host.ts). */
+/** A node's fold under the state's shape: writes by anyone but card.logic land completed (`foldOthers`); a source whose
+ *  patch would leave an invalid state is dropped with its reason (`SourceView.dropped`) until it fits again. */
 export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Sources) => TurnFold) => {
   const hit = folds.get(compiled)
   if (hit) return hit
@@ -441,6 +437,9 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       window: retained,
       /** The narrator's transcript: the window as messages. */
       history: () => narratorMessages(retained().entries),
+      /** Retired-window story chronicle for Zone 2 `<chronicle>` and Inspector (chronicle.ts). */
+      chronicle: (opens?: Boundary) =>
+        chronicleAt(path, retained().absolute, (t) => turnTranscript(t).length > 0, opens),
       /** The notes in force here, by key, in the order they were last written; `opens`: for a turn written after this
        *  path, with that boundary (epoch.ts `memoryEpoch`). */
       notes: (opens?: Boundary) => core.notes(opens === "reset" ? [] : path),
@@ -493,7 +492,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
   return { at, settleTurn, deriveOf, nodeFrom, gateWalker }
 }
 export type Derived = ReturnType<typeof derivedFor>
-
 export const makeDerived = (assembly: () => Assembly, budget: () => WindowBudget) => {
   const core = makeTurnMemoCore()
   return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), budget).at(path) }

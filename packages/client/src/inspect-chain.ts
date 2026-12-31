@@ -8,6 +8,7 @@ export type Subject =
   | { kind: "input" }
   | { kind: "untold" }
   | { kind: "notes" }
+  | { kind: "chronicle" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
   | { kind: "track"; track: Track; rows: Row[] }
   | { kind: "call"; row: Row; ord?: number; role?: string } // role: a direct call's job (inspect-direct.ts)
@@ -24,7 +25,10 @@ export interface Line {
   kids?: Line[]
 }
 /** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
-export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean; notes?: boolean }): Line[] => {
+export const chain = (
+  rs: readonly Row[],
+  has: { landed: boolean; untold: boolean; notes?: boolean; chronicle?: boolean },
+): Line[] => {
   const ords = ordinals(rs)
   const call = (row: Row): Line => {
     const i = rs.indexOf(row)
@@ -81,7 +85,7 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
     out.splice(at, 0, { id: "record", of: { kind: "record", rows: [], landed: true } })
   }
   if (offstage.length) out.push(group("offstage", offstage))
-  for (const kind of ["untold", "notes"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
+  for (const kind of ["untold", "notes", "chronicle"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
   return out
 }
 /** Every line, parents before their children. */

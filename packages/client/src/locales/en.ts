@@ -1270,6 +1270,12 @@ const en: Dict = {
     key: "Key",
     summary: "Summary",
   },
+  chronicle: {
+    title: "Chronicle",
+    entry: "Chronicle entry {n}",
+    omitted: "{n|earlier entry|earlier entries} omitted by budget",
+    undreamt: "{n|retired turn|retired turns} not yet organized",
+  },
   budget: {
     title: "Recent transcript",
     unlimited: "No limit",

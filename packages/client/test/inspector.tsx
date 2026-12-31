@@ -305,6 +305,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({
       id: 1,
       notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
+      chronicle: {
+        entries: [{ text: "阿列在码头交出了铜钥匙，随后又否认见过铁钥匙。", turnRefs: [1] }],
+        tokens: 24,
+        maxTokens: 8192,
+        omittedByBudget: 1,
+        undreamtTurns: 0,
+      },
       recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还", bodyHash: "0".repeat(64), turnRefs: [0] }],
       externalEvidence: [{ serverId: "harbour", tool: "tides", text: "子时涨潮。" }],
       activeKnots: [{ id: "opening", title: "钟楼初见", kind: "start" }],
@@ -380,6 +387,7 @@ const run = async () => {
         "directfold-v0",
         t("inspector.untold"),
         t("notes.title"),
+        t("chronicle.title"),
       ]),
     `the chain: ${JSON.stringify(names())}`,
   )
@@ -662,6 +670,25 @@ const run = async () => {
   }
   line("阿列没说出口的话")!.click()
   check(await until(() => $(".dhead")?.textContent?.includes(t("packs.manual"))), "a product asked for says so")
+
+  // chronicle: read-only entries, budget status line, and clickable TurnRefs with no edit controls
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line(t("chronicle.title"))!.click()
+  check(
+    await until(() => body().includes("阿列在码头交出了铜钥匙") && body().includes(t("chronicle.omitted", { n: 1 }))),
+    "chronicle renders entries and budget status line",
+  )
+  check(
+    !!named(t("notes.fromTurn", { key: t("chronicle.entry", { n: 1 }), n: 1 })),
+    "chronicle entry renders clickable TurnRefs button",
+  )
+  check(
+    !$(".dhead")?.textContent?.includes(t("notes.add")) && !body().includes(t("common.edit")),
+    "chronicle view stays strictly read-only",
+  )
 
   // a query opens the first line that has it, its branch too, and marks it
   if (phone) {

@@ -1,6 +1,7 @@
 import { filled } from "./prompt-input.ts"
 import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
+import type { ChronicleProjection } from "./context-engine/chronicle.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
 import { transcriptEpoch } from "./epoch.ts"
@@ -84,6 +85,8 @@ export interface TurnDetail {
   activeKnots?: readonly ActiveKnotView[]
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
+  /** Retired-window story chronicle at this node, when any turns have exited the active window. */
+  chronicle?: ChronicleProjection
   theaters: Readonly<Record<string, unknown>>
   /** Both takes of the prose, on a turn polish changed. */
   takes?: { readonly original: string; readonly polished: string }
@@ -220,10 +223,13 @@ export const turnDetail = (
   notes: ReadonlyMap<string, NoteMeta> = new Map(),
   freshTurns = 0,
   activeKnots?: readonly ActiveKnotView[],
+  chronicle?: ChronicleProjection,
 ): TurnDetail => {
   const beforeState = compiled.visibleState(before)
   const afterState = before === n.state ? beforeState : compiled.visibleState(n.state)
   const direction = noteDirection(n.turn.input.note)
+  const showChronicle =
+    chronicle && (chronicle.entries.length > 0 || chronicle.omittedByBudget > 0 || chronicle.undreamtTurns > 0)
   return {
     id: n.id,
     deliveries: n.delivered,
@@ -238,6 +244,7 @@ export const turnDetail = (
     ...(activeKnots?.length && { activeKnots }),
     notes: [...notes.values()].reverse(),
     freshTurns,
+    ...(showChronicle && { chronicle }),
     theaters: n.turn.theaters,
     ...(n.turn.polished && { takes: { original: textOf(n.turn.reply), polished: n.turn.polished.text } }),
   }

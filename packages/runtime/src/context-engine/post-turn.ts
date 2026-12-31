@@ -174,7 +174,8 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         ledger,
         decided: "off",
         schema: DreamOutput,
-        validateCommit: (value, evidence) => validateDreamCommit(path, notes, evidence.fullyReadNotes, value),
+        validateCommit: (value, evidence) =>
+          validateDreamCommit(path, notes, evidence.fullyReadNotes, value, args.fresh),
         direct,
       })
       return { out, read: ledger.snapshot().fullyReadNotes }
