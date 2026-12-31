@@ -6,6 +6,11 @@ import { defects } from "./clocked.ts"
 const bridge = installDiagnosticsBridge()
 bridge.begin()
 const uncaught: string[] = []
+const warn = console.warn.bind(console)
+console.warn = (...args: unknown[]) => {
+  if (typeof args[0] === "string" && args[0].startsWith("[ui-sdk]")) uncaught.push(args[0])
+  warn(...args)
+}
 addEventListener("error", (e: ErrorEvent) => {
   if (e.error) uncaught.push(`uncaught: ${(e.error as Error).stack ?? e.message}`)
 })

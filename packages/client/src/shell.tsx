@@ -15,7 +15,7 @@
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
 import { bindLayer } from "@ui-sdk/core"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
@@ -69,10 +69,24 @@ const store = (key: string, value: string) => {
     // a browser without storage keeps the state for the page's life
   }
 }
-let phoneDrawer: { open: () => unknown } | undefined
+let phoneDrawer: { open: () => unknown; close: () => unknown } | undefined
 /** Opens the phone's drawer, for a way to it from outside the strip (a swipe, swipe.ts); nothing on the canvas. */
-export const openDrawer = (): void => {
-  if (!wide()) phoneDrawer?.open()
+export const openDrawer = (): void => void phoneDrawer?.open()
+const leaveDrawer = (): void => void phoneDrawer?.close()
+const PhoneDrawer = () => {
+  const drawer = createDrawerController()
+  phoneDrawer = drawer
+  onCleanup(() => {
+    if (phoneDrawer === drawer) phoneDrawer = undefined
+  })
+  return (
+    <Drawer controller={drawer} side="left" physics={{ response: 0.22, dampingRatio: 1 }}>
+      <DrawerBackdrop class="nav-scrim" />
+      <DrawerContent class="drawer" aria-label={t("side.navigation")}>
+        <Sidebar inDrawer onLeave={leaveDrawer} />
+      </DrawerContent>
+    </Drawer>
+  )
 }
 export const SidebarKey = () => (
   <button type="button" class="icon" aria-label={t("side.navigation")} onClick={openDrawer}>
@@ -206,10 +220,6 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
     const c = current()
     return c ? (c.title ?? t("stories.newStory")) : ""
   }
-  // ── the phone's drawer ──
-  const drawer = createDrawerController()
-  phoneDrawer = drawer
-  const leaveDrawer = () => void drawer.close()
   /** `card › story` as the strip draws it: the card in ink-2, the story in ink (shell.css `.strip .c`, `.s`). */
   const Names = () => (
     <>
@@ -465,12 +475,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       </div>
       <Show when={!wide()}>
         {/* the phone: the sidebar as a drawer from the left */}
-        <Drawer controller={drawer} side="left" physics={{ response: 0.22, dampingRatio: 1 }}>
-          <DrawerBackdrop class="nav-scrim" />
-          <DrawerContent class="drawer" aria-label={t("side.navigation")}>
-            <Sidebar inDrawer onLeave={leaveDrawer} />
-          </DrawerContent>
-        </Drawer>
+        <PhoneDrawer />
       </Show>
       <PlaySheet onLeave={leaveDrawer} />
       {/* a dialog's way to a page (the persona picker's 管理人设, the manager's story) leaves the drawer and the play
