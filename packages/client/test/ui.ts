@@ -623,6 +623,7 @@ const fixtures: FixtureEntry[] = [
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],
   ["test/home.tsx", (s) => `home stage, drafts and visibility rules pass, in ${s.length} requests`, [FINE]],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
+  ["test/confirm-guards.tsx", () => "destructive confirmation guards and tag blur rename pass"],
   // the mechanism answers a mouse and only idles on a touch screen (viewport.ts `hovers`): once on each
   [
     "test/home-mechanism.tsx",

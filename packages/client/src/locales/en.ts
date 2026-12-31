@@ -488,6 +488,7 @@ const en: Dict = {
   },
   composer: {
     closeNote: "Close the note",
+    confirmCloseNote: "Clear and close this narrator note?",
     formatKeys: "Format keys",
     keepProse: "Keep the prose",
     remove: "Remove",
@@ -695,6 +696,7 @@ const en: Dict = {
     cacheOff: "Off",
     cannotProbe: "Cannot probe",
     confirmDelete: "Delete provider “{name}”?",
+    confirmRemoveGroup: "Remove {n|model|models} in this group?",
     connected: "{what}",
     connectedHttp: "HTTP {status}",
     copyError: "Copy the error",
@@ -1211,6 +1213,7 @@ const en: Dict = {
     invocationPreview: "Invoked {n|item|items}",
   },
   tags: {
+    confirmDelete: "Delete tag “{tag}” from {n|card|cards}?",
     empty: "No tags yet",
     manage: "Manage tags",
     rename: "Rename",
@@ -1343,6 +1346,7 @@ const en: Dict = {
     changed: "This card was changed elsewhere; the changes here are not saved",
     confirmDeleteAlias: "Delete alias “{key}”?",
     confirmRemove: "Delete this opening?",
+    confirmRemoveStorybook: "Remove the external storybook?",
     confirmReread: "Give up the unsaved changes on this page?",
     defaultPersona: "Default player persona",
     exportFailed: "Could not export",

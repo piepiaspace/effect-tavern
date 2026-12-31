@@ -833,7 +833,9 @@ const ProviderDetail = (props: {
                     <Tip
                       class="icon sm"
                       label={t("providers.removeGroup")}
-                      onClick={quiet(() => removeModels(x(), ids))}
+                      onClick={quiet(() =>
+                        ask(t("providers.confirmRemoveGroup", { n: ids.length }), () => removeModels(x(), ids)),
+                      )}
                     >
                       <Trash />
                     </Tip>

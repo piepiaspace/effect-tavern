@@ -12,6 +12,7 @@ import { autosize } from "./autosize.ts"
 import { storyText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { ComposerBox, TrayItem } from "./composer-box.tsx"
+import { ask } from "./controls.tsx"
 import {
   addInvocation,
   backspaceInvocation,
@@ -204,6 +205,10 @@ export const Composer = () => {
     updateComposition({ noteOpen: false, note: "" })
     if (text()) box?.focus()
   }
+  const requestCloseNote = () => {
+    if (noteText().trim()) ask(t("composer.confirmCloseNote"), closeNote, "common.close")
+    else closeNote()
+  }
   const recall = () => {
     const last = line().at(-1)
     if (!last || busy() || hasDraft(model()) || !filled(last.input)) return false
@@ -309,7 +314,7 @@ export const Composer = () => {
                   class="icon sm"
                   aria-label={t("composer.closeNote")}
                   onPointerDown={keepFocus}
-                  onClick={closeNote}
+                  onClick={requestCloseNote}
                 >
                   <Close />
                 </button>

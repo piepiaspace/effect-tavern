@@ -186,8 +186,8 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     )
       props.onLeave?.()
   }
-  // the tag manager: one fixed order (most cards, then the word); a click on a word edits it in place, Enter renames it
-  // on every card, Escape or a blur keeps it; × drops it from every card (no confirm: one PUT, the word can be retyped)
+  // the tag manager: one fixed order (most cards, then the word); a click on a word edits it in place, Enter or blur
+  // renames it on every card, Escape keeps it; × asks before dropping it from every card
   // both are rebuilt whenever any card's row changes (a persona pick, a mount): equal by content, so the chips are
   // redrawn only when a word or a count did change
   const allTags = createMemo(() => tagsOfLocals(allLocals()), { equals: sameTags })
@@ -195,6 +195,14 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     equals: (a, b) => a.length === b.length && a.every(([w, n], i) => w === b[i]?.[0] && n === b[i]?.[1]),
   })
   const [editing, setEditing] = createSignal<string | null>(null)
+  let tagEditDone = false
+  const commitTagRename = (from: string, raw: string) => {
+    if (tagEditDone) return
+    tagEditDone = true
+    setEditing(null)
+    const to = raw.trim()
+    if (to && to !== from) applyRenameTag(from, to)
+  }
   const applyRenameTag = (from: string, to: string) => {
     const cur = allTags()
     const next = renameTag(cur, from, to)
@@ -313,7 +321,10 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                           type="button"
                           class="word text-ink font-medium hover:underline hover:underline-offset-[3px]"
                           aria-label={`${row()[0]} · ${t("tags.rename")}`}
-                          onClick={() => setEditing(row()[0])}
+                          onClick={() => {
+                            tagEditDone = false
+                            setEditing(row()[0])
+                          }}
                         >
                           {row()[0]}
                         </button>
@@ -322,23 +333,21 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                       <TextInput
                         class="min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-field"
                         enterkeyhint="done"
-                        defaultValue={row()[0]} // read when Enter takes it; the row can be redrawn meanwhile
+                        defaultValue={row()[0]} // read when Enter or blur takes it; the row can be redrawn meanwhile
                         size={Math.max(row()[0].length + 2, 4)}
                         aria-label={t("tags.rename")}
                         ref={(el) => queueMicrotask(() => el.select())}
-                        onBlur={() => setEditing(null)}
+                        onBlur={(e) => commitTagRename(row()[0], e.currentTarget.value)}
                         onKeyDown={(e) => {
                           if (e.isComposing || e.keyCode === 229) return // an IME's confirming key is not a commit
                           if (e.key === "Escape") {
                             e.preventDefault() // the field's Escape, not the dialog's
                             e.stopPropagation()
+                            tagEditDone = true
                             setEditing(null)
                           } else if (e.key === "Enter") {
                             e.preventDefault()
-                            const from = row()[0]
-                            const to = e.currentTarget.value
-                            setEditing(null)
-                            if (to.trim() && to.trim() !== from) applyRenameTag(from, to)
+                            commitTagRename(row()[0], e.currentTarget.value)
                           }
                         }}
                       />
@@ -348,7 +357,10 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                       type="button"
                       class="del rounded-pill text-ink-3 hover:bg-alpha-2 hover:text-danger active:bg-alpha-2 active:text-danger"
                       aria-label={`${row()[0]} · ${t("common.delete")}`}
-                      onClick={() => applyDropTag(row()[0])}
+                      onClick={() => {
+                        const [word, n] = row()
+                        ask(t("tags.confirmDelete", { tag: word, n }), () => applyDropTag(word))
+                      }}
                     >
                       <Close aria-hidden="true" />
                     </button>

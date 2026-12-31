@@ -6,7 +6,7 @@ import type { Diagnostic } from "@effect-tavern/runtime/src/lint.ts"
 import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createSignal, Show } from "solid-js"
-import { dialogHandle, Modal } from "./controls.tsx"
+import { ask, dialogHandle, Modal } from "./controls.tsx"
 import { locale, t, words } from "./i18n.ts"
 import { Export, Trash } from "./icons.tsx"
 import { cardOf, type Manuscript } from "./manuscript.ts"
@@ -127,6 +127,11 @@ export const StorybookFields = (props: {
     void saveFile(blob, `${props.cardId}.storybook.json`).catch(() => notify.error(t("workshop.exportFailed")))
   }
 
+  const removeStorybook = () => {
+    props.write(({ storybook: _drop, ...rest }) => rest)
+    modal.close()
+  }
+
   const summary = () => {
     const book = props.manuscript.storybook
     if (!book) return ""
@@ -171,10 +176,7 @@ export const StorybookFields = (props: {
                 <Button
                   class="icon sm"
                   aria-label={t("workshop.storybookRemoveLabel")}
-                  onClick={() => {
-                    props.write(({ storybook: _drop, ...rest }) => rest)
-                    modal.close()
-                  }}
+                  onClick={() => ask(t("workshop.confirmRemoveStorybook"), removeStorybook)}
                 >
                   <Trash />
                 </Button>

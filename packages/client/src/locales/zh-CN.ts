@@ -487,6 +487,7 @@ const zh = {
   },
   composer: {
     closeNote: "关闭场外",
+    confirmCloseNote: "清空并关闭这条场外指导？",
     formatKeys: "格式键",
     keepProse: "保留正文",
     remove: "移除",
@@ -694,6 +695,7 @@ const zh = {
     cacheOff: "关闭",
     cannotProbe: "无法检测",
     confirmDelete: "删除服务商「{name}」？",
+    confirmRemoveGroup: "移除分组中的 {n} 个模型？",
     connected: "{what}",
     connectedHttp: "HTTP {status}",
     copyError: "复制报错",
@@ -1207,6 +1209,7 @@ const zh = {
     invocationPreview: "调用了 {n} 项内容",
   },
   tags: {
+    confirmDelete: "从 {n} 张卡片中删除标签「{tag}」？",
     empty: "还没有标签",
     manage: "标签管理",
     rename: "重命名",
@@ -1339,6 +1342,7 @@ const zh = {
     changed: "这张卡在别处被改过了，这里的修改没有保存",
     confirmDeleteAlias: "删除代称「{key}」？",
     confirmRemove: "删除这条开场白？",
+    confirmRemoveStorybook: "移除外挂剧本？",
     confirmReread: "放弃这一页上没保存的修改？",
     defaultPersona: "默认玩家人设",
     exportFailed: "导出失败",

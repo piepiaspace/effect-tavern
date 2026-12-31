@@ -854,6 +854,13 @@ const run = async () => {
     "storybook modal shows Export and Remove buttons when mounted",
   )
   await press("移除外挂剧本")
+  await press("取消", document.querySelector(".confirm")!)
+  check(
+    await until(() => !document.querySelector(".confirm") && Boolean(held.get("made")?.storybook)),
+    "canceling storybook remove keeps Card.storybook",
+  )
+  await press("移除外挂剧本")
+  await press("删除", document.querySelector(".confirm")!)
   check(await until(() => held.get("made")?.storybook === undefined), "removing storybook clears Card.storybook")
 
   // Deleting from ManuscriptPage returns to Workshop list
