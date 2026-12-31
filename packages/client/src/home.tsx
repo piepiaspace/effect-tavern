@@ -5,7 +5,7 @@
 // switching back preserves unfinished words. A line sent from here (Send, ⌘↵) opens a free chat in one step (#352,
 // chat-pages.ts `sendFirst`): the tab lands on the chat's reader with the line drawn as sent, and the conversation
 // exists once the server names it.
-import { createEffect, createSignal, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
 import { openImportCard } from "./cards.tsx"
@@ -14,9 +14,10 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Import, Next, Prev, Workshop } from "./icons.tsx"
-import { open, showCard } from "./pages.ts"
-import { cards } from "./library.ts"
+import { Card, Import, Next, Prev, Read, Workshop } from "./icons.tsx"
+import { browse, open, openStory, showCard } from "./pages.ts"
+import { cards, cardTitle, isRunning, stories } from "./library.ts"
+import { latestOf } from "./stories.ts"
 import { tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
@@ -38,6 +39,9 @@ let booted = false
 export const Home = () => {
   const reveal = !booted
   const shelf = read(cards)
+  const listing = read(stories)
+  const latestStory = createMemo(() => latestOf(listing()?.stories ?? []))
+  const firstCard = () => shelf()[0]
   const strip = read(tabs)
   const tabId = () => strip().active
   const [pulse, setPulse] = createSignal(0)
@@ -151,35 +155,91 @@ export const Home = () => {
               <BrandLockup />
             </h1>
           </header>
-          {/* a new install has no card: keep onboarding visible; once cards exist, surface card import and workshop
-              directly on the home stage */}
+          {/* a new install has no card: keep onboarding visible; once cards exist, surface the latest story (or first
+              installed card) as the primary action above quieter import and workshop controls */}
           <div class={{ "home-reveal": reveal, "home-reveal-3": true }}>
             <Show
               when={!shelf().length}
               fallback={
                 <div class="home-actions">
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
+                  <Show
+                    when={latestStory()}
+                    fallback={
+                      <Show when={firstCard()}>
+                        {(card) => {
+                          const cardName = () => cardTitle(card())
+                          return (
+                            <button
+                              type="button"
+                              class="home-resume"
+                              aria-label={t("home.openCardAria", { card: cardName() })}
+                              onPointerEnter={onCardHover}
+                              onClick={runCard(() => void browse(card().id))}
+                            >
+                              <span class="home-card-icon" aria-hidden="true">
+                                <Card />
+                              </span>
+                              <span class="home-resume-body">
+                                <span class="home-resume-title">{cardName()}</span>
+                                <span class="home-resume-meta">{t("home.startStory")}</span>
+                              </span>
+                            </button>
+                          )
+                        }}
+                      </Show>
+                    }
                   >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Import />
-                    </span>
-                    <span class="home-card-label">{t("cards.importFile")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => open("workshop"))}
-                  >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Workshop />
-                    </span>
-                    <span class="home-card-label">{t("side.workshop")}</span>
-                  </button>
+                    {(story) => {
+                      const cardName = () => cardTitle(shelf().find((c) => c.id === story().card) ?? story().card)
+                      const storyName = () => story().title || t("stories.newStory")
+                      return (
+                        <button
+                          type="button"
+                          class="home-resume"
+                          aria-label={t("home.resumeStoryAria", { card: cardName(), story: storyName() })}
+                          onPointerEnter={onCardHover}
+                          onClick={runCard(() => void openStory(story().id))}
+                        >
+                          <span class="home-card-icon" aria-hidden="true">
+                            <Read />
+                          </span>
+                          <span class="home-resume-body">
+                            <span class="home-resume-head">
+                              <span class="home-resume-title">{storyName()}</span>
+                              <Show when={isRunning(story())}>
+                                <i class="busy-dot" role="status" aria-label={t("side.storyBusy")} />
+                              </Show>
+                            </span>
+                            <span class="home-resume-meta">
+                              <span>{t("home.continueStory")}</span>
+                              <span aria-hidden="true">·</span>
+                              <span class="home-resume-card">{cardName()}</span>
+                            </span>
+                          </span>
+                        </button>
+                      )
+                    }}
+                  </Show>
+                  <div class="home-secondary">
+                    <button
+                      type="button"
+                      class="home-secondary-btn"
+                      onPointerEnter={onCardHover}
+                      onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
+                    >
+                      <Import aria-hidden="true" />
+                      <span>{t("cards.importFile")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="home-secondary-btn"
+                      onPointerEnter={onCardHover}
+                      onClick={runCard(() => open("workshop"))}
+                    >
+                      <Workshop aria-hidden="true" />
+                      <span>{t("side.workshop")}</span>
+                    </button>
+                  </div>
                 </div>
               }
             >
