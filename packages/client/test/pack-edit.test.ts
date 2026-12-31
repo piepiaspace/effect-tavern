@@ -1,11 +1,13 @@
 import { test } from "vite-plus/test"
-import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The pack workbench's pure parts: the switch table against the sentences it compiles to, the
 // lexicon file format, prompt projection, and proper-noun holes over `Layer`.
-import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { Card, LoreEntry } from "@effect-tavern/runtime/src/card.ts"
+import { type Layer, type PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "../src/lexicon.ts"
+import { manuscriptOf } from "../src/manuscript.ts"
 import {
   cleanEntrySlug,
   cleanReferenceEntry,
@@ -14,6 +16,8 @@ import {
   layerOf,
   packHoles,
   productKind,
+  projectEntryPrompt,
+  promptBaseline,
   promptsOf,
   serializePack,
   type PromptItem,
@@ -354,5 +358,104 @@ test("polish helpers: parseMax/formatMax, cleanJudge and cleanPolish normalize c
       ],
     }),
     { echo: false, judges: [{ id: "j1", label: "钩子", judge: "检查", scope: "tail" }] },
+  )
+})
+
+test("projectEntryPrompt keeps pack and card lore projection and baseline parity, default section IDs, and duplicate ID suffixes", () => {
+  const shared = {
+    id: "dup",
+    title: "城防志",
+    summary: "提到城墙时",
+    judge: "场景是否涉及城防",
+    enabled: false,
+    at: "tail" as const,
+    residency: "permanent" as const,
+    sections: [
+      { id: "", title: "北门", text: "北门常年闭锁。" },
+      { id: "west", text: "西门通往商道。" },
+    ],
+  }
+  const packEntry: PackEntry = { ...shared, text: "总纲正文", tag: "perspective" }
+  const loreEntry: LoreEntry = {
+    ...shared,
+    layers: ["第一层正文", "第二层正文"],
+    condition: "进入内城后",
+    group: "城防",
+  }
+
+  const packUsed = new Set<string>()
+  const directPack = projectEntryPrompt(packEntry, "pack", packEntry.text, { tag: packEntry.tag }, packUsed, "entry", {
+    kind: "entry",
+    raw: packEntry,
+  })
+  const directPackDup = projectEntryPrompt(
+    packEntry,
+    "pack",
+    packEntry.text,
+    { tag: packEntry.tag },
+    packUsed,
+    "entry",
+    { kind: "entry", raw: packEntry },
+  )
+
+  const packItems = promptsOf({
+    id: PackId.make("p-parity"),
+    name: "Parity",
+    entries: [packEntry, packEntry],
+  })
+  assert.deepEqual(packItems[0], directPack)
+  assert.deepEqual(packItems[1], directPackDup)
+  assert.equal(packItems[0].id, "entry:dup")
+  assert.equal(packItems[1].id, "entry:dup-2")
+  assert.equal(packItems[0].playerAccess, true)
+  assert.equal(packItems[0].from?.baseline, promptBaseline(packItems[0]))
+  assert.deepEqual(packItems[0].sections, [
+    { id: "sec-1", title: "北门", body: "北门常年闭锁。" },
+    { id: "west", title: "", body: "西门通往商道。" },
+  ])
+
+  const cardUsed = new Set<string>()
+  const directLore = projectEntryPrompt(
+    loreEntry,
+    "card",
+    loreEntry.layers![0],
+    { layers: [...loreEntry.layers!], condition: "进入内城后", group: "城防", gate: "wired" },
+    cardUsed,
+    "lore",
+    { kind: "lore", raw: loreEntry },
+  )
+  const card: Card = {
+    id: CardId.make("c-parity"),
+    fiction: [],
+    greetings: [],
+    lore: [loreEntry, loreEntry],
+    guard: [],
+  }
+  const cardItems = manuscriptOf(card).prompts
+  assert.deepEqual(cardItems[0], directLore)
+  assert.equal(cardItems[0].id, "lore:dup")
+  assert.equal(cardItems[1].id, "lore:dup-2")
+  assert.equal(cardItems[0].playerAccess, false)
+  assert.equal(cardItems[0].from?.baseline, promptBaseline(cardItems[0]))
+  assert.deepEqual(cardItems[0].sections, packItems[0].sections)
+  assert.deepEqual(
+    [
+      cardItems[0].title,
+      cardItems[0].enabled,
+      cardItems[0].mode,
+      cardItems[0].hint,
+      cardItems[0].judge,
+      cardItems[0].position,
+      cardItems[0].residency,
+    ],
+    [
+      packItems[0].title,
+      packItems[0].enabled,
+      packItems[0].mode,
+      packItems[0].hint,
+      packItems[0].judge,
+      packItems[0].position,
+      packItems[0].residency,
+    ],
   )
 })

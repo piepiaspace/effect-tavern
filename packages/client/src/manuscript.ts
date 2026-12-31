@@ -19,7 +19,6 @@ import {
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
 import { cardTextSlots } from "@effect-tavern/runtime/src/card-slots.ts"
-import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
@@ -29,8 +28,8 @@ import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   cleanReferenceEntry,
-  entryModeOf,
   over,
+  projectEntryPrompt,
   promptBaseline,
   put,
   uniqueUiId,
@@ -121,34 +120,19 @@ const cardPromptsOf = (card: Card): PromptItem[] => {
   }
 
   for (const e of card.lore) {
-    const p = policy("card", e)
     const rawLayers = loreLayers(e)
     const multi = rawLayers.length > 1
-    const mode = entryModeOf(e, "card")
-    const fields: Omit<PromptItem, "id" | "from"> = {
-      // Keep unset explicit `title` empty so editing body/switch never solidifies an English `id` into `LoreEntry.title`.
-      title: e.title ?? "",
-      body: rawLayers[0] ?? "",
-      ...(multi && { layers: [...rawLayers] }),
-      enabled: e.enabled !== false,
-      mode,
-      hint: e.summary ?? "",
-      ...(e.judge && { judge: e.judge }),
-      position: e.at === "tail" ? "tail" : "head",
-      residency: p.residency,
-      playerAccess: p.access.player,
-      sections: (e.sections ?? []).map((s, si) => ({
-        id: s.id || `sec-${si + 1}`,
-        title: s.title ?? "",
-        body: s.text,
-      })),
-      ...conditionOf(e, loreGate(e)),
-    }
-    out.push({
-      id: uniqueUiId(`lore:${e.id}`, usedIds),
-      ...fields,
-      from: { kind: "lore", raw: e, baseline: promptBaseline(fields) },
-    })
+    out.push(
+      projectEntryPrompt(
+        e,
+        "card",
+        rawLayers[0] ?? "",
+        { ...(multi && { layers: [...rawLayers] }), ...conditionOf(e, loreGate(e)) },
+        usedIds,
+        "lore",
+        { kind: "lore", raw: e },
+      ),
+    )
   }
 
   return out

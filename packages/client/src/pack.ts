@@ -388,40 +388,48 @@ export const uniqueUiId = (base: string, used: Set<string>): string => {
   return id
 }
 
+type EntryPromptOrigin = { kind: "entry"; raw: PackEntry } | { kind: "lore"; raw: LoreEntry }
+
+/** Project a `PackEntry` or `LoreEntry` into a `PromptItem` with a unique UI ID and `promptBaseline`. */
+export const projectEntryPrompt = (
+  entry: Omit<PackEntry, "text" | "tag">,
+  source: PromptSource,
+  body: string,
+  extra: Partial<Omit<PromptItem, "id" | "from">> | undefined,
+  usedIds: Set<string>,
+  idPrefix: string,
+  origin: EntryPromptOrigin,
+): PromptItem => {
+  const p = policy(source, entry)
+  const fields: Omit<PromptItem, "id" | "from"> = {
+    title: entry.title ?? "",
+    body,
+    enabled: entry.enabled !== false,
+    mode: entryModeOf(entry, source),
+    hint: entry.summary ?? "",
+    ...(entry.judge && { judge: entry.judge }),
+    position: entry.at === "tail" ? "tail" : "head",
+    residency: p.residency,
+    playerAccess: p.access.player,
+    sections: (entry.sections ?? []).map((s, si) => ({
+      id: s.id || `sec-${si + 1}`,
+      title: s.title ?? "",
+      body: s.text,
+    })),
+    ...extra,
+  }
+  const baseline = promptBaseline(fields)
+  const from: PromptOrigin = origin.kind === "entry" ? { ...origin, baseline } : { ...origin, baseline }
+  return { id: uniqueUiId(`${idPrefix}:${entry.id}`, usedIds), ...fields, from }
+}
+
 /** Project a pack's `entries` into one flat `PromptItem[]` list while keeping each item's `from` origin
  *  and baseline snapshot so untouched items round-trip byte-for-byte without drifting checkpoints. */
 export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => {
-  const out: PromptItem[] = []
   const usedIds = new Set<string>()
-
-  for (const e of pack.entries ?? []) {
-    const p = policy("pack", e)
-    const mode = entryModeOf(e, "pack")
-    const fields: Omit<PromptItem, "id" | "from"> = {
-      title: e.title ?? "",
-      tag: e.tag,
-      body: e.text,
-      enabled: e.enabled !== false,
-      mode,
-      hint: e.summary ?? "",
-      ...(e.judge && { judge: e.judge }),
-      position: e.at === "tail" ? "tail" : "head",
-      residency: p.residency,
-      playerAccess: p.access.player,
-      sections: (e.sections ?? []).map((s, si) => ({
-        id: s.id || `sec-${si + 1}`,
-        title: s.title ?? "",
-        body: s.text,
-      })),
-    }
-    out.push({
-      id: uniqueUiId(`entry:${e.id}`, usedIds),
-      ...fields,
-      from: { kind: "entry", raw: e, baseline: promptBaseline(fields) },
-    })
-  }
-
-  return out
+  return (pack.entries ?? []).map((e) =>
+    projectEntryPrompt(e, "pack", e.text, { tag: e.tag }, usedIds, "entry", { kind: "entry", raw: e }),
+  )
 }
 
 /** Write edited `PromptItem[]` back onto `pack`, keeping untouched rows verbatim via `from.raw`
