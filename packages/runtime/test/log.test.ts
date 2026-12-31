@@ -109,3 +109,113 @@ test("errors: an unknown id, a child of a missing parent, a head that is not the
   assert.throws(() => L.apply(log, { head: NodeId.make(9) }), /no node 9/)
   assert.throws(() => L.drop(log, NodeId.make(9)), /no node 9/)
 })
+
+test("incremental children index matches fresh Log.of(Log.snapshot(log)) across mutations, immutability, and raw apply edge cases", () => {
+  const assertParity = (cur: L.Log<N>) => {
+    const fresh = L.of(L.snapshot(cur))
+    assert.deepEqual(L.children(cur, null), L.children(fresh, null))
+    for (const id of cur.nodes.keys()) {
+      assert.deepEqual(L.children(cur, id), L.children(fresh, id))
+      assert.deepEqual(L.descendants(cur, id), L.descendants(fresh, id))
+      assert.equal(L.below(cur, id), L.below(fresh, id))
+      assert.equal(L.leaf(cur, id), L.leaf(fresh, id))
+    }
+  }
+
+  let cur = L.of<N>()
+  ;[cur] = L.add(cur, { parent: null, text: "r0" })
+  // Prime cache on cur before writes
+  assertParity(cur)
+
+  ;[cur] = L.add(cur, { parent: NodeId.make(0), text: "c1" })
+  ;[cur] = L.add(cur, { parent: NodeId.make(0), text: "c2" })
+  ;[cur] = L.add(cur, { parent: NodeId.make(1), text: "c3" })
+  assertParity(cur)
+
+  // Snapshot old log before further mutations to verify immutability
+  const beforeMutations = cur
+
+  // amend, replace, and addWith must update node references in parent buckets (never stale)
+  ;[cur] = L.amend(cur, NodeId.make(1), { text: "c1-amended" })
+  assert.equal(L.children(cur, NodeId.make(0))[0].text, "c1-amended")
+  assert.equal(L.children(beforeMutations, NodeId.make(0))[0].text, "c1")
+  assertParity(cur)
+
+  ;[cur] = L.replace(cur, { id: NodeId.make(2), parent: NodeId.make(0), text: "c2-replaced" })
+  assert.equal(L.children(cur, NodeId.make(0))[1].text, "c2-replaced")
+  assertParity(cur)
+
+  ;[cur] = L.addWith(cur, { parent: NodeId.make(2), text: "c4" }, [
+    { id: NodeId.make(1), parent: NodeId.make(0), text: "c1-addWith" },
+  ])
+  assert.equal(L.children(cur, NodeId.make(0))[0].text, "c1-addWith")
+  assertParity(cur)
+
+  // Drop empties a parent bucket (node 1 had only child 3)
+  ;[cur] = L.drop(cur, NodeId.make(3))
+  assert.deepEqual(L.children(cur, NodeId.make(1)), [])
+  assert.equal(L.leaf(cur, NodeId.make(1)), 1)
+  assertParity(cur)
+
+  // Re-add under previously emptied parent bucket
+  ;[cur] = L.add(cur, { parent: NodeId.make(1), text: "c5-readded" })
+  assertParity(cur)
+
+  // Raw apply edge cases: out-of-order IDs, duplicate IDs in dropped & landed, reparenting, drop+re-add
+  cur = L.apply(cur, {
+    nodes: [
+      { id: NodeId.make(20), parent: NodeId.make(0), text: "oo-20" },
+      { id: NodeId.make(10), parent: NodeId.make(0), text: "oo-10" },
+    ],
+    head: NodeId.make(20),
+  })
+  assertParity(cur)
+
+  // Reparent node 10 from parent 0 to parent 2, plus duplicate id 20 in landed (last wins, different parent)
+  cur = L.apply(cur, {
+    nodes: [
+      { id: NodeId.make(10), parent: NodeId.make(2), text: "moved-10" },
+      { id: NodeId.make(20), parent: NodeId.make(1), text: "dup-20-first" },
+      { id: NodeId.make(20), parent: NodeId.make(2), text: "dup-20-second" },
+    ],
+    head: NodeId.make(20),
+  })
+  assertParity(cur)
+
+  // Duplicate IDs in dropped + unknown id in dropped + drop and re-add same id under a new parent
+  cur = L.apply(cur, {
+    dropped: [NodeId.make(20), NodeId.make(20), NodeId.make(999), NodeId.make(10)],
+    node: { id: NodeId.make(10), parent: NodeId.make(1), text: "reborn-10" },
+    head: NodeId.make(10),
+  })
+  assertParity(cur)
+
+  // Validation error in apply must leave prior log and its cached index untouched
+  const beforeError = cur
+  assert.throws(
+    () =>
+      L.apply(beforeError, {
+        node: { id: NodeId.make(50), parent: NodeId.make(404), text: "bad-parent" },
+        head: NodeId.make(50),
+      }),
+    /no node 404/,
+  )
+  assert.throws(
+    () =>
+      L.apply(beforeError, {
+        node: { id: NodeId.make(50), parent: NodeId.make(0), text: "bad-head" },
+        head: NodeId.make(404),
+      }),
+    /no node 404/,
+  )
+  assertParity(beforeError)
+
+  // Cross compaction threshold (>64 distinct parents) and verify both new and old logs stay accurate
+  let compacting = cur
+  for (let i = 0; i < 70; i++) {
+    const parent = i === 0 ? NodeId.make(0) : NodeId.make(compacting.next - 1)
+    ;[compacting] = L.add(compacting, { parent, text: `chain-${i}` })
+  }
+  assertParity(compacting)
+  assertParity(beforeMutations)
+})

@@ -96,6 +96,86 @@ test("log adjacency index preserves ascending ID order, subtree semantics, mutat
   assert.equal(valueScans, 1)
 })
 
+test("log children index updates incrementally across interleaved writes without rescanning nodes.values()", () => {
+  type Item = Log.Noded & { label: string }
+  const initNodes: Item[] = []
+  for (let i = 0; i < 200; i++) {
+    initNodes.push({
+      id: NodeId.make(i),
+      parent: i === 0 ? null : NodeId.make(Math.floor((i - 1) / 2)),
+      label: `n${i}`,
+    })
+  }
+
+  let valueScans = 0
+  const instrument = (log: Log.Log<Item>): Log.Log<Item> => {
+    const map = log.nodes as Map<Log.Id, Item>
+    const origValues = map.values.bind(map)
+    map.values = () => {
+      valueScans++
+      return origValues()
+    }
+    return log
+  }
+
+  // Write-only bursts without any prior read pay zero index build cost.
+  let writeOnly = instrument(Log.of({ nodes: initNodes, head: NodeId.make(199) }))
+  for (let i = 0; i < 10; i++) {
+    ;[writeOnly] = Log.add(writeOnly, { parent: NodeId.make(i), label: `wo${i}` })
+    instrument(writeOnly)
+  }
+  assert.equal(valueScans, 0)
+  // First read builds the index once.
+  Log.children(writeOnly, NodeId.make(0))
+  assert.equal(valueScans, 1)
+
+  // Interleaved add, addWith, amend, replace, drop, and >64 distinct parent updates trigger zero extra scans.
+  valueScans = 0
+  let log = instrument(Log.of({ nodes: initNodes, head: NodeId.make(199) }))
+  Log.children(log, NodeId.make(0))
+  assert.equal(valueScans, 1)
+
+  const checkRead = (cur: Log.Log<Item>, parent: Log.Id | null, probe: Log.Id) => {
+    Log.children(cur, parent)
+    Log.descendants(cur, probe)
+    Log.below(cur, probe)
+    Log.leaf(cur, probe)
+  }
+
+  // Interleave >70 distinct parents to cross the 64-entry compaction threshold.
+  for (let i = 0; i < 72; i++) {
+    const parent = NodeId.make(i)
+    ;[log] = Log.add(log, { parent, label: `added-${i}` })
+    instrument(log)
+    checkRead(log, parent, parent)
+  }
+
+  // addWith (adds new node + replaces existing node atomically)
+  const existing1 = Log.get(log, NodeId.make(1))
+  ;[log] = Log.addWith(log, { parent: NodeId.make(1), label: "with-new" }, [{ ...existing1, label: "with-replaced" }])
+  instrument(log)
+  checkRead(log, NodeId.make(1), NodeId.make(0))
+
+  // amend
+  ;[log] = Log.amend(log, NodeId.make(2), { label: "amended-2" })
+  instrument(log)
+  checkRead(log, NodeId.make(0), NodeId.make(0))
+
+  // replace
+  const existing3 = Log.get(log, NodeId.make(3))
+  ;[log] = Log.replace(log, { ...existing3, label: "replaced-3" })
+  instrument(log)
+  checkRead(log, NodeId.make(1), NodeId.make(1))
+
+  // drop
+  ;[log] = Log.drop(log, NodeId.make(4))
+  instrument(log)
+  checkRead(log, NodeId.make(1), NodeId.make(0))
+
+  // Still only the single initial build scan.
+  assert.equal(valueScans, 1)
+})
+
 test("resourcesAt matches I.current parity and scans seen disclosures in O(L + D)", () => {
   const entries: Entry<Paths, readonly string[]>[] = Array.from({ length: 120 }, (_, i) => ({
     id: `entry-${i}`,

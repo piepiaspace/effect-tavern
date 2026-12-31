@@ -76,26 +76,135 @@ export const get = <T extends Noded>(log: Log<T>, id: Id): T => {
   return n
 }
 
-const childrenIndexCache = new WeakMap<ReadonlyMap<Id, Noded>, ReadonlyMap<Id | null, readonly Noded[]>>()
-const childrenIndex = <T extends Noded>(log: Log<T>): ReadonlyMap<Id | null, readonly T[]> => {
+type Bucket = readonly Noded[]
+
+interface ChildrenIndex {
+  readonly base: ReadonlyMap<Id | null, Bucket>
+  readonly overrides?: ReadonlyMap<Id | null, Bucket | undefined>
+}
+
+const OVERRIDE_COMPACTION_LIMIT = 64
+
+const childrenIndexCache = new WeakMap<ReadonlyMap<Id, Noded>, ChildrenIndex>()
+
+const lookupChildren = <T extends Noded>(idx: ChildrenIndex, parent: Id | null): readonly T[] | undefined => {
+  if (idx.overrides && idx.overrides.has(parent)) {
+    return idx.overrides.get(parent) as readonly T[] | undefined
+  }
+  return idx.base.get(parent) as readonly T[] | undefined
+}
+
+const buildChildrenIndex = (nodes: ReadonlyMap<Id, Noded>): ChildrenIndex => {
+  const base = new Map<Id | null, Noded[]>()
+  for (const n of nodes.values()) {
+    let list = base.get(n.parent)
+    if (!list) {
+      list = []
+      base.set(n.parent, list)
+    }
+    list.push(n)
+  }
+  for (const list of base.values()) {
+    if (list.length > 1) list.sort((a, b) => a.id - b.id)
+  }
+  return { base }
+}
+
+const childrenIndex = <T extends Noded>(log: Log<T>): ChildrenIndex => {
   let idx = childrenIndexCache.get(log.nodes)
   if (!idx) {
-    const map = new Map<Id | null, Noded[]>()
-    for (const n of log.nodes.values()) {
-      let list = map.get(n.parent)
-      if (!list) {
-        list = []
-        map.set(n.parent, list)
-      }
-      list.push(n)
-    }
-    for (const list of map.values()) {
-      if (list.length > 1) list.sort((a, b) => a.id - b.id)
-    }
-    idx = map
+    idx = buildChildrenIndex(log.nodes)
     childrenIndexCache.set(log.nodes, idx)
   }
-  return idx as ReadonlyMap<Id | null, readonly T[]>
+  return idx
+}
+
+const lowerBound = (bucket: readonly Noded[], id: Id): number => {
+  let lo = 0
+  let hi = bucket.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (bucket[mid].id < id) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+const removeFromBucket = (bucket: Noded[], id: Id): void => {
+  const i = lowerBound(bucket, id)
+  if (i < bucket.length && bucket[i].id === id) bucket.splice(i, 1)
+}
+
+const upsertInBucket = (bucket: Noded[], node: Noded): void => {
+  if (bucket.length === 0 || bucket[bucket.length - 1].id < node.id) {
+    bucket.push(node)
+    return
+  }
+  const i = lowerBound(bucket, node.id)
+  if (i < bucket.length && bucket[i].id === node.id) bucket[i] = node
+  else bucket.splice(i, 0, node)
+}
+
+const compactChildrenIndex = (idx: ChildrenIndex): ChildrenIndex => {
+  if (!idx.overrides || idx.overrides.size === 0) return idx
+  const base = new Map(idx.base)
+  for (const [parent, bucket] of idx.overrides) {
+    if (bucket && bucket.length > 0) base.set(parent, bucket)
+    else base.delete(parent)
+  }
+  return { base }
+}
+
+const updateChildrenIndex = (
+  prevIndex: ChildrenIndex,
+  prevNodes: ReadonlyMap<Id, Noded>,
+  nextNodes: ReadonlyMap<Id, Noded>,
+  dropped: readonly Id[] | undefined,
+  landed: readonly Noded[],
+): ChildrenIndex => {
+  const mutableBuckets = new Map<Id | null, Noded[]>()
+  const getMutableBucket = (parent: Id | null): Noded[] => {
+    let bucket = mutableBuckets.get(parent)
+    if (!bucket) {
+      const existing = lookupChildren(prevIndex, parent)
+      bucket = existing ? [...existing] : []
+      mutableBuckets.set(parent, bucket)
+    }
+    return bucket
+  }
+
+  if (dropped) {
+    for (const id of dropped) {
+      const old = prevNodes.get(id)
+      if (old) removeFromBucket(getMutableBucket(old.parent), id)
+    }
+  }
+
+  for (const n of landed) {
+    if (nextNodes.get(n.id) !== n) continue
+    const old = prevNodes.get(n.id)
+    if (old && old.parent !== n.parent) {
+      removeFromBucket(getMutableBucket(old.parent), n.id)
+    }
+    upsertInBucket(getMutableBucket(n.parent), n)
+  }
+
+  if (mutableBuckets.size === 0) return prevIndex
+
+  const overrides = new Map(prevIndex.overrides)
+  for (const [parent, bucket] of mutableBuckets) {
+    if (bucket.length > 0) {
+      overrides.set(parent, bucket)
+    } else if (prevIndex.base.has(parent)) {
+      overrides.set(parent, undefined)
+    } else {
+      overrides.delete(parent)
+    }
+  }
+
+  if (overrides.size === 0) return { base: prevIndex.base }
+  const nextIndex: ChildrenIndex = { base: prevIndex.base, overrides }
+  return overrides.size >= OVERRIDE_COMPACTION_LIMIT ? compactChildrenIndex(nextIndex) : nextIndex
 }
 
 /** Root → id, inclusive; [] for null. */
@@ -109,7 +218,7 @@ export const chain = <T extends Noded>(log: Log<T>, id: Id | null): T[] => {
 export const path = <T extends Noded>(log: Log<T>): T[] => chain(log, log.head)
 /** A parent's children in id order: the versions of a turn; `null` gives the roots, the threads. */
 export const children = <T extends Noded>(log: Log<T>, parent: Id | null): T[] => {
-  const list = childrenIndex(log).get(parent)
+  const list = lookupChildren<T>(childrenIndex(log), parent)
   return list ? [...list] : []
 }
 /** The subtree, the node itself first, in ascending id order. Traverses only the subtree via the adjacency index. */
@@ -118,7 +227,7 @@ const under = <T extends Noded>(log: Log<T>, id: Id): T[] => {
   const idx = childrenIndex(log)
   const out: T[] = [root]
   for (let i = 0; i < out.length; i++) {
-    const kids = idx.get(out[i].id)
+    const kids = lookupChildren<T>(idx, out[i].id)
     if (kids) for (const k of kids) out.push(k)
   }
   if (out.length > 1) out.sort((a, b) => a.id - b.id)
@@ -132,14 +241,14 @@ export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
 const visitSubtree = <T extends Noded>(log: Log<T>, id: Id, visit: (kids: readonly T[]) => void): void => {
   get(log, id)
   const idx = childrenIndex(log)
-  const first = idx.get(id)
+  const first = lookupChildren<T>(idx, id)
   if (!first) return
   const stack: (readonly T[])[] = [first]
   while (stack.length) {
     const kids = stack.pop()!
     visit(kids)
     for (let i = 0; i < kids.length; i++) {
-      const grand = idx.get(kids[i].id)
+      const grand = lookupChildren<T>(idx, kids[i].id)
       if (grand) stack.push(grand)
     }
   }
@@ -178,6 +287,10 @@ export const apply = <T extends Noded>(log: Log<T>, c: Change<T>): Log<T> => {
     if (n.id + 1 > maxNext) maxNext = n.id + 1
   }
   if (c.head !== null && !nodes.has(c.head)) throw missing(c.head)
+  const prevIndex = childrenIndexCache.get(log.nodes)
+  if (prevIndex) {
+    childrenIndexCache.set(nodes, updateChildrenIndex(prevIndex, log.nodes, nodes, c.dropped, landed))
+  }
   return { nodes, head: c.head, next: nextId(maxNext) }
 }
 const write = <T extends Noded>(log: Log<T>, c: Change<T>): Written<T> => [apply(log, c), c]
