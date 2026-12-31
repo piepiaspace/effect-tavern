@@ -194,34 +194,35 @@ export const logStore = <T extends Noded, M extends Filing>(
       }
       const { turns, lastInput, firstInput, last: lastVal, first: firstVal } = storySummary(log, kind === "chat")
       const updateIdx = steps.length
+      const [updated, now] = filed?.quiet ? ["max(updated, ?)", 0] : [nextStoryUpdate, Date.now()]
       steps.push(
         kind === "chat"
           ? onCommitted
             ? rows(
-                `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=? returning updated`,
+                `update story set head=?, next=?, updated=${updated}, turns=?, last_input=?, first_input=? where id=? returning updated`,
                 log.head,
                 log.next,
-                Date.now(),
+                now,
                 turns,
                 lastInput,
                 firstInput,
                 story,
               )
             : run(
-                `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=?`,
+                `update story set head=?, next=?, updated=${updated}, turns=?, last_input=?, first_input=? where id=?`,
                 log.head,
                 log.next,
-                Date.now(),
+                now,
                 turns,
                 lastInput,
                 firstInput,
                 story,
               )
           : run(
-              `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
+              `update story set head=?, next=?, updated=${updated}, turns=?, last_input=? where id=?`,
               log.head,
               log.next,
-              Date.now(),
+              now,
               turns,
               lastInput,
               story,

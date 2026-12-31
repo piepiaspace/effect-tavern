@@ -25,7 +25,7 @@ Open **Settings → Agents**. Each role does several tasks, and each task runs o
 | Narrator | Narrate, Polish |
 | Worldkeeper | Lookup, Settle, Pick notes, Keep notes, Theater |
 | Tavern Author | Chat, Compile card, Sort paragraphs, Review card |
-| Sweep | Name chat, Motif check |
+| Sweep | Name chat, Record chat, Motif check |
 
 To run a task on another model, open its role and pick the task at the top of the page. Thinking effort, the prompt template and additional instructions are set for each task too, beside what its system prompt costs and says. Tools and skills belong to the role and are shared by every task. A story can pick a model and template of its own for its narration under [Writing](/play/); one that picks neither follows the Narrator's **Narrate** task.
 
@@ -57,7 +57,7 @@ Some models need a particular message format to continue a story well. A `Hat` h
 | `narrate.head` | After the setting and before the history |
 | `narrate.turn` | After the history and before the player's input |
 | `narrate.tail` | At the very end of the narration request |
-| `review.head` | After the shared setting in every other task, card authoring included. Agent chats and chat titles use no template |
+| `review.head` | After the shared setting in every other task, card authoring included. Agent chats, chat titles and chat records use no template |
 
 A slot can hold role messages or a tool handshake. When Narrator uses tools to research while writing, it keeps the messages and completed handshakes, skipping any final `assistant` prefill and the template's delivery settings. Researching while writing needs a model with tool calling. On any other model, a turn that writes prose is refused before anything is sent. Direct narration can end with an `assistant` message only when the connection supports prefill.
 

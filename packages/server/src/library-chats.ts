@@ -43,6 +43,7 @@ import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
 import { NoChat, NoStory } from "./errors.ts"
 import { chatBackup, chatMarkdown, type ExportedChat } from "./export-chat.ts"
+import { chatObservations } from "./library-chat-observations.ts"
 import { chatTitles, type Titling } from "./library-chat-titles.ts"
 import type { connections } from "./library-connections.ts"
 import { chatModelsForSession } from "./chat-models.ts"
@@ -105,9 +106,10 @@ export const chatLibrary = ({
   }
   const held = sessionCache<StoryId, Holder>({
     capacity,
-    pinned: (h) => h.gate.pinned,
-    dropped: (h) => h.gate.abort(),
+    pinned: (h) => h.gate.pinned || observations.running(h.id),
+    dropped: (h) => (h.gate.abort(), observations.dropped(h.id)),
   })
+  const observations = chatObservations({ conn, epoch, settled: () => held.evict() })
   /** The opens a `requestId` began, with when each was last seen running. */
   const opening = new Map<string, { holder: Holder; seen: number }>()
 
@@ -186,7 +188,9 @@ export const chatLibrary = ({
       {
         ...session.adapter,
         ended: (_command, end) => {
-          if (end !== "aborted") titles.auto(h)
+          if (end === "aborted") return
+          titles.auto(h)
+          observations.auto(h.id, session)
         },
         run: (command, signal) =>
           logbook
@@ -486,11 +490,11 @@ export const chatLibrary = ({
     backup: chatBackup,
     abort: () => {
       for (const h of holders()) h.gate.abort()
-      Effect.runFork(titles.drop())
+      Effect.runFork(Effect.andThen(titles.drop(), observations.close))
     },
     close: Effect.suspend(() =>
       Effect.forEach(holders(), (h) => h.gate.close, { concurrency: "unbounded", discard: true }),
-    ).pipe(Effect.andThen(titles.drop())),
+    ).pipe(Effect.andThen(Effect.andThen(titles.drop(), observations.close))),
   }
 }
 export type ChatLibrary = ReturnType<typeof chatLibrary>

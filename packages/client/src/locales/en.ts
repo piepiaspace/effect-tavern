@@ -887,7 +887,7 @@ const en: Dict = {
     author: "Tavern Author",
     authorAbout: "Helps write and test cards and manage settings",
     sweep: "Sweep",
-    sweepAbout: "Names chats, checks motifs and makes quick calls",
+    sweepAbout: "Names and records chats, checks motifs and makes quick calls",
     runs: "Runtime",
     effortEconomy: "Lowest",
     effortModel: "Model default",
@@ -971,6 +971,7 @@ const en: Dict = {
       sort: "Sort paragraphs",
       review: "Review card",
       title: "Name chat",
+      observe: "Record chat",
       motifs: "Motif check",
     },
     page: {

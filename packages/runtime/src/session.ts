@@ -139,6 +139,8 @@ export type Filed<C extends FiledCall = Call> = {
   readonly mediaLease?: string
   /** The bodies the change's nodes name (a story's notes, a chat's blobs) and the store may not hold yet, by hash. */
   readonly bodies?: ReadonlyMap<ObjectId, string>
+  /** Written beside the conversation, not by it: its place in the listing stays. */
+  readonly quiet?: true
 }
 /** A story's persistence. Contract: one holder at a time. The store gives a story to one live session, never two at once
  *  (the server's SQLite file: one process holds it, another opens its own); opening a story turns every node a dead run

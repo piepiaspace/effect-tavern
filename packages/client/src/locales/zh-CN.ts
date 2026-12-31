@@ -883,7 +883,7 @@ const zh = {
     author: "创作搭档",
     authorAbout: "协助写卡、试卡与管理设置",
     sweep: "杂务",
-    sweepAbout: "命名对话、检测意象与简短判定",
+    sweepAbout: "命名与记录对话、检测意象与简短判定",
     runs: "运行",
     effortEconomy: "最低强度",
     effortModel: "模型默认",
@@ -967,6 +967,7 @@ const zh = {
       sort: "归类段落",
       review: "审阅卡片",
       title: "命名对话",
+      observe: "记录对话",
       motifs: "意象检测",
     },
     page: {

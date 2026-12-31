@@ -72,6 +72,7 @@ export const WORKS: Record<string, Key> = {
   sort: "agents.does.sort",
   review: "agents.does.review",
   title: "agents.does.title",
+  observe: "agents.does.observe",
   motifs: "agents.does.motifs",
 }
 export const KNOWLEDGE: Record<string, Key> = {

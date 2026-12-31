@@ -5,15 +5,22 @@ import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import { transformForTargetModel, withModelOrigin } from "@effect-tavern/provider/src/transform.ts"
-import { CHAT_WINDOW_STRIDE_TOKENS, effectiveWindowStride, type WindowView } from "./budget.ts"
+import {
+  CHAT_WINDOW_STRIDE_TOKENS,
+  effectiveWindowStride,
+  OBSERVATION_BUDGET_TOKENS,
+  type WindowView,
+} from "./budget.ts"
 import { type ChatInput, type ChatRunSnapshot, type ChatToolCallFact, type ChatTurn } from "./chat.ts"
 import { READ_OUTPUT, resultOfFact } from "./chat-fold.ts"
+import { observationsIn, observationsText } from "./chat-observations.ts"
 import { hatToolName, staged, type Hat } from "./fragment.ts"
 import { DELIVER } from "./hat-messages.ts"
 import { resolveWithTrace, type Layer } from "./layer.ts"
 import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
 import { writingBlocks } from "./request.ts"
+import { retiredWindowRange, selectRetiredSummaries } from "./retired-window.ts"
 import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
 import type { ReadBodies } from "./attachment-cas.ts"
 import { DocumentBuilder, traceForMessage, type DocumentMessage } from "./document-builder.ts"
@@ -61,7 +68,7 @@ export interface ChatRequest {
 }
 
 /** Keep migrated notes beside the text, then all reference material in the user message. */
-const userText = (input: ChatInput, tag?: (a: TextAttachment) => string): string =>
+export const userText = (input: ChatInput, tag?: (a: TextAttachment) => string): string =>
   [input.text, input.note, formatAttachments(input.attachments, tag), formatReferences(input.refs)]
     .filter((s): s is string => !!s?.trim())
     .join("\n\n")
@@ -126,7 +133,7 @@ export const formatChatInput = (input: ChatInput, mode: ChatRunSnapshot["mode"])
 type AssistantPart = Exclude<Extract<Message, { role: "assistant" }>["content"], string>[number]
 type ToolResultPart = Exclude<Extract<Message, { role: "tool" }>["content"], string>[number]
 
-const sent = (call: ChatToolCallFact) => !(call.status === "aborted" && call.input === null)
+export const sent = (call: ChatToolCallFact) => !(call.status === "aborted" && call.input === null)
 
 const turnMessages = (t: ChatTurn, reasoningBack: boolean, tag: (a: TextAttachment) => string): Message[] => {
   const line = userText(t.input, tag)
@@ -203,7 +210,7 @@ export const turnTokens = (t: ChatTurn): number => {
 }
 
 /** The path under the conversation's ceiling: whole turns from a cut on, by the window law of a story's transcript. */
-const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
+export const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
   const entries: TranscriptEntry[] = path.map((t) => ({
     kind: "exchange",
     nodeId: t.id,
@@ -228,7 +235,8 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
 }
 
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
- *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
+ *  cached as `static`); what was observed of the turns that left the window, then the past still in it (cached as `prefix`
+ *  to the last message of the two); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const hat = spec.hat
   const tool = hatToolName(hat)
@@ -275,6 +283,10 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     ...hatDocuments(hat?.narrate?.head, "head", hat, "head"),
   ]
   const { kept, window } = windowed(spec.path, spec.ceiling)
+  // The window is cut before this is read and never by it, so what was observed cannot push turns out.
+  const retired = retiredWindowRange(spec.path, new Set(kept.map((t) => t.id)))
+  const observed = selectRetiredSummaries(observationsIn(retired.nodes), retired, OBSERVATION_BUDGET_TOKENS)
+  const observations = observationsText(observed.items)
   const { provider, model, activeTools, toolSurfaceFingerprint } = spec.run
   const past = pastAttachments(kept, spec.run.mode, spec.readBodies)
   const turnItems = hatDocuments(hat?.narrate?.turn, "turn", hat, "input")
@@ -314,9 +326,22 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
             systemPrompt: spec.systemPrompt,
             cutAfter: window.cut.cutAfter,
             shortened: past.shortened,
+            // by its bytes: one that lands late, or is written again, is another prefix
+            ...(observations && { observations: hashUtf8(observations) }),
           }),
         )
       : undefined
+  const observedItems = observations
+    ? [
+        sourceMessage(
+          { role: "user", content: observations },
+          "history",
+          "context",
+          { kind: "runtime", label: "observations", rawText: observations },
+          "context",
+        ),
+      ]
+    : []
   const pastItems = kept.flatMap((t) =>
     turnMessages(t, !!thinkingPrefix && t.run?.thinkingPrefix === thinkingPrefix, past.tag).map((rawMessage) => {
       const sameLegacy = !t.run?.format && t.run?.provider === spec.run.provider && t.run?.model === spec.run.model
@@ -388,7 +413,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   }
   const all = [
     ...mark(headItems, "static"),
-    ...mark(pastItems, "prefix"),
+    ...mark([...observedItems, ...pastItems], "prefix"),
     ...turnItems,
     ...(lineMessage ? [lineMessage] : []),
     ...tailItems,

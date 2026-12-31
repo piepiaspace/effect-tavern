@@ -5,6 +5,7 @@
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { LLMock, MCPMock } from "@copilotkit/aimock"
+import { OBSERVE_TASK } from "@effect-tavern/runtime/src/agents/builtin.ts"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
@@ -40,12 +41,16 @@ export interface Received {
   readonly format: Format
   readonly body: any
   readonly status: number
-  readonly title: boolean
-  /** Asked outside the conversation, in no line of requests that goes on: a title, and what `alone` says is. */
+  /** Sweep's own, of the chat and not in it: its title, its record. */
+  readonly beside: boolean
+  /** Asked outside the conversation, in no line of requests that goes on: what is `beside` it, and what `alone` says is. */
   readonly alone: boolean
 }
 /** Which requests of a lab, by their body's text, are one-shots beside its conversation. */
 type Alone = (raw: string) => boolean
+
+const titling = (raw: string) => raw.includes(TITLE_TASK.slice(0, 24))
+const observing = (raw: string) => raw.includes(OBSERVE_TASK.slice(0, 24))
 
 export const withLab = (name: string, run: (lab: Lab) => Promise<void>, alone: Alone = () => false) =>
   withTempDir(`e2e-${name}-`, async (dir) => {
@@ -57,8 +62,9 @@ export const withLab = (name: string, run: (lab: Lab) => Promise<void>, alone: A
     })
     const mcp = new MCPMock()
     mock.mount("/mcp", mcp)
-    // A chat's title is asked for beside its first turn, whatever the turn does.
-    mock.on({ predicate: (_req, sent) => !!sent?.raw.includes(TITLE_TASK.slice(0, 24)) }, { content: "Untitled" })
+    // A chat's title is asked for beside its first turn, and its record after a long one, whatever the turns do.
+    mock.on({ predicate: (_req, sent) => !!sent && titling(sent.raw) }, { content: "Untitled" })
+    mock.on({ predicate: (_req, sent) => !!sent && observing(sent.raw) }, { content: '{"observation":""}' })
     await mock.start()
     const lab = labOf(dir, mock, mcp, alone)
     try {
@@ -79,11 +85,11 @@ const labOf = (dir: string, mock: LLMock, mcp: MCPMock, alone: Alone) => {
       if (!format) return []
       const body = entry.requestBody ?? entry.body
       const raw = JSON.stringify(body)
-      const title = raw.includes(TITLE_TASK.slice(0, 24))
-      return [{ format, body, status: entry.response.status, title, alone: title || alone(raw) }]
+      const beside = titling(raw) || observing(raw)
+      return [{ format, body, status: entry.response.status, beside, alone: beside || alone(raw) }]
     })
   /** The conversation's own requests, in the order they arrived. */
-  const turns = () => received().filter((r) => !r.title)
+  const turns = () => received().filter((r) => !r.beside)
 
   /** A library opened on the lab's file and served, then both closed: called again, the app starts cold. */
   const boot = async (

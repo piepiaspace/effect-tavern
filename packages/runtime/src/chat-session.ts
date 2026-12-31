@@ -30,6 +30,7 @@ import {
   type ChatStreamEvent,
 } from "./chat-protocol.ts"
 import { chatBodies, externalizeInput, type ChatBodies } from "./attachment-cas.ts"
+import type { ObservationSlice } from "./chat-observe.ts"
 import { formatChatInput } from "./chat-request.ts"
 import { inheritedOf, type ChatModels } from "./chat-run-settings.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
@@ -391,6 +392,19 @@ export const makeChatSession = ({
       )
     })
 
+  /** What was observed of `slice`, put on its last turn while every turn it was read from stands as it was. Quiet: the
+   *  revision stays, so a line being written against it still goes, and a run in flight keeps the request it left with.
+   *  False: the turns have changed or gone, and nothing is written. */
+  const observe = ({ path, turns, anchor }: ObservationSlice, text: string): boolean => {
+    if (path.some((t) => inner.log.nodes.get(t.id) !== t)) return false
+    inner.commit(Log.amend(inner.log, anchor, { observation: { text, nodeIds: turns.map((t) => t.id) } }), {
+      node: anchor,
+      calls: [],
+      quiet: true,
+    })
+    return true
+  }
+
   /** What {} runs on now: Agent's chat work as it is set. A playground has nothing of its own until its player picks. */
   const inherited = (): ChatInherited => {
     try {
@@ -422,6 +436,7 @@ export const makeChatSession = ({
     deliver,
     patchSettings,
     inherited,
+    observe,
     prepare,
     prepared,
     resumed,
