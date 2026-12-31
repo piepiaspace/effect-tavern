@@ -5,7 +5,7 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider"
 import { experimental_decide, Experimental_DecisionRefusalError, type Experimental_DecisionModel } from "ai"
 import { Effect, Schema } from "effect"
 import { observedError } from "./call.ts"
-import { providerFetch, type CompileOptions, type Fetch } from "./connection.ts"
+import { fetchFor, providerFetch, SESSION_HEADER, type CompileOptions, type Fetch } from "./connection.ts"
 import { decisionUrl, type DecisionConnection, type DecisionFormat } from "./decision.ts"
 import { causes, modelError, readFault, type ModelError, type Usage } from "./fault.ts"
 import { observe } from "./exchange.ts"
@@ -231,7 +231,9 @@ export const compileNativeDecision = (
   const headers = c.headers ? { ...c.headers } : undefined
   const fixed = [s.value, ...headerSecrets(headers)]
   const secrets = o.secrets ? () => [...fixed, ...o.secrets!()] : () => fixed
-  const fetch = providerFetch({ proxy: c.proxy, headers }, { ...o, secrets })
+  const baseFetch = o.fetch ?? fetchFor({ proxy: c.proxy })
+  const session = new Headers(headers).get(SESSION_HEADER) ?? o.session ?? crypto.randomUUID()
+  const defaultFetch = providerFetch({ proxy: c.proxy, headers }, { ...o, session, secrets, fetch: baseFetch })
   const url = decisionUrl(c)
   return {
     modelId: c.model.trim(),
@@ -241,7 +243,13 @@ export const compileNativeDecision = (
         return Effect.tryPromise({
           try: async (abortSignal) => {
             const wire = wireQuestions(questions, c.format === "openrouter" ? bothSides : undefined)
-            const sent = routeFetch(exchange ? exchange.wrap(fetch) : fetch, url)
+            const fetch = exchange
+              ? providerFetch(
+                  { proxy: c.proxy, headers },
+                  { ...o, session, secrets, fetch: exchange.wrap(baseFetch, { bodyRedacted: true }) },
+                )
+              : defaultFetch
+            const sent = routeFetch(fetch, url)
             const model = nativeModel(c, s, c.format === "systemone" ? unwrapResult(sent) : sent)
             const r = await experimental_decide({ model, state, questions: wire.questions, abortSignal, ...options })
             exchange?.finish(JSON.stringify(r.answers, null, 2))

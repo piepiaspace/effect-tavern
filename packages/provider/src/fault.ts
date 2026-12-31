@@ -125,14 +125,21 @@ const CREDENTIALS: readonly [RegExp, string][] = [
   [/\beyJ[\w-]{8,}(?:\.[\w-]{8,}){2}/g, MASK],
 ]
 
-export const hasCredential = (text: string): boolean => CREDENTIALS.some(([re]) => text.search(re) !== -1)
+/** Fast prefix pre-filter covering all `CREDENTIALS` patterns and the bare Bearer/Basic fallback in `mask`. */
+const MASK_PREFIX_RE =
+  /authorization|api-key|cookie|sk[-_]|rk_|aiza|gsk_|xai-|gh[pos]_|github_pat_|xox[abpr]-|[?&](?:key|api_?key|token|access_token|sig(?:nature)?)=|:\/\/|eyj|(?:bearer|basic)\s/i
+
+export const hasCredential = (text: string): boolean =>
+  Boolean(text) && MASK_PREFIX_RE.test(text) && CREDENTIALS.some(([re]) => text.search(re) !== -1)
 
 /** Diagnostic fragments may have lost the header name. Leave ordinary phrases like "basic training" alone. */
-export const mask = (text: string): string =>
-  CREDENTIALS.reduce((s, [re, to]) => s.replace(re, to), text).replace(
+export const mask = (text: string): string => {
+  if (!text || !MASK_PREFIX_RE.test(text)) return text
+  return CREDENTIALS.reduce((s, [re, to]) => s.replace(re, to), text).replace(
     /\b((?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+)(?=[\w+~/-]{8})(?:[A-Za-z][a-z]*[A-Z]|[A-Za-z]*[\d_+/=~-])[\w.+~/-]*=*/g,
     "$1****",
   )
+}
 
 type Fields = Record<string, unknown>
 const fields = (v: unknown): v is Fields => typeof v === "object" && v !== null

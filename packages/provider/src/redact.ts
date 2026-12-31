@@ -72,33 +72,48 @@ export const replaceKnownSecretsInJson = <T>(
   return walk(value) as T
 }
 
-/** High-confidence unvaulted secret formats safe to scan over roleplay prose. Never matches generic words ("密码",
- *  "令牌", "sk-learn", "bearer", "token=...") or short strings. */
-const OUTBOUND_SECRET_PATTERNS: readonly RegExp[] = [
-  // PEM private keys
-  /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/g,
-  // Anthropic API keys / OAuth / admin tokens
-  /(?<![A-Za-z0-9_+/-])sk-ant-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g,
-  // OpenAI project / service-account / admin keys
-  /(?<![A-Za-z0-9_+/-])sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
-  // OpenRouter keys
-  /(?<![A-Za-z0-9_+/-])sk-or-v1-[a-f0-9]{32,}(?![A-Za-z0-9_-])/gi,
-  // Classic OpenAI keys with T3BlbkFJ marker, or long pure-alnum sk- keys (no hyphens, so "sk-learn" never matches)
-  /(?<![A-Za-z0-9_+/-])sk-(?:[A-Za-z0-9]{20,}T3BlbkFJ[A-Za-z0-9]{20,}|[A-Za-z0-9]{32,})(?![A-Za-z0-9_-])/g,
-  // Google / Gemini API keys
-  /(?<![A-Za-z0-9_+/-])AIza[0-9A-Za-z_-]{30,}(?![A-Za-z0-9_-])/g,
-  // Groq / xAI / Hugging Face
-  /(?<![A-Za-z0-9_+/-])(?:gsk|hf)_[A-Za-z0-9]{20,}(?![A-Za-z0-9_-])/g,
-  /(?<![A-Za-z0-9_+/-])xai-[A-Za-z0-9]{20,}(?![A-Za-z0-9_-])/g,
-  // GitHub tokens
-  /(?<![A-Za-z0-9_+/-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,})(?![A-Za-z0-9_-])/g,
-  // Slack tokens
-  /(?<![A-Za-z0-9_+/-])xox[abprs]-[A-Za-z0-9-]{20,}(?![A-Za-z0-9_-])/g,
-  // AWS access key IDs
-  /(?<![A-Za-z0-9_+/-])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9_-])/g,
-  // Stripe live/test keys
-  /(?<![A-Za-z0-9_+/-])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}(?![A-Za-z0-9_-])/g,
-]
+/** Lightweight literal-prefix pre-filter covering every branch of `COMBINED_SECRET_PATTERN`.
+ *  Any string matching a secret pattern must contain one of these ASCII prefixes (which JSON.stringify never escapes),
+ *  so non-matching bodies and string leaves skip both JSON parsing and full pattern matching. */
+const SECRET_PREFIX_RE =
+  /-----BEGIN |sk-(?:ant-|proj-|svcacct-|admin-|[A-Za-z0-9]{20})|[sS][kK]-[oO][rR]-[vV]1-|AIza|(?:gsk|hf)_|xai-|gh[pousr]_|github_pat_|xox[abprs]-|A[KS]IA|(?:sk|rk)_(?:live|test)_/
+
+/** High-confidence unvaulted secret formats combined into a single alternation pass safe to scan over roleplay prose.
+ *  Never matches generic words ("密码", "令牌", "sk-learn", "bearer", "token=...") or short strings. */
+const COMBINED_SECRET_PATTERN = new RegExp(
+  [
+    // PEM private keys
+    "-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
+    "(?<![A-Za-z0-9_+/-])(?:" +
+      [
+        // Anthropic API keys / OAuth / admin tokens
+        "sk-ant-[A-Za-z0-9_-]{16,}",
+        // OpenAI project / service-account / admin keys
+        "sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}",
+        // OpenRouter keys (case-insensitive)
+        "[sS][kK]-[oO][rR]-[vV]1-[a-fA-F0-9]{32,}",
+        // Classic OpenAI keys with T3BlbkFJ marker, or long pure-alnum sk- keys (no hyphens, so "sk-learn" never matches)
+        "sk-(?:[A-Za-z0-9]{20,}T3BlbkFJ[A-Za-z0-9]{20,}|[A-Za-z0-9]{32,})",
+        // Google / Gemini API keys
+        "AIza[0-9A-Za-z_-]{30,}",
+        // Groq / Hugging Face
+        "(?:gsk|hf)_[A-Za-z0-9]{20,}",
+        // xAI
+        "xai-[A-Za-z0-9]{20,}",
+        // GitHub tokens
+        "gh[pousr]_[A-Za-z0-9]{20,}",
+        "github_pat_[A-Za-z0-9_]{22,}",
+        // Slack tokens
+        "xox[abprs]-[A-Za-z0-9-]{20,}",
+        // AWS access key IDs
+        "(?:AKIA|ASIA)[0-9A-Z]{16}",
+        // Stripe live/test keys
+        "(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
+      ].join("|") +
+      ")(?![A-Za-z0-9_-])",
+  ].join("|"),
+  "g",
+)
 
 /** Long base64 blobs and data URIs skipped during pattern matching so binary payloads and signatures are never altered.
  *  Standard base64 `[A-Za-z0-9+/=]` has no `-` or `_`, so lengths >= 100 never collide with `sk-ant-...` / `AIza...`.
@@ -106,33 +121,38 @@ const OUTBOUND_SECRET_PATTERNS: readonly RegExp[] = [
 const BASE64_SKIP = /data:[^;,\s]+;base64,[A-Za-z0-9+/=_-]+|[A-Za-z0-9+/=]{100,}|[A-Za-z0-9+/=_-]{256,}/g
 
 const applyPatterns = (slice: string): string => {
-  let out = slice
-  for (const pattern of OUTBOUND_SECRET_PATTERNS) {
-    pattern.lastIndex = 0
-    if (pattern.test(out)) {
-      pattern.lastIndex = 0
-      out = out.replace(pattern, SECRET_MASK)
-    }
-  }
-  return out
+  if (!SECRET_PREFIX_RE.test(slice)) return slice
+  COMBINED_SECRET_PATTERN.lastIndex = 0
+  return slice.replace(COMBINED_SECRET_PATTERN, SECRET_MASK)
 }
 
 /** Replace high-confidence unvaulted secrets in plain text while leaving long base64 runs intact. */
 export const redactSecretPatterns = (text: string): string => {
-  if (!text) return text
+  if (!text || !SECRET_PREFIX_RE.test(text)) return text
   BASE64_SKIP.lastIndex = 0
   let match = BASE64_SKIP.exec(text)
   if (!match) return applyPatterns(text)
   let out = ""
   let cursor = 0
+  let changed = false
   while (match) {
-    if (match.index > cursor) out += applyPatterns(text.slice(cursor, match.index))
+    if (match.index > cursor) {
+      const slice = text.slice(cursor, match.index)
+      const next = applyPatterns(slice)
+      if (next !== slice) changed = true
+      out += next
+    }
     out += match[0]
     cursor = match.index + match[0].length
     match = BASE64_SKIP.exec(text)
   }
-  if (cursor < text.length) out += applyPatterns(text.slice(cursor))
-  return out
+  if (cursor < text.length) {
+    const slice = text.slice(cursor)
+    const next = applyPatterns(slice)
+    if (next !== slice) changed = true
+    out += next
+  }
+  return changed ? out : text
 }
 
 /** Redact known vault secrets (min length 8) and high-confidence unvaulted patterns from outbound text. */
@@ -156,17 +176,37 @@ const isOpaqueDataObject = (obj: Record<string, unknown>): boolean =>
 
 const isBase64DataUri = (s: string): boolean => /^data:[^;,\s]+;base64,[A-Za-z0-9+/=_-]+$/.test(s)
 
+/** Whether `JSON.stringify(s)` escapes any character in `s` (quotes, backslash, ASCII control chars, or surrogates). */
+const needsJsonEscape = (s: string): boolean => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c === 34 || c === 92 || c < 32 || (c >= 0xd800 && c <= 0xdfff)) return true
+  }
+  return false
+}
+
 /** Redact an outbound model HTTP request body (JSON string, with plain-text fallback).
  *  Skips opaque binary/image/attachment payloads and thinking signatures, never modifies JSON structure,
  *  and returns the exact input string untouched when nothing needed redaction. */
 export const redactOutboundBody = (body: string, secrets: Iterable<string | undefined>): string => {
   if (!body) return body
   const known = prepareSecrets(secrets, MIN_OUTBOUND_SECRET_LENGTH)
+  const activeKnown: string[] = []
+  for (const secret of known) {
+    if (body.includes(secret)) {
+      activeKnown.push(secret)
+    } else if (needsJsonEscape(secret)) {
+      const escaped = JSON.stringify(secret).slice(1, -1)
+      if (escaped !== secret && body.includes(escaped)) activeKnown.push(secret)
+    }
+  }
+  const hasPatternCandidate = SECRET_PREFIX_RE.test(body)
+  if (activeKnown.length === 0 && !hasPatternCandidate) return body
   const redactString = (s: string): string => {
     if (!s || isBase64DataUri(s)) return s
     let out = s
-    for (const secret of known) if (out.includes(secret)) out = out.replaceAll(secret, SECRET_MASK)
-    return redactSecretPatterns(out)
+    for (const secret of activeKnown) if (out.includes(secret)) out = out.replaceAll(secret, SECRET_MASK)
+    return hasPatternCandidate ? redactSecretPatterns(out) : out
   }
   const trimmed = body.trimStart()
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {

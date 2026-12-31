@@ -195,7 +195,7 @@ export const bind = (c: Connection, o?: CompileOptions): Model => {
   return {
     connection: c.id,
     format: c.format,
-    model: compile(c, exchange ? { ...o, fetch: exchange.wrap(o?.fetch ?? fetchFor(c)) } : o),
+    model: compile(c, exchange ? { ...o, fetch: exchange.wrap(o?.fetch ?? fetchFor(c), { bodyRedacted: true }) } : o),
     ...(exchange && { exchange }),
     tools: caps.tools,
     prefill: caps.prefill,

@@ -190,3 +190,103 @@ test("bind and decision connections redact outbound request bodies while keeping
   assert.ok(!decisionSeen[0].body.includes(otherVaultSecret))
   assert.ok(decisionSeen[0].body.includes("state holds ****"))
 })
+
+test("redacts JSON-escaped vault secrets with quotes, backslashes, and newlines, plus case-insensitive OpenRouter keys", () => {
+  const multilineSecret = 'line1\n"quoted"\\slash\r\tline2'
+  const uppercaseOrKey = "SK-OR-V1-0123456789ABCDEF0123456789ABCDEF"
+  const raw = JSON.stringify({
+    messages: [{ role: "user", content: `secret=${multilineSecret} and key=${uppercaseOrKey}` }],
+  })
+  // Raw JSON contains the escaped form, not the unescaped multiline secret.
+  assert.equal(raw.includes(multilineSecret), false)
+  const redacted = redactOutboundBody(raw, [multilineSecret])
+  const parsed = JSON.parse(redacted) as { messages: Array<{ content: string }> }
+  assert.equal(parsed.messages[0].content, "secret=**** and key=****")
+
+  // Plain-text (non-JSON) fallback still redacts unescaped multiline secrets.
+  const plain = `plain text with ${multilineSecret} end`
+  assert.equal(redactOutboundBody(plain, [multilineSecret]), "plain text with **** end")
+})
+
+test("leaves base64 false-positive prefixes inside images, signatures, and inline blobs byte-intact and verbatim", () => {
+  const imageWithPrefixes =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ" +
+    "AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz0123456" +
+    "AKIAIOSFODNN7EXAMPLE" +
+    "A".repeat(80)
+  const signatureWithPrefixes =
+    "Eq0BCkgIARABGAI" + "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" + "B".repeat(120)
+  const dataUri = `data:image/png;base64,${imageWithPrefixes}`
+
+  const raw = JSON.stringify({
+    messages: [
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "ordinary thoughts", signature: signatureWithPrefixes },
+          { type: "redacted_thinking", data: signatureWithPrefixes },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: imageWithPrefixes } },
+          { type: "image_url", image_url: { url: dataUri } },
+          { inlineData: { mimeType: "image/png", data: imageWithPrefixes } },
+          { thoughtSignature: signatureWithPrefixes },
+          { type: "text", text: `inline blob ${imageWithPrefixes} ok` },
+        ],
+      },
+    ],
+  })
+  // Even though prefixes appear inside opaque/base64 fields and trigger the slow path,
+  // nothing is altered and the exact original string is returned verbatim without re-serialization.
+  const origStringify = JSON.stringify
+  let stringifyCalls = 0
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+    stringifyCalls++
+    return origStringify(...args)
+  }) as typeof JSON.stringify
+  try {
+    const out = redactOutboundBody(raw, ["vault-secret-not-present-12345"])
+    assert.equal(out, raw)
+    assert.equal(stringifyCalls, 0)
+  } finally {
+    JSON.stringify = origStringify
+  }
+})
+
+test("fast-path pre-filter skips JSON.parse and JSON.stringify on clean payloads", () => {
+  const chunk =
+    "The lantern swayed gently over the cobbled harbor street while sk-learn and password prose passed by. ".repeat(50)
+  const cleanPayload = JSON.stringify({
+    model: "claude-sonnet-4-5",
+    messages: Array.from({ length: 100 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Turn ${i}: ${chunk}`,
+    })),
+  })
+  const secrets = Array.from({ length: 10 }, (_, i) => `vault-secret-token-${i}-abcdefghij123456`)
+
+  const origParse = JSON.parse
+  const origStringify = JSON.stringify
+  let parseCalls = 0
+  let stringifyCalls = 0
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCalls++
+    return origParse(...args)
+  }) as typeof JSON.parse
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+    stringifyCalls++
+    return origStringify(...args)
+  }) as typeof JSON.stringify
+  try {
+    const out = redactOutboundBody(cleanPayload, secrets)
+    assert.equal(out, cleanPayload)
+    assert.equal(parseCalls, 0, "clean payload must not call JSON.parse")
+    assert.equal(stringifyCalls, 0, "clean payload must not call JSON.stringify")
+  } finally {
+    JSON.parse = origParse
+    JSON.stringify = origStringify
+  }
+})

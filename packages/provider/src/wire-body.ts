@@ -16,15 +16,17 @@ interface Content {
 }
 /** Neighbours of one role as one content: Gemini's turns alternate, and @ai-sdk/google writes each message as its own
  *  (a tool's result, then the player's word sent while it ran). */
-const alternating = (contents: readonly Content[]): Content[] => {
+const alternating = (contents: readonly Content[]): readonly Content[] => {
+  let merged = false
   const out: Content[] = []
   for (const c of contents) {
     const last = out.at(-1)
-    if (last && last.role === c.role && Array.isArray(last.parts) && Array.isArray(c.parts))
+    if (last && last.role === c.role && Array.isArray(last.parts) && Array.isArray(c.parts)) {
       out[out.length - 1] = { ...last, parts: [...last.parts, ...c.parts] }
-    else out.push(c)
+      merged = true
+    } else out.push(c)
   }
-  return out
+  return merged ? out : contents
 }
 /** Gemini answers 400 to a function call that follows neither a user's turn nor a function's response. */
 const openedByUser = (contents: readonly Content[]): readonly Content[] => {
@@ -35,11 +37,15 @@ const openedByUser = (contents: readonly Content[]): readonly Content[] => {
 const gemini = (body: Body, headers: Headers): Body => {
   const off = headers.get(GEMINI_CACHE_OFF_HEADER) === "off"
   headers.delete(GEMINI_CACHE_OFF_HEADER)
-  if (!Array.isArray(body["contents"])) return body
+  const rawContents = body["contents"]
+  if (!Array.isArray(rawContents)) return body
+  const nextContents = openedByUser(alternating(rawContents))
+  const addCacheOff = off && !("cache_control" in body)
+  if (nextContents === rawContents && !addCacheOff) return body
   return {
     ...body,
-    contents: openedByUser(alternating(body["contents"])),
-    ...(off && !("cache_control" in body) && { cache_control: { mode: "off" } }),
+    ...(nextContents !== rawContents && { contents: nextContents }),
+    ...(addCacheOff && { cache_control: { mode: "off" } }),
   }
 }
 
@@ -50,20 +56,24 @@ interface AnthropicMessage {
 /** Claude's first message is the user's, and a request that holds a tool's call declares tools: one that offers none
  *  declares those its past called and lets none be called. */
 const anthropic = (body: Body): Body => {
-  if (!Array.isArray(body["messages"])) return body
-  const messages = body["messages"] as readonly AnthropicMessage[]
-  const called = messages.flatMap(({ content }) =>
-    Array.isArray(content) ? content.flatMap((b) => (b?.type === "tool_use" ? [b.name as string] : [])) : [],
-  )
+  const rawMessages = body["messages"]
+  if (!Array.isArray(rawMessages)) return body
+  const messages = rawMessages as readonly AnthropicMessage[]
+  const needsOpening = messages[0]?.role === "assistant"
   const offers = Array.isArray(body["tools"]) && body["tools"].length > 0
+  const called = offers
+    ? []
+    : messages.flatMap(({ content }) =>
+        Array.isArray(content) ? content.flatMap((b) => (b?.type === "tool_use" ? [b.name as string] : [])) : [],
+      )
+  if (!needsOpening && called.length === 0) return body
   return {
     ...body,
-    ...(messages[0]?.role === "assistant" && { messages: [{ role: "user", content: OPENING }, ...messages] }),
-    ...(called.length > 0 &&
-      !offers && {
-        tools: [...new Set(called)].map((name) => ({ name, input_schema: { type: "object" } })),
-        tool_choice: { type: "none" },
-      }),
+    ...(needsOpening && { messages: [{ role: "user", content: OPENING }, ...messages] }),
+    ...(called.length > 0 && {
+      tools: [...new Set(called)].map((name) => ({ name, input_schema: { type: "object" } })),
+      tool_choice: { type: "none" },
+    }),
   }
 }
 
@@ -79,7 +89,10 @@ export const bodyFetch = (format: Format, inner: Fetch): Fetch => {
     if (typeof body === "string") {
       try {
         const parsed: unknown = JSON.parse(body)
-        if (parsed && typeof parsed === "object") body = JSON.stringify(rule(parsed as Body, headers))
+        if (parsed && typeof parsed === "object") {
+          const next = rule(parsed as Body, headers)
+          if (next !== parsed) body = JSON.stringify(next)
+        }
       } catch {
         /* non-JSON body: pass through untouched */
       }

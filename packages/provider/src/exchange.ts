@@ -1,7 +1,7 @@
 // One observer belongs to one stage invocation. The SDK can retry a fetch, and tools can run further steps.
 import type { Fetch } from "./connection.ts"
 import { causes, httpFacts, mask, rawError, readFault, type Fault } from "./fault.ts"
-import { headerSecrets, replaceKnownSecrets } from "./redact.ts"
+import { headerSecrets, MIN_OUTBOUND_SECRET_LENGTH, replaceKnownSecrets } from "./redact.ts"
 
 export type Exchange =
   | { kind: "request"; url: string; body?: string }
@@ -24,8 +24,12 @@ export function observe(
       /* An observer cannot change a model call. */
     }
   }
-  const clean = (text: string) =>
-    mask(replaceKnownSecrets(text, extraSecrets ? [...fixedCredentials, ...extraSecrets()] : fixedCredentials))
+  const allSecrets = () => (extraSecrets ? [...fixedCredentials, ...extraSecrets()] : fixedCredentials)
+  const clean = (text: string) => mask(replaceKnownSecrets(text, allSecrets()))
+  const cleanRedactedBody = (text: string) => {
+    const shortSecrets = allSecrets().filter((s) => s.length > 0 && s.length < MIN_OUTBOUND_SECRET_LENGTH)
+    return mask(shortSecrets.length ? replaceKnownSecrets(text, shortSecrets) : text)
+  }
   let request: object = {}
   let at = 0
   let status: number | undefined
@@ -83,7 +87,7 @@ export function observe(
     return fault
   }
   const wrap =
-    (inner: Fetch): Fetch =>
+    (inner: Fetch, options?: { readonly bodyRedacted?: boolean }): Fetch =>
     async (input, init) => {
       request = {}
       active = true
@@ -94,12 +98,15 @@ export function observe(
       lastUrl = undefined
       fault = undefined
       const req = input instanceof Request ? input : undefined
-      const body = typeof init?.body === "string" ? init.body : req?.body ? await req.clone().text() : undefined
+      const initBody = typeof init?.body === "string" ? init.body : undefined
+      const body = initBody ?? (req?.body ? await req.clone().text() : undefined)
       lastUrl = clean(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
       emit({
         kind: "request",
         url: lastUrl,
-        ...(body !== undefined && { body: clean(body) }),
+        ...(body !== undefined && {
+          body: options?.bodyRedacted && initBody !== undefined ? cleanRedactedBody(body) : clean(body),
+        }),
       })
       try {
         const response = await inner(input, init)

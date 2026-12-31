@@ -3,9 +3,10 @@ import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import { bind, type Trace } from "../src/connection.ts"
 import { fake } from "../src/fake.ts"
-import { CallCadenceRef, zoned } from "../src/cache.ts"
+import { CallCadenceRef, GEMINI_CACHE_OFF_HEADER, zoned } from "../src/cache.ts"
 import { replyText, stream, text, type Message } from "../src/call.ts"
 import { wire } from "../src/messages.ts"
+import { bodyFetch } from "../src/wire-body.ts"
 
 /** A breakpoint as compileCache (cache.ts) writes it for Anthropic: what wire() carries through. */
 const breakpoint = <M extends Message>(m: M, ttl?: "1h"): M => ({
@@ -342,4 +343,92 @@ test("a call's cache reaches each vendor as compiled: Gemini's cache_control see
       assert.doesNotMatch(observedBodies[0], /"zone"/)
     }
   }
+})
+
+test("bodyFetch skips JSON.stringify when Gemini or Anthropic bodies need no rewriting", async () => {
+  const send = async (
+    format: "gemini" | "anthropic",
+    rawBody: string,
+    headers?: Record<string, string>,
+  ): Promise<{ body: string; headers: Headers; stringifyCalls: number }> => {
+    let seenBody = ""
+    let seenHeaders = new Headers()
+    const wrapped = bodyFetch(format, async (_input, init) => {
+      seenBody = typeof init?.body === "string" ? init.body : ""
+      seenHeaders = new Headers(init?.headers)
+      return new Response("{}", { status: 200 })
+    })
+    const origStringify = JSON.stringify
+    let stringifyCalls = 0
+    JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+      stringifyCalls++
+      return origStringify(...args)
+    }) as typeof JSON.stringify
+    try {
+      await wrapped("https://example.test", { method: "POST", headers, body: rawBody })
+    } finally {
+      JSON.stringify = origStringify
+    }
+    return { body: seenBody, headers: seenHeaders, stringifyCalls }
+  }
+
+  // Gemini: clean alternating turns, cache on -> zero JSON.stringify, exact verbatim body.
+  const cleanGemini = JSON.stringify({
+    contents: [
+      { role: "user", parts: [{ text: "hi" }] },
+      { role: "model", parts: [{ text: "hello" }] },
+      { role: "user", parts: [{ text: "next" }] },
+    ],
+  })
+  const r1 = await send("gemini", cleanGemini)
+  assert.equal(r1.stringifyCalls, 0)
+  assert.equal(r1.body, cleanGemini)
+
+  // Gemini: adjacent same-role turns -> merged and re-serialized.
+  const adjacentGemini = JSON.stringify({
+    contents: [
+      { role: "user", parts: [{ text: "a" }] },
+      { role: "user", parts: [{ text: "b" }] },
+    ],
+  })
+  const r2 = await send("gemini", adjacentGemini)
+  assert.equal(r2.stringifyCalls, 1)
+  assert.deepEqual(JSON.parse(r2.body), {
+    contents: [{ role: "user", parts: [{ text: "a" }, { text: "b" }] }],
+  })
+
+  // Gemini: cache off without existing cache_control -> adds cache_control and strips internal header.
+  const r3 = await send("gemini", cleanGemini, { [GEMINI_CACHE_OFF_HEADER]: "off" })
+  assert.equal(r3.stringifyCalls, 1)
+  assert.equal(r3.headers.has(GEMINI_CACHE_OFF_HEADER), false)
+  assert.deepEqual(JSON.parse(r3.body).cache_control, { mode: "off" })
+
+  // Gemini: cache off when cache_control already exists -> strips header, skips JSON.stringify.
+  const withCacheControl = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: "hi" }] }],
+    cache_control: { mode: "off" },
+  })
+  const r4 = await send("gemini", withCacheControl, { [GEMINI_CACHE_OFF_HEADER]: "off" })
+  assert.equal(r4.stringifyCalls, 0)
+  assert.equal(r4.headers.has(GEMINI_CACHE_OFF_HEADER), false)
+  assert.equal(r4.body, withCacheControl)
+
+  // Anthropic: clean user-first request with no tool_use -> zero JSON.stringify, exact verbatim body.
+  const cleanAnthropic = JSON.stringify({
+    messages: [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "hello" },
+    ],
+  })
+  const r5 = await send("anthropic", cleanAnthropic)
+  assert.equal(r5.stringifyCalls, 0)
+  assert.equal(r5.body, cleanAnthropic)
+
+  // Anthropic: assistant-first request -> prepends opening user turn and re-serializes.
+  const assistantFirst = JSON.stringify({
+    messages: [{ role: "assistant", content: "greeting" }],
+  })
+  const r6 = await send("anthropic", assistantFirst)
+  assert.equal(r6.stringifyCalls, 1)
+  assert.equal(JSON.parse(r6.body).messages[0].role, "user")
 })
