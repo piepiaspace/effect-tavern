@@ -14,6 +14,7 @@ type Step = { sql: string; required?: string; params?: Param[]; mode: "exec" | "
 const call = (body: Step | { mode: "batch" | "read-batch"; steps: Step[] }): any => {
   const x = new XMLHttpRequest()
   x.open("POST", "/__db", false)
+  x.setRequestHeader("Content-Type", "application/json")
   const text = JSON.stringify(body, (_k, v) =>
     typeof v === "bigint" ? Number(v) : typeof v === "boolean" ? Number(v) : v,
   )

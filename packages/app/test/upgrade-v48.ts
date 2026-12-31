@@ -329,6 +329,7 @@ export function checkV48(send: (body: string) => string) {
     status = 200
     responseText = ""
     open() {}
+    setRequestHeader() {}
     send(body: string) {
       modes.push(JSON.parse(body).mode)
       this.responseText = send(body)

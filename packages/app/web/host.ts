@@ -99,7 +99,11 @@ const tavernHost: Host = {
   // of the file once the player has chosen, however long that took.
   save: async (file, name) => {
     // as bytes: WebKit hands a custom scheme's handler no body at all for a Blob
-    const r = await page(`/__save?name=${encodeURIComponent(name)}`, { method: "POST", body: await file.arrayBuffer() })
+    const r = await page(`/__save?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: await file.arrayBuffer(),
+    })
     if (!r.ok) throw new Error((await r.text()).trim() || `The file could not be saved (${r.status}).`)
     let out: { saved?: boolean; error?: string }
     try {

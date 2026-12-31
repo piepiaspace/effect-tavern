@@ -308,7 +308,9 @@ func save(t *testing.T, name, body string, pick func(path, name string) (string,
 		}
 		return pick(path, name)
 	}
-	serveSave(rec, httptest.NewRequest(http.MethodPost, "/__save?name="+name, strings.NewReader(body)))
+	req := httptest.NewRequest(http.MethodPost, "/__save?name="+name, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	serveSave(rec, req)
 	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 

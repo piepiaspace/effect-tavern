@@ -77,15 +77,24 @@ func TestMediaPutVerifiesTheHash(t *testing.T) {
 	if w := call("PUT", "/__media/"+hash+".png", bytes); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
 		t.Errorf("PUT to a typed name: %d %q", w.Code, w.Header().Get("Allow"))
 	}
-	// an opaque origin (a sandboxed frame) writes nothing, a hash that is right or not
-	if w := call("PUT", "/__media/"+hashOf("x"), "x", "Origin", "null"); w.Code != 403 {
-		t.Errorf("a sandbox's put: %d", w.Code)
+	// an opaque or non-app origin (a sandboxed frame or external site) writes nothing, a hash that is right or not
+	for _, hdr := range [][]string{
+		{"Origin", "null"},
+		{"Origin", "https://evil.example"},
+		{"Origin", "mygo://localhost", "Sec-Fetch-Site", "cross-site"},
+	} {
+		if w := call("PUT", "/__media/"+hashOf("x"), "x", hdr...); w.Code != 403 {
+			t.Errorf("a non-app put (%v): %d", hdr, w.Code)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(root, hashOf("x")[:2], hashOf("x"))); err == nil {
 		t.Error("a sandbox's put was kept")
 	}
-	if w := call("PUT", "/__media/"+hashOf("y"), "y", "Origin", "mygo://localhost"); w.Code != 204 {
+	if w := call("PUT", "/__media/"+hashOf("y"), "y", "Origin", "mygo://localhost", "Sec-Fetch-Site", "same-origin"); w.Code != 204 {
 		t.Errorf("the page's put with its origin: %d", w.Code)
+	}
+	if w := call("PUT", "/__media/"+hashOf("z"), "z", "Origin", "https://mygo.localhost", "Sec-Fetch-Site", "same-origin"); w.Code != 204 {
+		t.Errorf("Android page's put with its origin: %d", w.Code)
 	}
 }
 
@@ -187,6 +196,12 @@ func TestMediaGC(t *testing.T) {
 	}
 	if code := gc(`{"hashes":["`+a+`"]}`, "Origin", "null"); code != 403 {
 		t.Fatalf("a sandbox's gc: %d", code)
+	}
+	if code := gc(`{"hashes":["`+a+`"]}`, "Origin", "https://evil.example"); code != 403 {
+		t.Fatalf("an external origin's gc: %d", code)
+	}
+	if code := gc(`{"hashes":["`+a+`"]}`, "Origin", "mygo://localhost", "Sec-Fetch-Site", "cross-site"); code != 403 {
+		t.Fatalf("a cross-site gc: %d", code)
 	}
 	if code := gc("not json"); code != 400 {
 		t.Fatalf("not json: %d", code)

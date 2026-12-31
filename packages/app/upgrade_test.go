@@ -36,7 +36,9 @@ func TestUpgradeV48(t *testing.T) {
 	scanner.Buffer(nil, 16<<20)
 	for scanner.Scan() {
 		w := httptest.NewRecorder()
-		serveDB(w, httptest.NewRequest("POST", "/__db", bytes.NewReader(scanner.Bytes())))
+		req := httptest.NewRequest("POST", "/__db", bytes.NewReader(scanner.Bytes()))
+		req.Header.Set("Content-Type", "application/json")
+		serveDB(w, req)
 		if _, err := w.Body.WriteTo(replies); err != nil {
 			t.Fatal(err)
 		}

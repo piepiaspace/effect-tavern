@@ -130,9 +130,9 @@ func refuseMethod(w http.ResponseWriter, allow string) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
 
-// fromSandbox: a request whose Origin is the opaque one, as a sandboxed frame's would be. The page's own requests
-// carry its origin or none.
-func fromSandbox(r *http.Request) bool { return r.Header.Get("Origin") == "null" }
+// fromSandbox reports whether a media write came from outside the app's own page (an opaque "null" origin from a
+// sandboxed frame, an external origin, or a cross-site fetch).
+func fromSandbox(r *http.Request) bool { return !isAppOrigin(r) }
 
 func mediaGet(w http.ResponseWriter, r *http.Request, hash, mime string) {
 	root, err := mediaRoot()

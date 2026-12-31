@@ -9,6 +9,7 @@ import (
 	"embed"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -27,6 +28,60 @@ var dist embed.FS
 func external(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && !strings.HasSuffix(u.Hostname(), ".localhost")
+}
+
+// isAppOrigin reports whether r came from the app's own page (mygo://localhost, or https://mygo.localhost on Android).
+// Some WebViews omit Origin or Sec-Fetch-Site on same-origin requests, so absent headers are allowed, while any present
+// header naming another origin or fetch site (including opaque "null" from a sandboxed frame) is rejected.
+func isAppOrigin(r *http.Request) bool {
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "mygo://localhost" && origin != "https://mygo.localhost" {
+		return false
+	}
+	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	return true
+}
+
+// requireAppPost guards native mutation endpoints (/__db, /__db/reset, /__save): only POST from the app's own page
+// carrying the expected non-safelisted Content-Type is accepted, so cross-origin simple requests from sandboxed frames
+// or external pages are refused.
+func requireAppPost(w http.ResponseWriter, r *http.Request, wantContentType string) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return false
+	}
+	if !isAppOrigin(r) {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != wantContentType {
+		http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
+}
+
+func appProtocolHandler(files http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/__db":
+			serveDB(w, r)
+		case "/__db/reset":
+			serveDBReset(w, r)
+		case "/__save":
+			serveSave(w, r)
+		default:
+			// the cards' bundle files (media.go), for the page and its sandboxed frames alike
+			if strings.HasPrefix(r.URL.Path, mediaPrefix) {
+				serveMedia(w, r)
+				return
+			}
+			files.ServeHTTP(w, r)
+		}
+	}
 }
 
 // phone: the two targets whose app is one full-screen window the system puts in the background and may end there.
@@ -50,23 +105,7 @@ func main() {
 	mygo.App.SetLanguages("en", "zh-CN")
 	web, _ := fs.Sub(dist, "dist")
 	files := protocol.FileServer(web)
-	protocol.HandleFunc("mygo", func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/__db":
-			serveDB(w, r)
-		case "/__db/reset":
-			serveDBReset(w, r)
-		case "/__save":
-			serveSave(w, r)
-		default:
-			// the cards' bundle files (media.go), for the page and its sandboxed frames alike
-			if strings.HasPrefix(r.URL.Path, mediaPrefix) {
-				serveMedia(w, r)
-				return
-			}
-			files.ServeHTTP(w, r)
-		}
-	})
+	protocol.HandleFunc("mygo", appProtocolHandler(files))
 	mygo.Use(fetch.New(fetchOptions()))
 	// what the page asks of the host beyond its files: the clipboard, appearance, locale, and unified updater (web/host.ts, tavernHost)
 	mygo.Bind(Host{})

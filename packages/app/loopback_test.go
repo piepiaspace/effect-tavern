@@ -410,7 +410,7 @@ func TestLoopbackBesideTheLibrary(t *testing.T) {
 	defer closeDB()
 	db := func(sql string) string {
 		w := httptest.NewRecorder()
-		serveDB(w, httptest.NewRequest("POST", "/__db", strings.NewReader(sql)))
+		serveDB(w, newDBRequest(sql))
 		if w.Code != 200 {
 			t.Errorf("/__db %d %s", w.Code, w.Body.String())
 		}

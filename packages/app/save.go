@@ -68,6 +68,9 @@ type saveOutcome struct {
 }
 
 func serveSave(w http.ResponseWriter, r *http.Request) {
+	if !requireAppPost(w, r, "application/octet-stream") {
+		return
+	}
 	name := cleanName(r.URL.Query().Get("name"))
 	if name == "" {
 		http.Error(w, "The export has no file name to be saved under.", http.StatusBadRequest)

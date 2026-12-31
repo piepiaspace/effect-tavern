@@ -99,7 +99,7 @@ export const showFailure = (what: Failure, error: unknown): void => {
       }
       btn.disabled = true
       btn.textContent = words.resetting
-      void fetch("/__db/reset", { method: "POST" })
+      void fetch("/__db/reset", { method: "POST", headers: { "Content-Type": "application/json" } })
         .then(async (res) => {
           if (!res.ok) throw new Error(await res.text())
           location.reload()
