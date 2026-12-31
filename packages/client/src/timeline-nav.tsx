@@ -93,7 +93,7 @@ export const TimelineDock = (props: {
         onClick={props.onHead}
       >
         <span class="tl-head-dot" aria-hidden="true" />
-        <span>HEAD</span>
+        <span>{t("timeline.currentBadge")}</span>
       </Tip>
       <Tip
         label={props.overview ? t("timeline.actualSize") : t("timeline.overview")}
