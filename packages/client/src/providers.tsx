@@ -59,6 +59,7 @@ import { pendingTable } from "./pending.ts"
 import { decision, defaultProxy, nameTable, providers, secrets } from "./library.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.tsx"
+import { openProviderSetup } from "./provider-setup.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
 import { wide } from "./viewport.ts"
@@ -498,7 +499,37 @@ export const Providers = (props: Pane) => {
               </Show>
             }
           >
-            <Show when={currentLlm()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
+            <Show
+              when={currentLlm()?.id}
+              keyed
+              fallback={
+                <>
+                  <Show when={!wide()}>
+                    <header class="detail-header">
+                      <ToList label={props.backLabel} onBack={props.onBack} />
+                      <h2>{t("providers.providers")}</h2>
+                    </header>
+                  </Show>
+                  <div class="empty">
+                    <div class="flex flex-col items-center gap-3 p-6 rounded-card bg-alpha-1 text-center">
+                      <span class="text-body text-ink-2">{t("providers.none")}</span>
+                      <div class="flex flex-wrap justify-center gap-2">
+                        <button
+                          type="button"
+                          class="btn primary"
+                          onClick={() => openProviderSetup({ onAdded: props.onPick })}
+                        >
+                          {t("providers.guidedSetup")}
+                        </button>
+                        <button type="button" class="btn" onClick={() => openAddLlm()}>
+                          <Plus aria-hidden="true" /> <span>{t("providers.addCustom")}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              }
+            >
               {(id) => (
                 <ProviderDetail
                   id={id}

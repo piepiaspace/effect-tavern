@@ -19,6 +19,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
+import { ProviderSetupDialog } from "./provider-setup.tsx"
 import { CommandPalette } from "./command-palette.tsx"
 import { Confirm } from "./controls.tsx"
 import { AppToasts } from "./toast.tsx"
@@ -487,6 +488,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
         }}
       />
       <ImportCardDialog />
+      <ProviderSetupDialog />
       <UpdateDialog />
       <Confirm />
       <AppToasts />

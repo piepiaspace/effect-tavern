@@ -22,7 +22,7 @@ import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
 import { catalogTitle, galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
-import { openSettings } from "./settings-navigation.ts"
+import { missingModelLabel, openMissingModel } from "./provider-readiness.ts"
 import { PageBack } from "./page-back.tsx"
 import {
   begin as beginStory,
@@ -36,7 +36,7 @@ import {
   type CardTab,
 } from "./pages.ts"
 import { activeStoryMatchesCard, card } from "./card-view.ts"
-import { stories } from "./library.ts"
+import { providers, stories } from "./library.ts"
 import { namesInPlay, narration as narrationAtom } from "./play-choices.ts"
 import { openPlaySheet } from "./play-sheet.tsx"
 import { log, working } from "./turn-state.ts"
@@ -335,9 +335,9 @@ export const CardPage = () => {
                 <button
                   type="button"
                   class="self-start py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
-                  onClick={() => openSettings("agents", NARRATOR, "narrate")}
+                  onClick={() => openMissingModel({ agent: NARRATOR, work: "narrate" })}
                 >
-                  {t("app.chooseModel")}
+                  {t(missingModelLabel(read(providers)()))}
                 </button>
               </Show>
               <Size label={t("card.prompt")} value={`~${compact.format(c().tokens.head)} ${t("card.tokens")}`} full />

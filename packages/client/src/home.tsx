@@ -14,9 +14,11 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Import, Next, Prev, Workshop } from "./icons.tsx"
+import { Import, Next, Plugs, Prev, Workshop } from "./icons.tsx"
 import { open, showCard } from "./pages.ts"
-import { cards } from "./library.ts"
+import { cards, providers } from "./library.ts"
+import { anyModel } from "./provider-readiness.ts"
+import { openProviderSetup } from "./provider-setup.tsx"
 import { tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
@@ -38,6 +40,7 @@ let booted = false
 export const Home = () => {
   const reveal = !booted
   const shelf = read(cards)
+  const providerList = read(providers)
   const strip = read(tabs)
   const tabId = () => strip().active
   const [pulse, setPulse] = createSignal(0)
@@ -184,6 +187,19 @@ export const Home = () => {
               }
             >
               <div class="home-first">
+                <Show when={!anyModel(providerList())}>
+                  <button
+                    type="button"
+                    class="home-card"
+                    onPointerEnter={onCardHover}
+                    onClick={runCard(() => openProviderSetup())}
+                  >
+                    <span class="home-card-icon" aria-hidden="true">
+                      <Plugs />
+                    </span>
+                    <span class="home-card-label">{t("app.goProviders")}</span>
+                  </button>
+                </Show>
                 <button
                   type="button"
                   class="home-card"

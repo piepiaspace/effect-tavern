@@ -622,6 +622,16 @@ const fixtures: FixtureEntry[] = [
   // only when told
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],
   ["test/home.tsx", (s) => `home stage, drafts and visibility rules pass, in ${s.length} requests`, [FINE]],
+  [
+    "test/provider-setup.tsx",
+    (s) => `zero-provider routing and guided setup work on desktop, in ${s.length} writes`,
+    ["--window-size=1280,800", FINE],
+  ],
+  [
+    "test/provider-setup.tsx",
+    (s) => `zero-provider routing and guided setup work as a sheet on mobile, in ${s.length} writes`,
+    ["--window-size=390,844", COARSE],
+  ],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
   // the mechanism answers a mouse and only idles on a touch screen (viewport.ts `hovers`): once on each
   [

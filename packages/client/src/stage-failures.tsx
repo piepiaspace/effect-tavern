@@ -11,27 +11,32 @@ import type { Call } from "./inspect.ts"
 import { t } from "./i18n.ts"
 import { Warning } from "./icons.tsx"
 import { childrenByParent } from "./reading-line.ts"
+import { missingModelLabel, openMissingModel } from "./provider-readiness.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
 import { isSettlingNode, stageNames, working } from "./turn-state.ts"
 import { AnalyzeKey } from "./chat-fault.tsx"
 import { analyze } from "./chat-pages.ts"
-import { stories } from "./library.ts"
+import { providers, stories } from "./library.ts"
 import { notify } from "./toast.ts"
 import { registry } from "./atom.ts"
 import { req } from "./route.ts"
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 
-/** The button into the setting a failure's next step is in: the task with no model, else the providers. */
-const Go = (props: { task?: TaskRef }) => (
-  <button
-    type="button"
-    class="go"
-    onClick={() => (props.task ? openSettings("agents", props.task.agent, props.task.work) : openSettings("providers"))}
-  >
-    {t(props.task ? "app.chooseModel" : "app.goProviders")}
-  </button>
-)
+/** The button into the setting a failure's next step is in: guided setup when no provider has models, the task with no
+ *  model when models exist, else the providers. */
+const Go = (props: { task?: TaskRef }) => {
+  const providerList = read(providers)
+  return (
+    <button
+      type="button"
+      class="go"
+      onClick={() => (props.task ? openMissingModel(props.task) : openSettings("providers"))}
+    >
+      {t(props.task ? missingModelLabel(providerList()) : "app.goProviders")}
+    </button>
+  )
+}
 /** The way to have a story's failed node looked into. `label`: its name where a turn may show several. */
 export const Analyze = (props: { node: NodeId; label?: string }) => (
   <AnalyzeKey

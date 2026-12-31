@@ -38,11 +38,11 @@ import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
-import { agents, preparing } from "./library.ts"
+import { agents, preparing, providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import { narration as narrationAtom } from "./play-choices.ts"
-import { openSettings } from "./settings-navigation.ts"
+import { missingModelLabel, openMissingModel } from "./provider-readiness.ts"
 import { log, working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
@@ -62,6 +62,7 @@ export const Composer = () => {
   const keys = () => view()?.layer?.format ?? []
   /** The narration's task while it has no model and the next line would be narrated. A word beside the box: it sends. */
   const roles = read(agents)
+  const providerList = read(providers)
   const narration = read(narrationAtom)
   const unset = () => {
     const plan = view()?.plan
@@ -272,12 +273,8 @@ export const Composer = () => {
               {(task) => (
                 <TrayItem>
                   <div class="strip-line">
-                    <button
-                      type="button"
-                      class="setup"
-                      onClick={() => openSettings("agents", task().agent, task().work)}
-                    >
-                      {t("app.chooseModel")}
+                    <button type="button" class="setup" onClick={() => openMissingModel(task())}>
+                      {t(missingModelLabel(providerList()))}
                     </button>
                   </div>
                 </TrayItem>

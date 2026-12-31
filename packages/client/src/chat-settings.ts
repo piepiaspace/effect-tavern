@@ -1,6 +1,5 @@
 // The free chat's Run settings as its composer (chat-composer.tsx) and its drawer (chat-run-settings.tsx) both read and
 // write them, what an unset one inherits (chat-connection.ts), and where a missing model is picked.
-import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatMode as Mode, ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createSignal, onCleanup } from "solid-js"
@@ -12,6 +11,8 @@ import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import { change, held, running } from "./chat-state.ts"
 import { t } from "./i18n.ts"
 import { agents, providers } from "./library.ts"
+import { anyModel } from "./provider-readiness.ts"
+import { openProviderSetup } from "./provider-setup.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, conversationOf, draftKeyOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
@@ -34,13 +35,12 @@ export const offerModels = (open: () => void) => {
     if (menu === open) menu = undefined
   })
 }
-/** Whether a provider in use lists a model to pick. */
-export const anyModel = (list: readonly Provider[]) => list.some((p) => p.enabled && p.models.length > 0)
+export { anyModel }
 /** To where the model this conversation lacks is picked: an Agent's with none of its own is the author's, every other
- *  is the conversation's, on its composer; with none to pick from, to the providers. */
+ *  is the conversation's, on its composer; with none to pick from, to the guided provider setup. */
 export const chooseModel = () => {
   const { mode, model } = settingsHere()
-  if (!anyModel(registry.get(providers))) openSettings("providers")
+  if (!anyModel(registry.get(providers))) openProviderSetup()
   else if (mode === "agent" && !model) openSettings("agents", AUTHOR, "chat")
   else menu?.()
 }

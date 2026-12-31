@@ -35,9 +35,10 @@ import {
 } from "./prompt-tree-state.ts"
 import { PromptTrial } from "./prompt-trial.tsx"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
+import { missingModelLabel, openMissingModel } from "./provider-readiness.ts"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
-import { cards, cardTitle, hats, nameTable, packs, routed, stories } from "./library.ts"
+import { cards, cardTitle, hats, nameTable, packs, providers, routed, stories } from "./library.ts"
 import { PIPELINE_STAGES } from "@effect-tavern/runtime/src/plan.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
@@ -48,8 +49,7 @@ const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {
   resident_permanent: "promptTree.resPermanent",
   delivered_this_turn: "promptTree.resThisTurn",
 }
-
-/** Where an entry stands in this request: locked, left out, or how it is there. */
+const openNarrate = () => openMissingModel({ agent: NARRATOR, work: "narrate" })
 const residencyLabel = (r: ResourceEntryView) =>
   t(r.unlockedLayer === 0 ? "promptTree.resLocked" : RESIDENCY_STATUS[r.residencyStatus])
 const ALERT_TONE: Record<string, string> = { warn: "bg-warn-soft text-warn", error: "bg-danger-soft text-danger" }
@@ -508,7 +508,7 @@ export const PromptTreePage = () => {
                 <button
                   type="button"
                   class={{ "pt-conn": true, warn: isNone() }}
-                  onClick={() => openSettings("agents", NARRATOR, "narrate")}
+                  onClick={() => (isNone() ? openNarrate() : openSettings("agents", NARRATOR, "narrate"))}
                 >
                   <Show
                     when={!isNone()}
@@ -612,8 +612,8 @@ export const PromptTreePage = () => {
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
-                    <button type="button" class="btn sm" onClick={() => openSettings("agents", NARRATOR, "narrate")}>
-                      {t("app.chooseModel")}
+                    <button type="button" class="btn sm" onClick={openNarrate}>
+                      {t(missingModelLabel(providers()))}
                     </button>
                   </div>
                 </Show>
