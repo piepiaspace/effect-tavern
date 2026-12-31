@@ -101,6 +101,7 @@ const en: Dict = {
   },
   digest: {
     docs: "Read the guide",
+    conversations: "Looked back over chats",
     catalog: "Looked up actions",
     configRead: "Read settings",
     configPropose: "Drafted a change",
@@ -131,6 +132,8 @@ const en: Dict = {
     docsList: "Browsing the guide",
     docsSearch: "Searching the guide",
     docsRead: "Reading the guide",
+    conversationSearch: "Searching past chats",
+    conversationRead: "Reading a past chat",
     catalogSearch: "Finding operations",
     catalogInspect: "Reading operation notes",
     configRead: "Reading settings",

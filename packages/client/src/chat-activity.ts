@@ -88,6 +88,8 @@ const VERB_OF_OP: Readonly<Record<string, Key>> = {
   "docs.list": "trace.docsList",
   "docs.search": "trace.docsSearch",
   "docs.read": "trace.docsRead",
+  "conversation.search": "trace.conversationSearch",
+  "conversation.read": "trace.conversationRead",
   "catalog.search": "trace.catalogSearch",
   "catalog.inspect": "trace.catalogInspect",
   "config.read": "trace.configRead",
@@ -169,14 +171,17 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         ...(Array.isArray(o["pages"]) && { result: count("trace.pages", o["pages"].length) }),
       }
     case "docs_search":
+    case "conversation_search":
       return {
         orb: "searching",
-        verb: "trace.docsSearch",
+        verb: call.name === "docs_search" ? "trace.docsSearch" : "trace.conversationSearch",
         object: str(i["query"]),
         ...(Array.isArray(o["hits"]) && { result: count("trace.hits", o["hits"].length) }),
       }
     case "docs_read":
       return { orb: "searching", verb: "trace.docsRead", object: str(o["title"]) ?? str(i["id"]) }
+    case "conversation_read":
+      return { orb: "searching", verb: "trace.conversationRead", object: str(o["title"]) }
     case "catalog_search":
       return {
         orb: "searching",
@@ -403,6 +408,8 @@ const DONE: Readonly<Record<string, Key>> = {
   docs_list: "digest.docs",
   docs_search: "digest.docs",
   docs_read: "digest.docs",
+  conversation_search: "digest.conversations",
+  conversation_read: "digest.conversations",
   catalog_search: "digest.catalog",
   catalog_inspect: "digest.catalog",
   config_read: "digest.configRead",

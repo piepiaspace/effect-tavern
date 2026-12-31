@@ -168,6 +168,12 @@ test("every tool the assistant is given is said in words, never by its wire name
     if (!effects.spendsModel) assert.ok(opVerb(name), name)
 })
 
+test("a search of past chats says what was looked for and how much came back, a reading the chat's own name", () => {
+  const found = describe(call("conversation_search", { query: "灯塔" }, { hits: [{}, {}] }), names)
+  assert.deepEqual([found.object, found.result], ["灯塔", { key: "trace.hits", params: { n: 2 } }])
+  assert.equal(describe(call("conversation_read", { conversation: 3 }, { title: "结局" }), names).object, "结局")
+})
+
 test("a script and catalog_inspect summarize ops as localized verb keys, capped at one", () => {
   const ran = describe(
     call(

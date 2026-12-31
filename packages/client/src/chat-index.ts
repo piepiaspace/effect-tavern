@@ -42,6 +42,8 @@ const BATCHABLE = new Set([
   "docs_read",
   "cards_read",
   "docs_search",
+  "conversation_search",
+  "conversation_read",
   "cards_validate",
   "cards_unroll",
   "attachments_read",

@@ -105,6 +105,8 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   docs_list: Read,
   docs_read: Read,
   docs_search: Clue,
+  conversation_search: Clue,
+  conversation_read: Chat,
   catalog_search: Clue,
   catalog_inspect: List,
   config_read: Sliders,

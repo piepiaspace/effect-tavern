@@ -48,7 +48,13 @@ const Hits = (props: { items: readonly Rec[] }) => (
     <For each={props.items}>
       {(hit) => (
         <li>
-          <strong>{str(hit["heading"]) || str(hit["title"]) || str(hit["name"]) || str(hit["id"])}</strong>
+          <strong>
+            {str(hit["heading"]) ||
+              str(hit["title"]) ||
+              str(hit["name"]) ||
+              str(hit["id"]) ||
+              ("conversation" in hit && t("chat.untitled"))}
+          </strong>
           <Show when={str(hit["heading"]) && str(hit["title"])}>
             <span class="where">{str(hit["title"])}</span>
           </Show>

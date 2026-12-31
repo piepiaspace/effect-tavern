@@ -100,6 +100,7 @@ const zh = {
   },
   digest: {
     docs: "查阅了手册",
+    conversations: "翻阅了过往对话",
     catalog: "查看了操作说明",
     configRead: "读取了设置",
     configPropose: "拟定了修改",
@@ -130,6 +131,8 @@ const zh = {
     docsList: "翻看手册目录",
     docsSearch: "搜索手册",
     docsRead: "阅读手册",
+    conversationSearch: "搜索过往对话",
+    conversationRead: "翻阅过往对话",
     catalogSearch: "查找可用操作",
     catalogInspect: "查看操作说明",
     configRead: "读取设置",
