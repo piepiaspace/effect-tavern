@@ -98,10 +98,6 @@
   flex: 1;
 }
 /* Expand a scroll or carousel clip box so elevated children (--shadow-1 / --shadow-2: 16px inline, 10px top, 22px bottom) never clip. */
-.scroll-bleed {
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
-  padding: var(--space-3) var(--space-4) var(--space-5);
-}
 .carousel-bleed {
   margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
   padding-block: var(--space-3) var(--space-5);
@@ -250,16 +246,7 @@
 /* The three surfaces words are written on. A name: a heading until it is touched (`Name`). A manuscript: open prose with
    no box (`Manuscript`). A field: everything else, one recipe whatever its element. A bare face inside another field
    sets the three tokens to transparent. */
-:is(
-  .field,
-  .input-box,
-  .field-well,
-  .select-face,
-  .stepper-group,
-  .name-chip,
-  .polish-test-editor,
-  .invocation-menu input
-) {
+:is(.field, .input-box, .field-well, .select-face, .name-chip, .polish-test-editor, .invocation-menu input) {
   background: var(--field);
   box-shadow: inset 0 0 0 1px var(--field-line);
   outline: none;
@@ -731,29 +718,6 @@ p.warn {
   }
 }
 
-.stepper-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-  height: var(--control-lg);
-  padding-inline: var(--space-1);
-  border-radius: var(--radius);
-  > .icon {
-    border-radius: var(--radius-sm);
-  }
-}
-.stepper-input {
-  width: 3.5rem;
-  height: 100%;
-  text-align: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font-size: var(--text-field);
-  outline: none;
-}
 .switch {
   flex: none;
   width: 42px;

@@ -82,7 +82,6 @@ import {
   SearchField,
   SecretInput,
   Segment,
-  Stepper,
   Switch,
   Tick,
 } from "../src/controls.tsx"
@@ -270,8 +269,6 @@ const [searchProbe, setSearchProbe] = createSignal("")
 const [stream, setStream] = createSignal(false)
 const [take, setTake] = createSignal<"original" | "polished">("polished")
 const [tickOn, setTickOn] = createSignal(false)
-const [warmth, setWarmth] = createSignal(15)
-let stepped = 15
 let deleted = 0
 let picked = "openai"
 let delivered = "text"
@@ -371,7 +368,6 @@ render(
       <Tick on={tickOn()} onFlip={() => (setTickOn((v) => !v), (ticked = !ticked))}>
         模拟模型读取
       </Tick>
-      <Stepper label="好感度" value={warmth()} min={-100} max={100} onChange={(n) => (setWarmth(n), (stepped = n))} />
       <footer class="actions">
         <Settlement
           node={{
@@ -484,7 +480,7 @@ const run = async () => {
     .snapshot()
     .filter((e) => !e.offPage)
     .map((e) => e.label)
-  for (const l of ["接口格式", "正文交付", "流式输出", "模拟模型读取", "好感度", "侧栏宽度"])
+  for (const l of ["接口格式", "正文交付", "流式输出", "模拟模型读取", "侧栏宽度"])
     check(labels.includes(l), `${l} is missing from the snapshot: ${labels.join(" | ")}`)
 
   // Disabled Swipe (desktop canvas layout): invisible to agent and ignores touch strokes (enabled Swipe is in swipe.tsx).
@@ -513,7 +509,7 @@ const run = async () => {
   check(closes === 0, `a stroke on a swipe that is off does nothing (${closes})`)
   offPage()
 
-  // Core @ui-sdk controls: Menu, Segment, icon Segment, Switch, disabled Menu, Tick, Stepper.
+  // Core @ui-sdk controls: Menu, Segment, icon Segment, Switch, disabled Menu, Tick.
   const set = await agent.act({
     steps: [
       { ref: "接口格式", action: "setValue", args: ["Gemini"] },
@@ -521,11 +517,10 @@ const run = async () => {
       { ref: "设置分区", action: "setValue", args: ["写作包"] },
       { ref: "流式输出", action: "setChecked", args: [true] },
       { ref: "模拟模型读取", action: "setChecked", args: [true] },
-      { ref: "好感度", action: "setValue", args: [16] },
     ],
   })
   check(
-    set.ok && picked === "gemini" && delivered === "tool" && section === "b" && flipped && ticked && stepped === 16,
+    set.ok && picked === "gemini" && delivered === "tool" && section === "b" && flipped && ticked,
     `core controls: ${set.error?.message}`,
   )
   const lockedEntry = agent.snapshot().find((e) => e.label === "锁定格式")
