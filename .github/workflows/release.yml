@@ -302,12 +302,18 @@ jobs:
         run: |
           tail -n +2 dist/release.txt > notes.md
           # the app's own update files live in the one rolling release app-updates (updates.url in packages/app/mygo.json)
-          mkdir updates
+          mkdir -p updates
           for f in dist/effect-tavern-*.tar.gz dist/*.delta; do if [ -e "$f" ]; then mv "$f" updates/; fi; done
           cp dist/update-*.json updates/
           # the manifests stay here too for apps before 0.12, which read the latest v* release; drop the cp above and
           # move them once no install older than 0.12 is left
-          gh release create "$GITHUB_REF_NAME" dist/* --notes-file notes.md
+          # a rerun finds the release its first attempt made, and fills it again
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --notes-file notes.md
+          fi
       # archives and deltas first, the manifests last, so an app never reads a manifest whose files are missing; then
       # keep the latest archive (the next build makes its 1 delta from it, matching updates.deltas in mygo.json) and only this version's deltas
       - name: App updates
@@ -321,18 +327,18 @@ jobs:
           current=${GITHUB_REF_NAME#v}
           gh release view app-updates --json assets -q '.assets[].name' > names
           keep=$(sed -n 's/^effect-tavern-\([0-9.]*\)-[a-z].*\.tar\.gz$/\1/p' names | sort -uV | tail -1)
-          to_delete=()
           while read -r n; do
             case $n in
               *.delta) v=${n#*-to-}; v=${v%%-*}; [ "$v" = "$current" ] && continue ;;
               *.tar.gz) v=${n#effect-tavern-}; v=${v%%-*}; echo "$keep" | grep -qx "$v" && continue ;;
               *) continue ;;
             esac
-            to_delete+=("$n")
+            # one at a time: GitHub answers 500 to parallel deletes on one release. A file left behind is only clutter,
+            # and the next release sweeps it, so it never fails this one
+            gh release delete-asset app-updates "$n" -y < /dev/null ||
+              { sleep 5; gh release delete-asset app-updates "$n" -y < /dev/null; } ||
+              echo "::warning::app-updates still holds $n"
           done < names
-          if [ "${#to_delete[@]}" -gt 0 ]; then
-            printf '%s\0' "${to_delete[@]}" | xargs -0 -n 1 -P 8 -I {} gh release delete-asset app-updates "{}" -y
-          fi
 
   docker:
     needs: [publish]
