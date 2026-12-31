@@ -184,7 +184,7 @@ const Detail = (props: { server: ExternalMcpServer; backLabel: string | undefine
       <div class="detail-scroll scroller">
         <div class="flex flex-col gap-2">
           <div class="block-title">
-            <h3>{t("externalMcp.url")}</h3>
+            <h2>{t("externalMcp.url")}</h2>
             <Show when={props.server.header || proxyTag()}>
               <div class="right">
                 <Show when={props.server.header}>{(h) => <span class="tag clip">{h()}</span>}</Show>
@@ -215,7 +215,7 @@ const Detail = (props: { server: ExternalMcpServer; backLabel: string | undefine
         </div>
         <div class="flex flex-col gap-2">
           <div class="block-title">
-            <h3>{t("externalMcp.key")}</h3>
+            <h2>{t("externalMcp.key")}</h2>
           </div>
           <div class="row">
             <Menu
@@ -284,7 +284,7 @@ const Tools = (props: {
   return (
     <Collapsible class="flex flex-col" defaultOpen aria-busy={asking() ? "true" : undefined}>
       <div class="block-title">
-        <h3>{t("externalMcp.tools")}</h3>
+        <h2>{t("externalMcp.tools")}</h2>
         <Show when={countText(props.server)}>
           {(n) => <span class="text-footnote text-ink-3 tabular-nums">{n()}</span>}
         </Show>

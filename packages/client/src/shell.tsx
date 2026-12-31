@@ -25,7 +25,7 @@ import { AppToasts } from "./toast.tsx"
 import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
-import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Swatch, Tree } from "./icons.tsx"
+import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Status, Swatch, Tree } from "./icons.tsx"
 import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
@@ -36,17 +36,17 @@ import { Sidebar } from "./side.tsx"
 import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
 import { card } from "./card-view.ts"
 import { cards, cardTitle, stories } from "./library.ts"
-import { page, tabs } from "./tab-state.ts"
+import { page } from "./tab-state.ts"
 import { kindOf } from "./stage-sync.ts"
-import { StripTab } from "./shell-tab.tsx"
+import { ShellTabs } from "./shell-tab.tsx"
 import { path } from "./reading-line.ts"
-import { add } from "./tabs.ts"
 import { DockKey } from "./frontend/dock-drawer.tsx"
 import { FaultsKey } from "./frontend/faults-key.tsx"
 import { bare, StageCapsule, StageKey } from "./frontend/stage-chrome.tsx"
 import { StoryAttachmentsKey } from "./session-attachments.tsx"
 import { companionWidth } from "./workshop-companion.tsx"
 import { close, open } from "./pages.ts"
+import { SkipLink } from "./skip-link.tsx"
 import { t } from "./i18n.ts"
 
 const FOLDED = "side-folded"
@@ -99,7 +99,6 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const shelf = read(cards)
   const lib = read(stories)
   const line = read(path)
-  const strip = read(tabs)
   const portraits = activePortraits
   // ── the sidebar's fold, float and width (fold.ts for the arithmetic) ──
   const wasFolded = stored(FOLDED) === "true"
@@ -276,8 +275,10 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <FaultsKey small={keys.small} />
     </>
   )
+  const mainTargetId = () => (pg() === "settings" ? "settings-main" : "main-content")
   return (
     <>
+      <SkipLink target={mainTargetId()} />
       <Show when={wide()}>
         {/* a minimal stage puts it out of sight, not away: the palette's and the sidebar's shortcuts live in it */}
         <header class="shell-top" data-tucked={bare() ? "true" : undefined}>
@@ -304,12 +305,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             </Tip>
             {/* the tabs (tabs.ts): equal-width; the icon is the route (the page on the stage), the text is where the tab
               is (card › story, card, or 主页); another tab clicked switches to it, the active one does nothing */}
-            <For each={strip().list} keyed={(x) => x.id}>
-              {(x) => <StripTab tab={x()} />}
-            </For>
-            <Tip label={t("side.newTab")} class="icon sm" onClick={() => void add()}>
-              <Plus />
-            </Tip>
+            <ShellTabs />
           </Show>
           <span class="top-end">
             <CommandPalette onToggleSidebar={toggle} sidebarFolded={bare() ? !peek() : folded()} />
@@ -360,9 +356,11 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               onDock={dockFromEdge}
             />
           </Show>
-          <section
+          <main
+            id="main-content"
             class="stage-card"
             aria-label={t("side.stage")}
+            tabindex={-1}
             style={{ "--companion": `min(${companionWidth()}px, 52%)` }}
           >
             <Show
@@ -470,7 +468,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               </StageCapsule>
             </Show>
             <div class="peek-scrim" aria-hidden="true" />
-          </section>
+          </main>
         </div>
       </div>
       <Show when={!wide()}>

@@ -147,7 +147,7 @@ export const Settlement = (props: { node: Node }) => {
   return (
     <Show when={!isSettlingNode(props.node.id)}>
       <Show when={narratesAgain(props.node)}>
-        <aside class="settlement">
+        <aside class="settlement" aria-label={t(stageNames.narrate)}>
           <Warning aria-hidden="true" />
           <div class="body">
             <p>{t(stageNames.narrate)}</p>
@@ -185,7 +185,7 @@ export const Settlement = (props: { node: Node }) => {
               (stage !== "lookup" || !narratesAgain(props.node))
             }
           >
-            <aside class="settlement">
+            <aside class="settlement" aria-label={stageLabel(stage)}>
               <Warning aria-hidden="true" />
               <div class="body">
                 <p>{stageLabel(stage)}</p>

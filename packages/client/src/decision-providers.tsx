@@ -206,7 +206,7 @@ export const DecisionProviderDetail = (props: {
           <div class="detail-scroll scroller">
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.apiKey")}</h3>
+                <h2>{t("providers.apiKey")}</h2>
               </div>
               <div
                 class="row"
@@ -256,7 +256,7 @@ export const DecisionProviderDetail = (props: {
 
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.apiUrl")}</h3>
+                <h2>{t("providers.apiUrl")}</h2>
                 <div class="right">
                   <span class="text-footnote text-ink-3 truncate">
                     {DECISION_FORMATS[x().format].name}
@@ -285,7 +285,7 @@ export const DecisionProviderDetail = (props: {
 
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.models")}</h3>
+                <h2>{t("providers.models")}</h2>
                 <Show when={x().models.length > 1}>
                   <Tip
                     class="icon sm"

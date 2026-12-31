@@ -20,6 +20,39 @@
   text-overflow: ellipsis;
 }
 
+.skip-link {
+  position: fixed;
+  top: -100vh;
+  left: 0;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  &:focus-visible {
+    top: calc(var(--space-2) + var(--safe-top));
+    left: calc(var(--space-2) + var(--safe-left));
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+}
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* What slides past the window's side is cut there and never widens the page. */
 #root {
   height: 100dvh;
@@ -343,6 +376,13 @@
 }
 .workspace > .input-box {
   margin-top: var(--space-1);
+}
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 .shelf-list,
 .story-list {
@@ -1235,6 +1275,13 @@
       }
     }
   }
+  .shell-tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+  }
   .shell-tab {
     position: relative;
     height: 24px;
@@ -1456,7 +1503,7 @@
     pointer-events: none;
     transition: opacity var(--dur-3) var(--ease);
   }
-  main {
+  .reader-flow {
     max-width: clamp(var(--measure), 65%, var(--measure-max));
     padding-inline: var(--space-6);
   }

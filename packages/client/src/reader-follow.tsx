@@ -35,7 +35,7 @@ export const scroller = (): HTMLElement => {
   return stageRefs.scroll!
 }
 const mainHost = (): HTMLElement | null => {
-  if (!stageRefs.main?.isConnected) stageRefs.main = document.querySelector<HTMLElement>("main")
+  if (!stageRefs.main?.isConnected) stageRefs.main = document.querySelector<HTMLElement>(".reader-flow")
   return stageRefs.main
 }
 const composerBox = (): HTMLElement | null => {
@@ -203,7 +203,7 @@ export const Latest = () => {
       follow.checkout = null
       settledHead = curLog.head
       follow.touched = performance.now()
-      const sec = document.querySelectorAll("main > section")[index]
+      const sec = document.querySelectorAll(".reader-flow > section")[index]
       if (!sec) return
       if (top === "start") sec.scrollIntoView({ block: "start", behavior: "instant" })
       else scroller().scrollTop += sec.getBoundingClientRect().top - scroller().getBoundingClientRect().top - top
@@ -213,7 +213,7 @@ export const Latest = () => {
     },
   )
   onSettled(() => {
-    const mainEl = document.querySelector<HTMLElement>("main")
+    const mainEl = document.querySelector<HTMLElement>(".reader-flow")
     const scrollEl = document.querySelector<HTMLElement>(".scroll")
     const boxEl = document.querySelector<HTMLElement>(".composer .box")
     if (!mainEl || !scrollEl) return

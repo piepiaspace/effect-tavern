@@ -557,7 +557,7 @@ const runStory = async (isDesktop: boolean) => {
   await quiet()
 
   // ── (c) State-first, illustration-later (`mediaControl({ hold })`) + Selection & Scroll preservation ──
-  const mainBefore = document.querySelector("main")!.getBoundingClientRect()
+  const mainBefore = document.querySelector(".reader-flow")!.getBoundingClientRect()
   await mediaControl({
     clear: "requests",
     hold: "ferry/crossings/misty-pier.webp",
@@ -633,7 +633,7 @@ const runStory = async (isDesktop: boolean) => {
       }),
       "desktop portrait high_tide commits while illustration is held",
     )
-    const mainAfterPortraits = document.querySelector("main")!.getBoundingClientRect()
+    const mainAfterPortraits = document.querySelector(".reader-flow")!.getBoundingClientRect()
     check(
       Math.abs(mainAfterPortraits.left - mainBefore.left) < 1 &&
         Math.abs(mainAfterPortraits.width - mainBefore.width) < 1,

@@ -251,7 +251,7 @@ export const ChatPage = () => {
             <Show when={h()?.grant}>{(grant) => <Incident grant={grant()} />}</Show>
           </Show>
           <div class="scroll" {...scroll.events}>
-            <main class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
+            <div class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
               <Show
                 when={ready()}
                 fallback={
@@ -316,7 +316,7 @@ export const ChatPage = () => {
                 </Show>
                 <Trouble />
               </Show>
-            </main>
+            </div>
           </div>
           <Show when={ready()}>
             <Show when={scroll.away()}>

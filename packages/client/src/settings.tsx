@@ -47,7 +47,7 @@ import {
   stepOut,
   type Section,
 } from "./settings-navigation.ts"
-import { SettingsNav } from "./settings-nav.tsx"
+import { SettingsFrame } from "./settings-nav.tsx"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 
@@ -98,14 +98,13 @@ export const Settings = () => {
       data-pane={activePane()}
       onKeyDown={walkList}
     >
-      <SettingsNav
+      <SettingsFrame
         at={at()}
         activePane={activePane()}
         backLabel={t(followed() ? "common.back" : backToNav() ? "common.settings" : "settings.close")}
         onPick={pickSection}
         onBack={() => stepOut() || close()}
-      />
-      <Show when={wide() || activePane() !== "nav"}>
+      >
         {at() === "providers" && (
           <Providers {...paneOf("providers")} detailShown={wide() || activePane() === "detail"} />
         )}
@@ -117,7 +116,7 @@ export const Settings = () => {
         {at() === "cards" && <Cards {...paneOf("cards")} />}
         {at() === "appearance" && <Appearance />}
         {at() === "general" && <General />}
-      </Show>
+      </SettingsFrame>
     </div>
   )
 }
@@ -581,7 +580,7 @@ const Templates = (props: Pane) => {
                   <div class="hat-deliver flex flex-col rounded-card bg-surface-2 shadow-1">
                     <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                       <div class="flex items-center gap-2 min-w-0">
-                        <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
+                        <h2 class="text-body font-semibold">{t("settings.hatDeliver")}</h2>
                         <Show when={h().deliver === "tool"}>
                           <DeliveryToolBadge hat={h()} onSave={saveDelivery} />
                         </Show>
@@ -877,7 +876,7 @@ const SlotEditor = (props: {
       when={props.said.length > 0}
       fallback={
         <div class={{ "hat-slot-empty": true, muted: !!props.muted }}>
-          <h3 class="text-body font-semibold">{props.label}</h3>
+          <h2 class="text-body font-semibold">{props.label}</h2>
           <button
             type="button"
             class="btn sm ghost"
@@ -891,7 +890,7 @@ const SlotEditor = (props: {
     >
       <div class="flex flex-col gap-2">
         <div class="block-title">
-          <h3>{props.label}</h3>
+          <h2>{props.label}</h2>
           <span class="text-footnote text-ink-3 tabular-nums">{props.said.length}</span>
           <div class="right">
             <button

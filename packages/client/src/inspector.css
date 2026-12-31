@@ -47,7 +47,11 @@
     user-select: none;
     -webkit-user-select: none;
     h1 {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
       margin: 0;
       font-size: var(--text-heading);
       font-weight: 600;
@@ -252,6 +256,10 @@
     .top {
       padding-inline: var(--space-4) var(--space-5);
       h1 {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
         display: inline-flex;
       }
     }

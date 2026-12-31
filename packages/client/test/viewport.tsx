@@ -405,7 +405,9 @@ const run = async () => {
     ), "the long turn lands")
     await quiet()
     const slot = () =>
-      document.querySelector<HTMLElement>('main > section:first-of-type .frontend-node-slot[data-view-id="echo"]')
+      document.querySelector<HTMLElement>(
+        '.reader-flow > section:first-of-type .frontend-node-slot[data-view-id="echo"]',
+      )
     const after = () => slot()?.parentElement?.nextElementSibling ?? slot()?.closest("section")?.nextElementSibling
     require(await until(
       () => Boolean(slot()) && !slot()!.querySelector("iframe"),
@@ -538,9 +540,14 @@ const run = async () => {
     require(await until(() => registry.get(log).nodes.size === 1 && Boolean(flowFrame())), "the stream takes the flow")
     const frame = flowFrame()
     const native = () =>
-      [".scroll", "main > section", ".latest", ".frontend-latest-slot", ".frontend-node-slot", "section.draft"].filter(
-        (q) => document.querySelector(q),
-      )
+      [
+        ".scroll",
+        ".reader-flow > section",
+        ".latest",
+        ".frontend-latest-slot",
+        ".frontend-node-slot",
+        "section.draft",
+      ].filter((q) => document.querySelector(q))
     require(native().length === 0, `no native flow beside it (${native().join(", ")})`)
     require(Boolean(document.querySelector(".reader-body > .composer")), "the composer stays")
     require(Boolean(document.querySelector('.frontend-dock[data-dock="side"] iframe')), "the side dock stays")

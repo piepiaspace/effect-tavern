@@ -72,7 +72,7 @@ export const ChatSpace = (props: {
   return (
     <section class="pane chat-space" aria-label={t("chat.space")} hidden={props.hidden} inert={props.inert}>
       <div class="chat-space-head">
-        <h1>{t("chat.space")}</h1>
+        <h2>{t("chat.space")}</h2>
       </div>
       <ChatList
         on={on()}
@@ -126,61 +126,63 @@ export const ChatList = (props: {
           </Tip>
         </Show>
       </div>
-      <ul class="story-list chat-list scroller">
-        <Show when={!rows().length}>
-          <li class="shelf-empty chat-empty">
-            <span class="chat-bubbles" aria-hidden="true">
-              <span />
-              <span>
-                <i />
-                <i />
-                <i />
+      <nav class="side-nav" aria-label={t("chat.conversations")}>
+        <ul class="story-list chat-list scroller">
+          <Show when={!rows().length}>
+            <li class="shelf-empty chat-empty">
+              <span class="chat-bubbles" aria-hidden="true">
+                <span />
+                <span>
+                  <i />
+                  <i />
+                  <i />
+                </span>
               </span>
-            </span>
-            <span class="shelf-empty-label">{t("chat.firstLine")}</span>
-          </li>
-        </Show>
-        <For each={shown()} keyed={(r) => r.id}>
-          {(r) => {
-            const hit = () => hits().get(r().id)
-            return (
-              <li>
-                <button
-                  type="button"
-                  class="story-row"
-                  aria-current={props.shown && props.on === r().id ? "true" : undefined}
-                  onClick={() => props.onPick(r().id)}
-                >
-                  <span class="line">
-                    <span class={{ name: true, unnamed: r().title === null }}>
-                      <ChatTitle row={r()} q={q()} />
-                    </span>
-                    <Show
-                      when={r().busy}
-                      fallback={<span class={{ turns: true, zero: r().turns === 0 }}>#{r().turns}</span>}
-                    >
-                      <i class="busy-dot" role="status" aria-label={t("chat.busy")} />
-                    </Show>
-                  </span>
-                  <Show when={hit()}>
-                    {(h) => (
-                      <span class="hit">
-                        <span class="where">
-                          {turnLabel(h())} · {kindLabel(h().kind)}
-                        </span>
-                        <Mark text={h().text} q={q()} />
+              <span class="shelf-empty-label">{t("chat.firstLine")}</span>
+            </li>
+          </Show>
+          <For each={shown()} keyed={(r) => r.id}>
+            {(r) => {
+              const hit = () => hits().get(r().id)
+              return (
+                <li>
+                  <button
+                    type="button"
+                    class="story-row"
+                    aria-current={props.shown && props.on === r().id ? "true" : undefined}
+                    onClick={() => props.onPick(r().id)}
+                  >
+                    <span class="line">
+                      <span class={{ name: true, unnamed: r().title === null }}>
+                        <ChatTitle row={r()} q={q()} />
                       </span>
-                    )}
-                  </Show>
-                </button>
-              </li>
-            )
-          }}
-        </For>
-        <Show when={rows().length && !shown().length}>
-          <li class="none">{t("chat.noMatch")}</li>
-        </Show>
-      </ul>
+                      <Show
+                        when={r().busy}
+                        fallback={<span class={{ turns: true, zero: r().turns === 0 }}>#{r().turns}</span>}
+                      >
+                        <i class="busy-dot" role="status" aria-label={t("chat.busy")} />
+                      </Show>
+                    </span>
+                    <Show when={hit()}>
+                      {(h) => (
+                        <span class="hit">
+                          <span class="where">
+                            {turnLabel(h())} · {kindLabel(h().kind)}
+                          </span>
+                          <Mark text={h().text} q={q()} />
+                        </span>
+                      )}
+                    </Show>
+                  </button>
+                </li>
+              )
+            }}
+          </For>
+          <Show when={rows().length && !shown().length}>
+            <li class="none">{t("chat.noMatch")}</li>
+          </Show>
+        </ul>
+      </nav>
       <Show when={!props.compact}>
         <button type="button" class="new-story" onClick={() => props.onNew()}>
           <Plus aria-hidden="true" />

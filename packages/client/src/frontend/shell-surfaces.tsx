@@ -32,6 +32,8 @@ const DockSlot = (props: {
   readonly views: readonly ViewSpec[]
   readonly slot: "side" | "top" | "bottom"
 }) => {
+  const dockLabel = () =>
+    props.slot === "top" ? t("side.dockTop") : props.slot === "bottom" ? t("side.dockBottom") : t("side.dock")
   /** A band's height: the largest its mounted views declare. A side column's width is the panel's `--side-dock`. */
   const band = () => (props.slot === "side" ? undefined : { height: `${slotExtent(props.views)}px` })
   const drawer = () => props.slot === "side" && !wide()
@@ -54,7 +56,7 @@ const DockSlot = (props: {
         requestAnimationFrame(() => {
           const held = document.activeElement
           if (!panel.inert || panel.parentElement?.closest("[inert]")) return
-          if (held !== document.body && !panel.contains(held)) return
+          if (held !== document.body && held?.tagName !== "MAIN" && !panel.contains(held)) return
           document.querySelector<HTMLElement>(DOCK_KEY)?.focus({ preventScroll: true })
         })
       }
@@ -66,7 +68,7 @@ const DockSlot = (props: {
         ref={(el) => (aside = el)}
         class="frontend-dock"
         id={props.slot === "side" ? "side-dock" : undefined}
-        aria-label={props.slot === "side" ? t("side.dock") : undefined}
+        aria-label={dockLabel()}
         data-dock={props.slot}
         data-drawer={drawer() ? (dockOpen() ? "open" : "closed") : undefined}
         tabindex={props.slot === "side" ? -1 : undefined}
@@ -83,6 +85,7 @@ const DockSlot = (props: {
  *  `composer`: the box, kept whoever draws the flow. A stage owns all of it until the player leaves it. */
 export const ReaderFrontendShell = (props: {
   readonly covered?: boolean
+  readonly heading?: JSX.Element
   readonly flow: JSX.Element
   readonly composer: JSX.Element
 }) => {
@@ -108,6 +111,7 @@ export const ReaderFrontendShell = (props: {
       data-covered={props.covered ? "true" : undefined}
       inert={props.covered}
     >
+      {props.heading}
       <Show when={stageViews().length > 0 && card()}>
         {(c) => (
           <div class="frontend-stage" data-slot="stage-view" hidden={!onStage()}>

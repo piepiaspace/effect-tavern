@@ -649,7 +649,7 @@ const ProviderDetail = (props: {
           <div class="detail-scroll scroller">
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.apiKey")}</h3>
+                <h2>{t("providers.apiKey")}</h2>
                 {/* connectivity results: a tag per distinct listing URL in the title row, so the controls below never move */}
                 <Show when={reach().state !== "idle"}>
                   <div class="right flex-wrap justify-end">
@@ -741,7 +741,7 @@ const ProviderDetail = (props: {
 
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.apiUrl")}</h3>
+                <h2>{t("providers.apiUrl")}</h2>
                 <button
                   type="button"
                   class="py-half px-1 rounded-sm text-footnote text-ink-2 hover:bg-ghost-hover hover:text-ink active:bg-ghost-active active:text-ink"
@@ -776,7 +776,7 @@ const ProviderDetail = (props: {
 
             <div class="flex flex-col gap-2">
               <div class="block-title">
-                <h3>{t("providers.models")}</h3>
+                <h2>{t("providers.models")}</h2>
                 <Tip
                   class="icon sm"
                   label={t("providers.toggleGroup")}

@@ -62,7 +62,8 @@ import {
   Workshop,
 } from "./page-chunks.ts"
 import { registry } from "./atom.ts"
-import { storyCard } from "./card-view.ts"
+import { card, storyCard } from "./card-view.ts"
+import { cards, cardTitle, stories } from "./library.ts"
 import { turn } from "./turn.ts"
 import { watchRunning } from "./watch-running.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
@@ -314,6 +315,15 @@ const Section = (props: {
 
 const Reader = (props: { covered?: boolean }) => {
   const line = read(path)
+  const lib = read(stories)
+  const shelf = read(cards)
+  const view = read(card)
+  const readerHeading = () => {
+    const cur = lib()?.stories.find((s) => s.id === lib()?.current)
+    const c = cardTitle((cur && shelf().find((x) => x.id === cur.card)) ?? cur?.card ?? view())
+    const s = cur?.title
+    return s ? (c ? `${c} · ${s}` : s) : c || t("stories.newStory")
+  }
   // the draft as the reader draws it (reveal.ts): its node, landed before the prose was drawn, waits under it
   const d = read(shownDraft)
   const drawing = read(revealing)
@@ -338,10 +348,11 @@ const Reader = (props: { covered?: boolean }) => {
   return (
     <ReaderFrontendShell
       covered={props.covered}
+      heading={<h1 class="sr-only">{readerHeading()}</h1>}
       flow={
         <>
           <div class="scroll">
-            <main>
+            <div class="reader-flow">
               <For each={items()} keyed={(item) => item.node.id}>
                 {(item, i) => (
                   <Section
@@ -375,7 +386,7 @@ const Reader = (props: { covered?: boolean }) => {
                   </div>
                 )}
               </Show>
-            </main>
+            </div>
           </div>
           <Latest />
         </>

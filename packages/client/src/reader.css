@@ -92,7 +92,7 @@ body {
     height: var(--selection-foot);
   }
 }
-main {
+.reader-flow {
   max-width: var(--measure);
   margin: 0 auto;
   padding: var(--head) max(var(--space-5), var(--safe-right)) var(--foot) max(var(--space-5), var(--safe-left));
@@ -107,7 +107,7 @@ main {
   > section.step:not(:last-of-type) {
     contain-intrinsic-block-size: auto 1.5rem;
   }
-  &:not(.chat-flow) > section:last-of-type {
+  > section:last-of-type {
     min-height: calc(100cqh - var(--head) - var(--foot));
   }
 }
@@ -505,8 +505,8 @@ textarea.editor {
   }
 }
 :is(.spoke, .illust, .group > summary):focus-within .acts,
-main > section:focus-within > :is(.actions, .theater) .acts,
-main > .head-actions:focus-within > .actions .acts,
+.reader-flow > section:focus-within > :is(.actions, .theater) .acts,
+.reader-flow > .head-actions:focus-within > .actions .acts,
 :is(.spoke, .actions, .theater, .illust, .group > summary) .acts:has([aria-expanded="true"]) {
   opacity: 1;
   translate: 0 0;
@@ -1548,11 +1548,11 @@ button.chip:active:not(:disabled) {
 
 @media (hover: hover) and (pointer: fine) {
   :is(.spoke, .illust, .group > summary):hover .acts,
-  main > section:hover .illust .acts,
-  main > section:hover > :is(.actions, .theater) .acts,
-  main > section:last-of-type:hover ~ .head-actions > .actions .acts,
-  main > .frontend-latest-slot:hover ~ .head-actions > .actions .acts,
-  main > .head-actions:hover > .actions .acts {
+  .reader-flow > section:hover .illust .acts,
+  .reader-flow > section:hover > :is(.actions, .theater) .acts,
+  .reader-flow > section:last-of-type:hover ~ .head-actions > .actions .acts,
+  .reader-flow > .frontend-latest-slot:hover ~ .head-actions > .actions .acts,
+  .reader-flow > .head-actions:hover > .actions .acts {
     opacity: 1;
     translate: 0 0;
   }
@@ -1617,7 +1617,7 @@ button.chip:active:not(:disabled) {
   gap: var(--gap-item);
   margin-top: calc(var(--gap-item) - var(--gap-turn));
 }
-main:has(> .frontend-latest-slot) > section:last-of-type {
+.reader-flow:has(> .frontend-latest-slot) > section:last-of-type {
   min-height: 0;
 }
 .head-actions {

@@ -102,6 +102,11 @@ runBrowserFixture(
       manuscript: () => editCard(FERRY),
       "prompt-tree": () => openPromptTree({ owner: "play", cardId: FERRY, storyId: story }),
     }
+    const activeInTree = (el: Element): boolean => {
+      if (el.closest("[inert], [hidden], [aria-hidden='true']")) return false
+      const style = getComputedStyle(el)
+      return style.display !== "none" && style.visibility !== "hidden"
+    }
     /** `root`: a sheet over the page, measured by itself. */
     const measure = (name: string, root: ParentNode = document) => {
       for (const corner of strayCorners(root)) check(false, `${name} nests a corner off its container's: ${corner}`)
@@ -113,6 +118,32 @@ runBrowserFixture(
       for (const block of underfilled(root)) check(false, `${name} leaves its panel unfilled: ${block}`)
       for (const key of offGrid(root)) check(false, `${name} has a switch off its grid: ${key}`)
       for (const box of overflown(root)) check(false, `${name} is more than one screen: ${box}`)
+      if (root === document) {
+        const mains = [...document.querySelectorAll("main")].filter(activeInTree)
+        check(mains.length === 1, `${name} exposes exactly one active <main>, got ${mains.length}`)
+        check(document.querySelectorAll("main main").length === 0, `${name} has no nested <main>`)
+        for (const landmark of [...document.querySelectorAll("nav, aside")].filter(activeInTree)) {
+          const labelled =
+            Boolean(landmark.getAttribute("aria-label")?.trim()) ||
+            Boolean(landmark.getAttribute("aria-labelledby")?.trim())
+          check(labelled, `${name} has an unnamed <${landmark.tagName.toLowerCase()}> (${landmark.className})`)
+        }
+        const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
+          (el) => activeInTree(el) && !el.closest(".prose"),
+        )
+        const h1s = headings.filter((el) => el.tagName === "H1")
+        check(
+          h1s.length === 1,
+          `${name} exposes exactly one active <h1>, got ${h1s.length}: ${h1s.map((h) => h.textContent?.trim()).join(", ")}`,
+        )
+        let prev = 0
+        for (const h of headings) {
+          const level = Number(h.tagName[1])
+          if (prev > 0 && level > prev + 1)
+            check(false, `${name} skips heading level from h${prev} to h${level}: "${h.textContent?.trim()}"`)
+          prev = level
+        }
+      }
     }
     const visit = async (kind: PageKind, name: string, go: () => unknown) => {
       await openStory(story)
@@ -184,9 +215,32 @@ runBrowserFixture(
       await press(t("policy.reset"))
       check(!key(t("policy.reset")) && boxes() === stood, `${name} is as it was once restored`)
     }
-    // the sidebar's card: a title that is only read, and four tiles two by two, the last the way into the workshop
+    // Skip link: first focusable control in the shell, moves focus to the active <main> on stage routes and Settings
     await openStory(story)
     await quiet()
+    {
+      const skip = document.querySelector<HTMLAnchorElement>("a.skip-link")
+      const firstFocusable = document.querySelector<HTMLElement>(
+        '#root a[href], #root button:not(:disabled), #root input:not(:disabled), #root [tabindex]:not([tabindex="-1"])',
+      )
+      check(skip !== null && firstFocusable === skip, "skip link is the first focusable element")
+      skip?.click()
+      check(
+        document.activeElement === document.getElementById("main-content"),
+        "skip link focuses #main-content on reader",
+      )
+      openSettings()
+      check(await until(() => registry.get(page) === "settings"), "settings opens for skip link check")
+      await quiet()
+      skip?.click()
+      check(
+        document.activeElement === document.getElementById("settings-main"),
+        "skip link focuses #settings-main on settings",
+      )
+      await openStory(story)
+      await quiet()
+    }
+    // the sidebar's card: a title that is only read, and four tiles two by two, the last the way into the workshop
     if (!wide()) {
       document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
       await until(() => document.querySelector(".drawer .workspace-tools"))
@@ -195,8 +249,8 @@ runBrowserFixture(
     const side = document.querySelector<HTMLElement>(wide() ? "aside.side" : ".drawer")!
     const cardhead = side.querySelector(".cardhead")
     check(
-      cardhead?.tagName === "H1" && !cardhead.closest("button") && !cardhead.querySelector("button"),
-      "the sidebar's card title is a heading and no button",
+      cardhead?.tagName === "H2" && !cardhead.closest("button") && !cardhead.querySelector("button"),
+      "the sidebar's card title is an h2 heading and no button",
     )
     const tiles = [...side.querySelectorAll<HTMLButtonElement>(".workspace-tools > button.tile.row")]
     const boxes = tiles.map((tile) => tile.getBoundingClientRect())

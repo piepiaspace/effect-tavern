@@ -114,7 +114,7 @@ export const refit = (force = true) => {
  *  and the landing `<Section>`) so they fit synchronously before paint instead of flashing wide for one IO frame. */
 export const shrinkwrap = (block: HTMLElement, eager = false): (() => void) => {
   blocks.add(block)
-  const nextColumn = block.closest("main")
+  const nextColumn = block.closest<HTMLElement>(".reader-flow, .chat-flow")
   if (nextColumn && (!watching || nextColumn !== column)) {
     watching?.disconnect()
     observing?.disconnect()

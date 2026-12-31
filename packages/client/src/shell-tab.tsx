@@ -2,20 +2,32 @@
 // is (card › story, card, a free chat, or 主页); a dot while what it is on runs, a still one when it ended unseen; a
 // click switches to it (the active one does nothing), × closes it.
 import type { JSX } from "@solidjs/web"
-import { latest, Show } from "solid-js"
+import { For, latest, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { chatRows } from "./chat-rows.ts"
 import { ChatTitle } from "./chat-workspace.tsx"
 import { BrandGlyph } from "./home.tsx"
-import { Card as CardGlyph, Chat, Chats, Close, Probe, Settings, Stack, Status, Tree, Workshop } from "./icons.tsx"
+import {
+  Card as CardGlyph,
+  Chat,
+  Chats,
+  Close,
+  Plus,
+  Probe,
+  Settings,
+  Stack,
+  Status,
+  Tree,
+  Workshop,
+} from "./icons.tsx"
 import { cards, cardTitle, stories } from "./library.ts"
 import { pick } from "./pages.ts"
 import { isHome, type Page, type Tab, tabs } from "./tab-state.ts"
-import { remove, unread } from "./tabs.ts"
+import { add, remove, unread } from "./tabs.ts"
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
-export const StripTab = (props: { tab: Tab }) => {
+const StripTab = (props: { tab: Tab }) => {
   const x = () => props.tab
   const shelf = read(cards)
   const lib = read(stories)
@@ -106,5 +118,19 @@ export const StripTab = (props: { tab: Tab }) => {
         <Close />
       </Tip>
     </div>
+  )
+}
+
+export const ShellTabs = () => {
+  const strip = read(tabs)
+  return (
+    <nav class="shell-tabs" aria-label={t("side.tabs")}>
+      <For each={strip().list} keyed={(x) => x.id}>
+        {(x) => <StripTab tab={x()} />}
+      </For>
+      <Tip label={t("side.newTab")} class="icon sm" onClick={() => void add()}>
+        <Plus />
+      </Tip>
+    </nav>
   )
 }

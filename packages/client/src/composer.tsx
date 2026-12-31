@@ -455,7 +455,7 @@ export const Composer = () => {
         }
       />
       <QuoteKey
-        within=".scroll > main"
+        within=".scroll > .reader-flow"
         onQuote={(passage) => {
           const { attachments } = registry.get(composition)
           if (full(attachments)) return notify.error(t("composer.fileTooMany"))

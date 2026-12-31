@@ -16,6 +16,7 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // export and delete live in the manager (manager.tsx, dialogs.tsx).
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
+import { sameItems } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openTagManager } from "./dialogs.tsx"
@@ -84,20 +85,15 @@ export const Sidebar = (props: {
   const rows = () => lib()?.stories ?? []
   const card = createMemo(() => shelf().find((c) => c.id === at()))
   const allLocals = read(locals)
-  // the player's filing words on this card: wrapping chips under the head (click a word to filter the shelf by `#word`,
-  // × to remove, + to open the popover); each change is one PUT /cards/<id>/local over the last acknowledged local row (query.ts `withTags`)
-  const sameStrings = (a: readonly string[], b: readonly string[]) =>
-    a.length === b.length && a.every((x, i) => x === b[i])
   const allTags = createMemo(() => tagsOfLocals(allLocals()), {
     equals: (a, b) => {
       const ka = Object.keys(a)
-      const kb = Object.keys(b)
-      return ka.length === kb.length && ka.every((k) => k in b && sameStrings(a[k], b[k]))
+      return ka.length === Object.keys(b).length && ka.every((k) => k in b && sameItems(a[k], b[k]))
     },
   })
-  const words = createMemo(() => allTags()[at() ?? ""] ?? [], { equals: sameStrings })
+  const words = createMemo(() => allTags()[at() ?? ""] ?? [], { equals: sameItems })
   const [tq, setTq] = createSignal("")
-  const offered = createMemo(() => spare(allTags(), at() ?? "", tq()), { equals: sameStrings })
+  const offered = createMemo(() => spare(allTags(), at() ?? "", tq()), { equals: sameItems })
   const tagsOf = (f: (ws: readonly string[]) => readonly string[]) => {
     const c = at()
     if (c !== null) void putLocalMetadata(c, (l) => withTags(l, f)).catch(() => notify.error(t("common.saveFailed")))
@@ -230,9 +226,7 @@ export const Sidebar = (props: {
   }
   const mine = createMemo(
     () => arranged(rows().filter((s) => s.card === at())).filter((s) => matches(s, sq(), hits())),
-    {
-      equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
-    },
+    { equals: sameItems },
   )
   // the level above (side-up.tsx)
   const up = () => (which() !== "shelf" ? "shelf" : browsing() ? "home" : null)
@@ -414,41 +408,43 @@ export const Sidebar = (props: {
                 </Popover>
               </div>
             </Show>
-            <ul class="shelf-list scroller" ref={(el) => (shelfList = el)} onScroll={syncShelfFade}>
-              <For each={shown()} keyed={(c) => c.id}>
-                {(c) => (
-                  <li>
-                    <button
-                      type="button"
-                      class="shelf-item tile"
-                      aria-current={c().id === latest(at) ? "true" : undefined}
-                      onClick={() => pickCard(c().id)}
-                    >
-                      <span class="head">
-                        <span class="title">
-                          <Mark text={c().title} q={marked()} />
-                        </span>
-                        <Show when={busyOn(rows(), c().id)}>
-                          <i class="busy-dot" role="status" aria-label={t("side.cardBusy")} />
-                        </Show>
-                      </span>
-                      <Show when={c().summary}>
-                        {(s) => (
-                          <span class="summary">
-                            <Mark text={s()} q={marked()} />
+            <nav class="side-nav" aria-label={t("side.allCards")}>
+              <ul class="shelf-list scroller" ref={(el) => (shelfList = el)} onScroll={syncShelfFade}>
+                <For each={shown()} keyed={(c) => c.id}>
+                  {(c) => (
+                    <li>
+                      <button
+                        type="button"
+                        class="shelf-item tile"
+                        aria-current={c().id === latest(at) ? "true" : undefined}
+                        onClick={() => pickCard(c().id)}
+                      >
+                        <span class="head">
+                          <span class="title">
+                            <Mark text={c().title} q={marked()} />
                           </span>
-                        )}
-                      </Show>
-                    </button>
+                          <Show when={busyOn(rows(), c().id)}>
+                            <i class="busy-dot" role="status" aria-label={t("side.cardBusy")} />
+                          </Show>
+                        </span>
+                        <Show when={c().summary}>
+                          {(s) => (
+                            <span class="summary">
+                              <Mark text={s()} q={marked()} />
+                            </span>
+                          )}
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+                <Show when={!shown().length}>
+                  <li class="none">
+                    <ShelfEmpty hasCards={shelf().length > 0} onImport={() => openSheet(() => openImportCard())} />
                   </li>
-                )}
-              </For>
-              <Show when={!shown().length}>
-                <li class="none">
-                  <ShelfEmpty hasCards={shelf().length > 0} onImport={() => openSheet(() => openImportCard())} />
-                </li>
-              </Show>
-            </ul>
+                </Show>
+              </ul>
+            </nav>
           </section>
           {/* layer B, the workspace: one card's stories */}
           <ChatSpace hidden={deep() !== "chat"} inert={which() !== "chat"} leaveFor={leaveFor} />
@@ -458,7 +454,7 @@ export const Sidebar = (props: {
             hidden={deep() !== "workspace"}
             inert={which() !== "workspace"}
           >
-            <h1 class="cardhead">{cardTitle(card() ?? at())}</h1>
+            <h2 class="cardhead">{cardTitle(card() ?? at())}</h2>
             <div class="workspace-tags scroller" ref={setTagsRow}>
               <For each={words()} keyed={false}>
                 {(w) => (
@@ -568,48 +564,50 @@ export const Sidebar = (props: {
               label={t("side.searchStories")}
               onInput={ask}
             />
-            <ul class="story-list scroller">
-              <For each={mine()} keyed={(s) => s.id}>
-                {(s) => {
-                  const hit = () => hits().get(s().id)
-                  return (
-                    <li>
-                      <button
-                        type="button"
-                        class="story-row"
-                        aria-current={pg() === "reader" && s().id === lib()?.current ? "true" : undefined}
-                        onClick={() => pickStory(s())}
-                      >
-                        <span class="line">
-                          <span class={{ name: true, unnamed: s().title === null }}>
-                            <Mark text={s().title ?? t("stories.newStory")} q={sq()} />
-                          </span>
-                          <Show
-                            when={s().busy}
-                            fallback={<span class={{ turns: true, zero: s().turns === 0 }}>#{s().turns}</span>}
-                          >
-                            <i class="busy-dot" role="status" aria-label={t("side.storyBusy")} />
-                          </Show>
-                        </span>
-                        <Show when={hit()}>
-                          {(h) => (
-                            <span class="hit">
-                              <span class="where">
-                                {turnLabel(h())} · {kindLabel(h().kind)}
-                              </span>
-                              <Mark text={h().text} q={sq()} />
+            <nav class="side-nav" aria-label={t("side.stories")}>
+              <ul class="story-list scroller">
+                <For each={mine()} keyed={(s) => s.id}>
+                  {(s) => {
+                    const hit = () => hits().get(s().id)
+                    return (
+                      <li>
+                        <button
+                          type="button"
+                          class="story-row"
+                          aria-current={pg() === "reader" && s().id === lib()?.current ? "true" : undefined}
+                          onClick={() => pickStory(s())}
+                        >
+                          <span class="line">
+                            <span class={{ name: true, unnamed: s().title === null }}>
+                              <Mark text={s().title ?? t("stories.newStory")} q={sq()} />
                             </span>
-                          )}
-                        </Show>
-                      </button>
-                    </li>
-                  )
-                }}
-              </For>
-              <Show when={!mine().length}>
-                <li class="none">{sq().trim() ? t("side.noStoryMatch") : t("side.noStories")}</li>
-              </Show>
-            </ul>
+                            <Show
+                              when={s().busy}
+                              fallback={<span class={{ turns: true, zero: s().turns === 0 }}>#{s().turns}</span>}
+                            >
+                              <i class="busy-dot" role="status" aria-label={t("side.storyBusy")} />
+                            </Show>
+                          </span>
+                          <Show when={hit()}>
+                            {(h) => (
+                              <span class="hit">
+                                <span class="where">
+                                  {turnLabel(h())} · {kindLabel(h().kind)}
+                                </span>
+                                <Mark text={h().text} q={sq()} />
+                              </span>
+                            )}
+                          </Show>
+                        </button>
+                      </li>
+                    )
+                  }}
+                </For>
+                <Show when={!mine().length}>
+                  <li class="none">{sq().trim() ? t("side.noStoryMatch") : t("side.noStories")}</li>
+                </Show>
+              </ul>
+            </nav>
             <button
               type="button"
               class="new-story"

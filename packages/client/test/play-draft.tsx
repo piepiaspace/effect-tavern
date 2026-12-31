@@ -182,7 +182,7 @@ const run = async () => {
       own.persona.kind === "persona",
     `it plays on them: ${JSON.stringify(own)}`,
   )
-  const told = document.querySelector(".panel main > section")?.textContent
+  const told = document.querySelector(".panel .reader-flow > section")?.textContent
   check(told?.includes(DRAFTED), `its opening is told in them: ${told}`)
 
   // the narrator moved from the command palette: this story's, not the role's

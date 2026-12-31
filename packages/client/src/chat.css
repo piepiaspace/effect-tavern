@@ -41,7 +41,7 @@
 }
 .chat-space-head {
   padding: var(--space-1) var(--space-2) 0;
-  h1 {
+  h2 {
     margin: 0;
   }
 }
@@ -324,7 +324,7 @@
     background: var(--ghost-hover);
   }
 }
-main.chat-flow {
+.chat-flow {
   --lift: inherit;
   max-width: var(--chat-measure);
   width: 100%;
@@ -334,6 +334,11 @@ main.chat-flow {
   display: flex;
   flex-direction: column;
   gap: var(--gap-turn);
+  overflow-wrap: anywhere;
+  > section:not(:last-of-type) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 20rem;
+  }
 }
 .chat-turn {
   display: flex;

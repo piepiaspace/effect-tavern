@@ -165,9 +165,9 @@ const run = async () => {
   render(() => <App />, document.getElementById("root")!)
   // the story read in as a start reads it (boot): open, its nodes, its card, its turn
   await reading.activate(story.id)
-  await until(() => document.querySelectorAll(".panel main > section").length === 50)
+  await until(() => document.querySelectorAll(".panel .reader-flow > section").length === 50)
   await quiet()
-  check(document.querySelectorAll(".panel main > section").length === 50, "the reader holds 50 turns")
+  check(document.querySelectorAll(".panel .reader-flow > section").length === 50, "the reader holds 50 turns")
   check(document.querySelectorAll(".panel .product.theater").length === 50, "each turn draws its 小剧场")
 
   document.querySelector<HTMLElement>(`.stage-keys button[aria-label="${t("side.writing")}"]`)?.click()
