@@ -8,6 +8,11 @@ on:
         description: Published release tag to distribute to Homebrew and GHCR
         required: true
         type: string
+      update_latest:
+        description: Also update ghcr.io/piepiaspace/effect-tavern:latest (stable vX.Y.Z tags only)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,4 +40,5 @@ jobs:
       - uses: ./.github/actions/distribute-docker
         with:
           tag: ${{ inputs.tag }}
+          push-latest: ${{ inputs.update_latest }}
           gh-token: ${{ github.token }}

@@ -9,6 +9,10 @@ inputs:
     description: Download Linux binaries from workflow artifacts instead of the published GitHub release
     required: false
     default: "false"
+  push-latest:
+    description: Also tag and push ghcr.io/piepiaspace/effect-tavern:latest (stable vX.Y.Z tags only)
+    required: false
+    default: "false"
   gh-token:
     description: GitHub token for GHCR login and release asset download
     required: true
@@ -49,12 +53,26 @@ runs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ inputs.gh-token }}
+    - name: Resolve image tags
+      id: tags
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+        PUSH_LATEST: ${{ inputs.push-latest }}
+      run: |
+        tags="ghcr.io/piepiaspace/effect-tavern:${RELEASE_TAG}"
+        if [ "$PUSH_LATEST" = "true" ] && [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          tags="${tags}"$'\n'"ghcr.io/piepiaspace/effect-tavern:latest"
+        fi
+        {
+          echo "tags<<DOCKER_TAGS_EOF"
+          echo "$tags"
+          echo "DOCKER_TAGS_EOF"
+        } >> "$GITHUB_OUTPUT"
     - uses: useblacksmith/build-push-action@v2
       with:
         context: dist/docker
         file: release/Dockerfile
         platforms: linux/amd64,linux/arm64
         push: true
-        tags: |
-          ghcr.io/piepiaspace/effect-tavern:${{ inputs.tag }}
-          ghcr.io/piepiaspace/effect-tavern:latest
+        tags: ${{ steps.tags.outputs.tags }}

@@ -10,8 +10,9 @@ permissions:
   packages: write
 
 # One build, every channel. release/targets.ts is the table: every binary, the runner that builds it and its asset
-# name (stamped into it, so `tavern update` fetches its own build). All of them build at once, one job each (the two macOS ones share a mac); the
-# image builds straight from the Linux artifacts once `build` lands, while the release and Homebrew formula start when the apps land too. Script installs (install.sh, install.ps1)
+# name (stamped into it, so `tavern update` fetches its own build). All of them build at once, one job each (the two macOS ones share a mac);
+# once `build`, `app`, and `sdk` land, `publish` creates the GitHub release, and then `publish-sdk`, `docker` (straight from the Linux artifacts),
+# and `homebrew` fan out in parallel. Script installs (install.sh, install.ps1)
 # and `tavern update` read the GitHub release; Homebrew and the image carry the same binaries. The formula goes to
 # piepiaspace/homebrew-tavern through a deploy key (secret HOMEBREW_TAP_KEY); the image to ghcr.io with the
 # workflow's own token. The standalone app (packages/app, MyGo) builds beside them, one job per platform, into the same
@@ -258,7 +259,7 @@ jobs:
           retention-days: 7
 
   publish-sdk:
-    needs: [sdk]
+    needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -334,7 +335,7 @@ jobs:
           fi
 
   docker:
-    needs: build
+    needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
@@ -343,10 +344,12 @@ jobs:
         with:
           tag: ${{ github.ref_name }}
           from-artifacts: "true"
+          push-latest: ${{ !contains(github.ref_name, '-') }}
           gh-token: ${{ github.token }}
 
   homebrew:
-    needs: publish
+    needs: [publish]
+    if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: useblacksmith/checkout@v1
