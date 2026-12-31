@@ -3,6 +3,8 @@
 // answers is serve.ts's; this file only carries it.
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { extname, join, resolve, sep } from "node:path"
+import { promisify } from "node:util"
+import { gzip as gzipCallback } from "node:zlib"
 import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { MediaCas } from "./media-cas.ts"
 import { prepareGate, refuse, type Gate } from "./request-gate.ts"
@@ -12,12 +14,21 @@ import type { Wire } from "./wire.ts"
 
 const encoder = new TextEncoder()
 const MIN_GZIP_BYTES = 1024
-const MAX_SYNC_GZIP_BYTES = 4 * 1024 * 1024
+const MAX_SYNC_GZIP_BYTES = 64 * 1024
 const MAX_CACHED_ASSET_BYTES = 8 * 1024 * 1024
 const COMPRESSIBLE_TYPE = /^(text\/(?!event-stream)|application\/(?:json|yaml|javascript)\b|image\/svg\+xml\b)/i
 const PENDING = Symbol("pending")
 
 const canSyncGzip = typeof Bun !== "undefined" && typeof Bun.gzipSync === "function"
+const gzipAsyncRaw = promisify(gzipCallback)
+
+const gzipAsync = async (raw: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> => {
+  const buf = await gzipAsyncRaw(raw)
+  if (buf.byteOffset !== 0 || buf.byteLength !== buf.buffer.byteLength || !(buf.buffer instanceof ArrayBuffer)) {
+    return new Uint8Array(buf)
+  }
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+}
 
 const concatBytes = (chunks: readonly Uint8Array<ArrayBuffer>[], total: number): Uint8Array<ArrayBuffer> => {
   if (chunks.length === 0) return new Uint8Array(0)
@@ -189,6 +200,13 @@ interface CachedAsset {
   readonly gzip?: Uint8Array<ArrayBuffer>
 }
 
+interface PendingAsset {
+  readonly size: number
+  readonly mtimeMs: number
+  readonly token: symbol
+  readonly promise: Promise<CachedAsset>
+}
+
 /** The whole tavern on one port, what a phone runs: the session's wire under /api (the prefix stripped, as Vite's
  *  mount does) and at /mcp, and under everything else the client build (`vp build` → packages/client/dist): a path with an
  *  extension is that file (hashed assets cached for good) or a 404, any other path is index.html, the client's own;
@@ -202,6 +220,7 @@ export const app = (
   const preparedGate = prepareGate(gate)
   // Bounded strictly by existing files under `root` (never caches misses).
   const assetCache = new Map<string, CachedAsset>()
+  const assetPending = new Map<string, PendingAsset>()
   const text = (status: number, s: string, headers?: Record<string, string>) =>
     new Response(encoder.encode(s), { status, ...(headers && { headers }) })
   return async (request: Request): Promise<Response> => {
@@ -241,6 +260,7 @@ export const app = (
     const stat = await content.stat().catch(() => undefined)
     if (!stat || !stat.isFile()) {
       assetCache.delete(asset)
+      assetPending.delete(asset)
       return text(404, page ? "no client build: vp build in packages/client" : "not found", {
         "content-type": "text/plain",
       })
@@ -253,19 +273,41 @@ export const app = (
     if (stat.size <= MAX_CACHED_ASSET_BYTES) {
       let entry = assetCache.get(asset)
       if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs) {
-        const raw = new Uint8Array(await content.arrayBuffer())
-        const digest = new Bun.CryptoHasher("sha256").update(raw).digest("hex").slice(0, 32)
-        const gzip = canSyncGzip && compressible && raw.byteLength >= MIN_GZIP_BYTES ? Bun.gzipSync(raw) : undefined
-        entry = {
-          size: stat.size,
-          mtimeMs: stat.mtimeMs,
-          etag: `W/"${digest}"`,
-          contentType,
-          compressible,
-          raw,
-          ...(gzip && { gzip }),
+        const inflight = assetPending.get(asset)
+        if (inflight && inflight.size === stat.size && inflight.mtimeMs === stat.mtimeMs) {
+          entry = await inflight.promise
+        } else {
+          const token = Symbol()
+          const promise = (async (): Promise<CachedAsset> => {
+            const raw = new Uint8Array(await content.arrayBuffer())
+            const digest = new Bun.CryptoHasher("sha256").update(raw).digest("hex").slice(0, 32)
+            const gzip =
+              compressible && raw.byteLength >= MIN_GZIP_BYTES
+                ? canSyncGzip && raw.byteLength <= MAX_SYNC_GZIP_BYTES
+                  ? Bun.gzipSync(raw)
+                  : await gzipAsync(raw)
+                : undefined
+            const built: CachedAsset = {
+              size: stat.size,
+              mtimeMs: stat.mtimeMs,
+              etag: `W/"${digest}"`,
+              contentType,
+              compressible,
+              raw,
+              ...(gzip && { gzip }),
+            }
+            if (assetPending.get(asset)?.token === token) {
+              assetCache.set(asset, built)
+            }
+            return built
+          })().finally(() => {
+            if (assetPending.get(asset)?.token === token) {
+              assetPending.delete(asset)
+            }
+          })
+          assetPending.set(asset, { size: stat.size, mtimeMs: stat.mtimeMs, token, promise })
+          entry = await promise
         }
-        assetCache.set(asset, entry)
       }
       if (readMethod && ifNoneMatchMatches(request.headers.get("if-none-match"), entry.etag)) {
         return new Response(null, {

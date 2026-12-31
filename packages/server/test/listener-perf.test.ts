@@ -153,3 +153,223 @@ test("gzipped fast-path compresses buffered and streaming responses without resp
     await server.stop(true)
   }
 })
+
+test("gzipped offloads responses above 64 KiB on sized and buffered paths to streaming CompressionStream", async () => {
+  const over64KiB = JSON.stringify({
+    entries: Array.from({ length: 3000 }, (_, i) => ({ i, text: `turn-${i}-prose` })),
+  })
+  const over64KiBBytes = new TextEncoder().encode(over64KiB)
+  assert.ok(over64KiBBytes.byteLength > 64 * 1024)
+
+  const at64KiB = "a".repeat(64 * 1024)
+  const at64KiBBytes = new TextEncoder().encode(at64KiB)
+  assert.equal(at64KiBBytes.byteLength, 64 * 1024)
+
+  const server = listen(
+    async (r) => {
+      const path = new URL(r.url).pathname
+      if (path === "/sized-large") {
+        return new Response(over64KiBBytes, {
+          headers: { "content-type": "application/json", "content-length": String(over64KiBBytes.byteLength) },
+        })
+      }
+      if (path === "/buffered-large") {
+        return new Response(over64KiB, { headers: { "content-type": "application/json; charset=utf-8" } })
+      }
+      if (path === "/sized-boundary") {
+        return new Response(at64KiBBytes, {
+          headers: { "content-type": "text/plain", "content-length": String(at64KiBBytes.byteLength) },
+        })
+      }
+      return new Response("not found", { status: 404 })
+    },
+    "127.0.0.1",
+    0,
+  )
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    for (const path of ["/sized-large", "/buffered-large"]) {
+      const r = await fetch(base + path, { headers: { "accept-encoding": "gzip" }, decompress: false })
+      assert.equal(r.status, 200)
+      assert.equal(r.headers.get("content-encoding"), "gzip")
+      assert.match(r.headers.get("vary") ?? "", /accept-encoding/i)
+      assert.equal(r.headers.get("content-length"), null)
+      const bytes = new Uint8Array(await r.arrayBuffer())
+      assert.equal(new TextDecoder().decode(Bun.gunzipSync(bytes)), over64KiB)
+    }
+
+    // Payloads <= 64 KiB stay on the fast sync path and keep exact content-length.
+    const boundary = await fetch(`${base}/sized-boundary`, {
+      headers: { "accept-encoding": "gzip" },
+      decompress: false,
+    })
+    assert.equal(boundary.status, 200)
+    assert.equal(boundary.headers.get("content-encoding"), "gzip")
+    assert.match(boundary.headers.get("vary") ?? "", /accept-encoding/i)
+    const boundaryBytes = new Uint8Array(await boundary.arrayBuffer())
+    assert.equal(Number(boundary.headers.get("content-length")), boundaryBytes.byteLength)
+    assert.equal(new TextDecoder().decode(Bun.gunzipSync(boundaryBytes)), at64KiB)
+  } finally {
+    await server.stop(true)
+  }
+})
+
+test("dist/ static assets above 64 KiB compress asynchronously, share cold fills, and honor ETag/304/HEAD", async () => {
+  const dist = await mkdtemp(join(tmpdir(), "tavern-listener-large-asset-"))
+  await mkdir(join(dist, "assets"))
+  const largeJsV1 = `export const data = ${JSON.stringify(Array.from({ length: 2500 }, (_, i) => `chunk-${i}-${"x".repeat(32)}`))};\n`
+  assert.ok(Buffer.byteLength(largeJsV1) > 64 * 1024)
+  await writeFile(join(dist, "assets", "large.js"), largeJsV1)
+
+  const server = listen(
+    app(async () => new Response("ok"), { dist, bind: "127.0.0.1", hosts: [], lang: "en" }),
+    "127.0.0.1",
+    0,
+  )
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    // Concurrent cold requests share the same async compression job and return identical headers/bytes.
+    const coldResponses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        fetch(`${base}/assets/large.js`, { headers: { "accept-encoding": "gzip" }, decompress: false }),
+      ),
+    )
+    const etags = new Set<string>()
+    let gzLength = 0
+    for (const r of coldResponses) {
+      assert.equal(r.status, 200)
+      assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable")
+      assert.equal(r.headers.get("content-encoding"), "gzip")
+      assert.match(r.headers.get("vary") ?? "", /accept-encoding/i)
+      const etag = r.headers.get("etag")
+      assert.ok(etag && etag.startsWith('W/"'))
+      etags.add(etag)
+      const bytes = new Uint8Array(await r.arrayBuffer())
+      assert.equal(Number(r.headers.get("content-length")), bytes.byteLength)
+      gzLength = bytes.byteLength
+      assert.equal(new TextDecoder().decode(Bun.gunzipSync(bytes)), largeJsV1)
+    }
+    assert.equal(etags.size, 1)
+    const etagV1 = [...etags][0]
+
+    // 304 Not Modified
+    const r304 = await fetch(`${base}/assets/large.js`, { headers: { "if-none-match": etagV1 } })
+    assert.equal(r304.status, 304)
+    assert.equal(r304.headers.get("etag"), etagV1)
+    assert.equal(r304.headers.get("cache-control"), "public, max-age=31536000, immutable")
+    assert.match(r304.headers.get("vary") ?? "", /accept-encoding/i)
+    assert.equal(await r304.text(), "")
+
+    // HEAD preserves content-encoding, content-length, etag, and empty body
+    const rHead = await fetch(`${base}/assets/large.js`, {
+      method: "HEAD",
+      headers: { "accept-encoding": "gzip" },
+      decompress: false,
+    })
+    assert.equal(rHead.status, 200)
+    assert.equal(rHead.headers.get("etag"), etagV1)
+    assert.equal(rHead.headers.get("content-encoding"), "gzip")
+    assert.equal(Number(rHead.headers.get("content-length")), gzLength)
+    assert.equal(await rHead.text(), "")
+
+    // Identity fallback serves uncompressed bytes
+    const rPlain = await fetch(`${base}/assets/large.js`, {
+      headers: { "accept-encoding": "identity" },
+      decompress: false,
+    })
+    assert.equal(rPlain.status, 200)
+    assert.equal(rPlain.headers.get("content-encoding"), null)
+    assert.equal(Number(rPlain.headers.get("content-length")), Buffer.byteLength(largeJsV1))
+    assert.equal(await rPlain.text(), largeJsV1)
+
+    // Updating the large file on disk invalidates the cache and re-compresses asynchronously
+    const largeJsV2 = `export const data = ${JSON.stringify(Array.from({ length: 2600 }, (_, i) => `v2-chunk-${i}-${"y".repeat(32)}`))};\n`
+    await writeFile(join(dist, "assets", "large.js"), largeJsV2)
+    const rV2 = await fetch(`${base}/assets/large.js`, {
+      headers: { "if-none-match": etagV1, "accept-encoding": "gzip" },
+      decompress: false,
+    })
+    assert.equal(rV2.status, 200)
+    assert.notEqual(rV2.headers.get("etag"), etagV1)
+    assert.equal(rV2.headers.get("content-encoding"), "gzip")
+    const v2Bytes = new Uint8Array(await rV2.arrayBuffer())
+    assert.equal(Number(rV2.headers.get("content-length")), v2Bytes.byteLength)
+    assert.equal(new TextDecoder().decode(Bun.gunzipSync(v2Bytes)), largeJsV2)
+  } finally {
+    await server.stop(true)
+    await rm(dist, { recursive: true, force: true })
+  }
+})
+
+test("event loop remains responsive with 5 ms timer ticks during 3 MiB gzip compression", async () => {
+  const lines: string[] = []
+  const targetBytes = 3 * 1024 * 1024
+  let total = 0
+  for (let i = 0; total < targetBytes; i++) {
+    const line = `{"id":${i},"hash":"${((i * 2654435761) >>> 0).toString(36)}","prose":"Turn ${i} narrative in the tavern."}\n`
+    lines.push(line)
+    total += line.length
+  }
+  const largePayload = lines.join("").slice(0, targetBytes)
+  const largePayloadBytes = new TextEncoder().encode(largePayload)
+
+  const dist = await mkdtemp(join(tmpdir(), "tavern-listener-lag-"))
+  await mkdir(join(dist, "assets"))
+  await writeFile(join(dist, "assets", "bundle-a.js"), largePayload)
+  await writeFile(join(dist, "assets", "bundle-b.js"), largePayload)
+
+  const server = listen(
+    app(
+      async (req) => {
+        const path = new URL(req.url).pathname
+        if (path === "/sized") {
+          return new Response(largePayloadBytes, {
+            headers: { "content-type": "application/json", "content-length": String(largePayloadBytes.byteLength) },
+          })
+        }
+        if (path === "/buffered") {
+          return new Response(largePayload, { headers: { "content-type": "application/json" } })
+        }
+        return new Response("ok")
+      },
+      { dist, bind: "127.0.0.1", hosts: [], lang: "en" },
+    ),
+    "127.0.0.1",
+    0,
+  )
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    // Warm up the server before measuring timer ticks.
+    await fetch(`${base}/api/ok`)
+
+    const intervalMs = 5
+    let last = performance.now()
+    let maxLagMs = 0
+    let ticks = 0
+    const timer = setInterval(() => {
+      const now = performance.now()
+      const lag = Math.max(0, now - last - intervalMs)
+      if (lag > maxLagMs) maxLagMs = lag
+      ticks++
+      last = now
+    }, intervalMs)
+
+    try {
+      for (const path of ["/api/sized", "/api/buffered", "/assets/bundle-a.js", "/assets/bundle-b.js"]) {
+        const r = await fetch(`${base}${path}`, { headers: { "accept-encoding": "gzip" }, decompress: false })
+        assert.equal(r.status, 200)
+        assert.equal(r.headers.get("content-encoding"), "gzip")
+        const gz = new Uint8Array(await r.arrayBuffer())
+        assert.equal(new TextDecoder().decode(Bun.gunzipSync(gz)), largePayload)
+      }
+    } finally {
+      clearInterval(timer)
+    }
+
+    assert.ok(ticks >= 4, `expected concurrent 5 ms timer ticks during 3 MiB compression, got ${ticks}`)
+    assert.ok(maxLagMs < 200, `expected bounded event-loop lag during async gzip, got ${maxLagMs.toFixed(2)} ms`)
+  } finally {
+    await server.stop(true)
+    await rm(dist, { recursive: true, force: true })
+  }
+})
