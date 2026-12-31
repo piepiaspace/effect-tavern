@@ -3,23 +3,18 @@ import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
 import { chronicleAt } from "./context-engine/chronicle.ts"
 import { makeNoteFold } from "./context-engine/notes.ts"
-import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
+import { catalogEntry, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
 import type { Boundary } from "./card.ts"
-import { memoryEpoch, transcriptEpoch } from "./epoch.ts"
+import { memoryEpoch } from "./epoch.ts"
 import type { NodeId } from "./ids.ts"
-import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
+import { deliveredIn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
-import {
-  narratorMessages,
-  projectModelTranscript,
-  resolveDeterministicWindow,
-  turnTranscript,
-  type PlayerCatalogItem,
-} from "./projection.ts"
+import { narratorMessages, turnTranscript, type PlayerCatalogItem } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
-import type { WindowBudget, WindowView } from "./budget.ts"
+import type { WindowBudget } from "./budget.ts"
+import { makePathScanCache, makeResourceCache, type PathScanEntry, type WindowResult } from "./derived-cache.ts"
 import { foldOthers } from "./state-authority.ts"
 import { foldTurn, type Dropped, type Sources, type TurnFold } from "./turn-fold.ts"
 
@@ -133,7 +128,8 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
     object,
     { valid: ReadonlySet<KnotId>; start: readonly KnotId[]; base: KnotPrefix; byTurn: WeakMap<Turn, KnotPrefix> }
   >()
-  return { deriveOf, settleTurn, gateTables, knotTables }
+  const ownResourcesFor = makeResourceCache()
+  return { deriveOf, settleTurn, gateTables, knotTables, ownResourcesFor }
 }
 
 export type MechanicsCache = ReturnType<typeof makeMechanics>
@@ -141,6 +137,7 @@ export type MechanicsCache = ReturnType<typeof makeMechanics>
 export interface TurnMemoCore {
   readonly notes: ReturnType<typeof makeNoteFold>
   settledFor(mechanicsKey: string, compiled: CompiledState, logic?: CompiledLogic): MechanicsCache
+  pathFor(path: readonly Turn[]): PathScanEntry
 }
 
 const MECHANICS_KEPT = 4
@@ -158,21 +155,8 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
       }
       return m
     },
+    pathFor: makePathScanCache(),
   }
-}
-
-/** The recent transcript's window at `path` (projection.ts `resolveDeterministicWindow`): a pure function of the path
- *  and the budget's ceiling, the one cut residency, a note's dormancy, a dream's exit, a story's view, a preview and
- *  the narrate call all stand on. `absolute`: where it starts on the path. */
-const windowOn = (path: readonly Turn[], budget: WindowBudget) => {
-  const ep = transcriptEpoch(path)
-  const w = resolveDeterministicWindow(projectModelTranscript(path), budget)
-  const outside = w.cutAfter === undefined ? 0 : ep.findIndex((t) => t.id === w.cutAfter) + 1
-  const view: WindowView = {
-    budget,
-    cut: { tokens: w.tokens, outside, ...(w.cutAfter !== undefined && { cutAfter: w.cutAfter }) },
-  }
-  return { view, entries: w.entries, absolute: path.length - ep.length + outside }
 }
 
 export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () => WindowBudget) => {
@@ -182,7 +166,11 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
   const { entries } = assembly.resolved
   const lore = prepared.activeLore
   const L = assembly.lore
-  const { deriveOf, settleTurn, gateTables, knotTables } = core.settledFor(mechanicsKey, compiled, logic)
+  const { deriveOf, settleTurn, gateTables, knotTables, ownResourcesFor } = core.settledFor(
+    mechanicsKey,
+    compiled,
+    logic,
+  )
 
   type Settled = ReturnType<typeof settleTurn>
   const settledAlong = (path: readonly Turn[]) => {
@@ -379,17 +367,19 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
     playerCatalog: playerCatalogItems,
   })
 
-  const resident = (path: readonly Turn[], start: number, rs: readonly Resource[]) => {
+  const resident = (snapshots: readonly DeliverySnapshot[], rs: readonly Resource[]) => {
     const recalled = new Set(rs.filter((r) => !r.position).map((r) => r.resourceId))
-    return residentOn(path, start).filter((s) => recalled.has(s.resourceId))
+    return snapshots.filter((s) => recalled.has(s.resourceId))
   }
 
   const playerCatalog = (rs: readonly Resource[]) => rs.filter((r) => r.access.player).map(catalogEntry)
   const once = (ds: readonly Disclosure[]) => [...new Map(ds.map((d) => [key(d), d])).values()]
 
   const at = (path: readonly Turn[]) => {
-    let window: ReturnType<typeof windowOn> | undefined
-    const retained = () => (window ??= windowOn(path, budget()))
+    let pathScan: PathScanEntry | undefined
+    const scan = () => (pathScan ??= core.pathFor(path))
+    let window: WindowResult | undefined
+    const retained = () => (window ??= scan().window(budget()))
     let all: ReturnType<typeof settledAlong> | undefined
     const along = () => (all ??= settledAlong(path))
     let pathResources: Resource[] | undefined
@@ -397,10 +387,18 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       resourcesAt({
         lore: L,
         state: gated(path, extra, state, along()),
-        seen: deliveredOn(path, extra),
+        seen: scan().delivered(extra),
         packs: entries,
       })
-    const ownResources = () => (pathResources ??= resources())
+    const ownResources = () => (pathResources ??= ownResourcesFor(L, entries, lore, path, () => resources()))
+    let residentCurrent: DeliverySnapshot[] | undefined
+    let residentAfterBoundary: DeliverySnapshot[] | undefined
+    const residentAt = (opens?: Boundary) => {
+      if (opens === undefined) {
+        return (residentCurrent ??= resident(scan().resident(retained().absolute), ownResources()))
+      }
+      return (residentAfterBoundary ??= resident(scan().resident(path.length), ownResources()))
+    }
     const last = () =>
       along().at(-1) ?? {
         state: compiled.initial,
@@ -430,8 +428,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       gated: (extra?: readonly Disclosure[], s?: Schema.Json) => gated(path, extra, s, along()),
       resources: (state?: Schema.Json, extra?: readonly Disclosure[]) =>
         state === undefined && !extra?.length ? ownResources() : resources(state, extra),
-      resident: (opens?: Boundary) =>
-        resident(path, opens === undefined ? retained().absolute : path.length, ownResources()),
+      resident: residentAt,
       playerCatalog: () => playerCatalog(ownResources()),
       window: retained,
       historyRange: (opens?: Boundary) => {
@@ -474,7 +471,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
       }) => {
         const before = once(given)
         const g1 = gated(path, before, state, along())
-        const ds1 = deliveredOn(path, before)
+        const ds1 = scan().delivered(before)
         const offered = L.offers(g1, ds1, [...events, ...last().post]).map(({ id, layer }) => ({ id, layer }))
         const disclosures = once([...before, ...offered.flatMap((d) => L.read(g1, ds1, ds1, d.id) ?? []), ...offered])
         return { offered, disclosures, context: g1 }

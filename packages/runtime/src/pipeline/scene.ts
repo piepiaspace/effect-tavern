@@ -174,8 +174,9 @@ export const sceneFor = (
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {
-    const pre = derived.at(path).settle(node).pre
-    const context = derived.at(path).context(pre)
+    const here = derived.at(path)
+    const pre = here.settle(node).pre
+    const context = here.context(pre)
     return { view: path, pre, context }
   }
 

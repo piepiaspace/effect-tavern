@@ -368,14 +368,14 @@ export const turnTranscript = (t: Turn): readonly TranscriptUnit[] => {
 
 /** The model transcript of a path's chapter (`transcriptEpoch`): its raw units, the steps between two exchanges collapsed into one
  *  interlude that covers their whole run, the silent steps in it included; a run that told nothing is nothing. */
-export const projectModelTranscript = (path: readonly Turn[]): readonly TranscriptEntry[] => {
+export const projectModelTranscript = (path: readonly Turn[], ep?: readonly Turn[]): readonly TranscriptEntry[] => {
   const out: TranscriptEntry[] = []
   let run: { fromNode: NodeId; toNode: NodeId; lines: string[]; tokens: number } | undefined
   const close = () => {
     if (run?.lines.length) out.push({ kind: "interlude", ...run })
     run = undefined
   }
-  for (const t of transcriptEpoch(path)) {
+  for (const t of ep ?? transcriptEpoch(path)) {
     const units = turnTranscript(t)
     for (const u of units.length ? units : [undefined]) {
       if (u?.kind === "exchange") {

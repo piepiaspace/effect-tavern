@@ -7,7 +7,8 @@ import { assemble, prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { holds } from "../src/cond.ts"
 import { windowBudget, type WindowBudget } from "../src/budget.ts"
-import { makeDerived } from "../src/derived.ts"
+import { derivedFor, makeDerived, makeTurnMemoCore } from "../src/derived.ts"
+import * as Log from "../src/log.ts"
 import { lastNode, narratorMessages, projectModelTranscript } from "../src/projection.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import { prepareSandbox } from "../src/sandbox/index.ts"
@@ -275,4 +276,252 @@ test("An opening settles before the record's patches and the player's correction
   const gated = D.at(add([], { ...turn, input: { text: "go" } }))
   assert.deepEqual(gated.node().events, ["opened", "spent"])
   assert.deepEqual(gated.post, ["spent"]) // a narrated opening's gate read its own events
+})
+
+test("TurnMemoCore memoizes windowOn, deliveredOn, residentOn, and ownResources across derived.at(path) calls", () => {
+  const A = assemble(prepareCard({ ...full, lore: [] }, 0, undefined, { preparePure: sandbox.preparePure }), {})
+  const core = makeTurnMemoCore()
+  const budget = () => ({ ...windowBudget(), ceiling: 4000, stride: 1 })
+  const D = derivedFor(core, A, budget)
+
+  let boundaryReads = 0
+  let readReads = 0
+  let deliveriesReads = 0
+
+  const base = add(add(add([], { input: { text: "first" } }), { input: { text: "second" } }), {
+    input: { text: "third" },
+  })
+  const probeDeliveries = [
+    {
+      resourceId: ResourceId.make("card:probe"),
+      revision: "1",
+      title: "Probe",
+      text: "body",
+      source: "card" as const,
+      residency: "window" as const,
+    },
+  ]
+  const probeRead = [{ id: "probe", layer: 1 }]
+  const instrumentedFirst: Turn = {
+    ...base[0],
+    get boundary() {
+      boundaryReads++
+      return undefined
+    },
+    get read() {
+      readReads++
+      return probeRead
+    },
+    get deliveries() {
+      deliveriesReads++
+      return probeDeliveries
+    },
+  }
+  const path: Turn[] = [instrumentedFirst, base[1], base[2]]
+
+  // Repeated window() calls across distinct derived.at(path) instances run windowOn (and transcriptEpoch) once
+  const w1 = D.at(path).window()
+  const w2 = D.at(path).window()
+  const w3 = D.at(path).window()
+  assert.equal(w1, w2)
+  assert.equal(w2, w3)
+  assert.equal(boundaryReads, 1)
+
+  // Repeated resources() and gate() calls reuse cached deliveredOn(path) and ownResources()
+  const r1 = D.at(path).resources()
+  const r2 = D.at(path).resources()
+  assert.equal(r1, r2)
+  D.at(path).gate({ state: D.at(path).state, events: [], before: [] })
+  D.at(path).gate({ state: D.at(path).state, events: [], before: [{ id: "extra", layer: 1 }] })
+  D.at(path).resources(undefined, [{ id: "extra", layer: 1 }])
+  assert.equal(readReads, 1)
+
+  // Repeated resident() calls reuse residentOn(path, start) across derived.at(path) and memoize within an instance
+  D.at(path).resident()
+  D.at(path).resident()
+  const here = D.at(path)
+  assert.equal(here.resident(), here.resident())
+  assert.equal(deliveriesReads, 1)
+
+  // After-boundary resident("chapter") uses start = path.length and caches separately
+  assert.equal(here.resident("chapter"), here.resident("chapter"))
+  D.at(path).resident("chapter")
+  assert.equal(deliveriesReads, 2)
+})
+
+test("Log.amend on an interior turn invalidates cached window, resources, and resident outputs", () => {
+  const card: Card = {
+    ...full,
+    lore: full.lore.map((e) => ({ ...e, position: undefined, residency: "window" as const })),
+  }
+  const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
+  const core = makeTurnMemoCore()
+  const D = derivedFor(core, A, () => ({ ...windowBudget(), ceiling: 4000, stride: 1 }))
+
+  const mkTurn = (parent: NodeId | null, text: string): Omit<Turn, "id"> => ({
+    parent,
+    input: { text },
+    read: [],
+    deliveries: [],
+    proseStatus: "generated",
+    reply: [{ type: "text", text: `Prose for ${text}` }],
+    theaters: {},
+  })
+
+  let log = Log.of<Turn>()
+  let c: Log.Change<Turn>
+  ;[log, c] = Log.add(log, mkTurn(null, "turn-0"))
+  const id0 = c.node!.id
+  ;[log, c] = Log.add(log, mkTurn(id0, "turn-1"))
+  const id1 = c.node!.id
+  ;[log, c] = Log.add(log, mkTurn(id1, "turn-2"))
+  const id2 = c.node!.id
+
+  const originalPath = Log.chain(log, id2)
+  const origWindow = D.at(originalPath).window()
+  const origLi = D.at(originalPath)
+    .resources()
+    .find((r) => r.resourceId === "card:li")
+  const origResident = D.at(originalPath).resident()
+  assert.equal(origResident.length, 0)
+  assert.ok(origLi)
+  assert.equal(origLi.disclosures.length, 1)
+
+  // Amend interior turn id1 in place: tail turn id2 keeps the exact same Turn object reference
+  const amendedDelivery = {
+    resourceId: ResourceId.make("card:li"),
+    revision: "rev-amended",
+    title: "Li",
+    text: "Amended delivery",
+    source: "card" as const,
+    residency: "window" as const,
+  }
+  const [amendedLog] = Log.amend(log, id1, {
+    read: [{ id: "li", layer: 2 }],
+    deliveries: [amendedDelivery],
+    reply: [{ type: "text", text: "A much longer amended narration reply for turn-1 that changes token count." }],
+  })
+  const updatedPath = Log.chain(amendedLog, id2)
+  assert.equal(originalPath.at(-1), updatedPath.at(-1))
+
+  const updatedWindow = D.at(updatedPath).window()
+  assert.notEqual(updatedWindow.view.cut.tokens, origWindow.view.cut.tokens)
+
+  const updatedLi = D.at(updatedPath)
+    .resources()
+    .find((r) => r.resourceId === "card:li")
+  assert.ok(updatedLi)
+  assert.equal(updatedLi.disclosures.length, 2)
+
+  const updatedResident = D.at(updatedPath).resident()
+  assert.deepEqual(
+    updatedResident.map((d) => [d.resourceId, d.revision]),
+    [["card:li", "rev-amended"]],
+  )
+
+  // Re-reading the original path still returns accurate original values
+  assert.equal(D.at(originalPath).window().view.cut.tokens, origWindow.view.cut.tokens)
+  assert.equal(D.at(originalPath).resident().length, 0)
+})
+
+test("Changing WindowBudget ceiling or from on the same path recomputes window() and resident() without stale hits", () => {
+  const card: Card = {
+    ...full,
+    lore: [
+      {
+        id: "early",
+        title: "Early",
+        layers: ["Early lore"],
+        unlock: { all: [] },
+        residency: "window",
+      },
+      {
+        id: "late",
+        title: "Late",
+        layers: ["Late lore"],
+        unlock: { all: [] },
+        residency: "window",
+      },
+    ],
+  }
+  const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
+  const core = makeTurnMemoCore()
+  let currentBudget: WindowBudget = { ceiling: null, from: "default", stride: 1 }
+  const D = derivedFor(core, A, () => currentBudget)
+
+  const mkDelivery = (id: string) => ({
+    resourceId: ResourceId.make(`card:${id}`),
+    revision: "1",
+    title: id,
+    text: id,
+    source: "card" as const,
+    residency: "window" as const,
+  })
+  let path: Turn[] = []
+  path = add(path, {
+    input: { text: "turn zero input text" },
+    reply: [{ type: "text", text: "turn zero narration prose" }],
+    deliveries: [mkDelivery("early")],
+  })
+  path = add(path, {
+    input: { text: "turn one input text" },
+    reply: [{ type: "text", text: "turn one narration prose" }],
+  })
+  path = add(path, {
+    input: { text: "turn two input text" },
+    reply: [{ type: "text", text: "turn two narration prose" }],
+    deliveries: [mkDelivery("late")],
+  })
+
+  // Unbounded ceiling keeps all turns -> both early and late are resident
+  assert.equal(D.at(path).window().view.cut.outside, 0)
+  assert.deepEqual(
+    D.at(path)
+      .resident()
+      .map((d) => d.resourceId),
+    ["card:early", "card:late"],
+  )
+
+  // Tight ceiling keeps only the last turn -> early delivery falls out of window residency
+  const entries = projectModelTranscript(path)
+  currentBudget = { ceiling: entries[2].tokens, from: "install", stride: 1 }
+  const tightWindow = D.at(path).window()
+  assert.equal(tightWindow.view.budget.ceiling, entries[2].tokens)
+  assert.equal(tightWindow.view.budget.from, "install")
+  assert.equal(tightWindow.view.cut.outside, 2)
+  assert.deepEqual(
+    D.at(path)
+      .resident()
+      .map((d) => d.resourceId),
+    ["card:late"],
+  )
+
+  // Changing only `from` also produces a fresh WindowView with the new budget metadata
+  currentBudget = { ceiling: entries[2].tokens, from: "conversation", stride: 1 }
+  assert.equal(D.at(path).window().view.budget.from, "conversation")
+})
+
+test("MechanicsCache ownResources does not leak across assembly lore updates with the same mechanicsKey", () => {
+  const core = makeTurnMemoCore()
+  const budget = () => ({ ...windowBudget(), ceiling: 4000, stride: 1 })
+  const A1 = assemble(prepareCard(full, 0, undefined, { preparePure: sandbox.preparePure }), {})
+  const editedCard: Card = {
+    ...full,
+    lore: full.lore.map((e) => (e.id === "li" ? { ...e, layers: ["UPDATED_LI_LAYER_1"] } : e)),
+  }
+  const A2 = assemble(prepareCard(editedCard, 0, undefined, { preparePure: sandbox.preparePure }), {})
+  assert.equal(A1.mechanicsKey, A2.mechanicsKey)
+
+  const path = add([], { input: { text: "hello" } })
+  const r1 = derivedFor(core, A1, budget)
+    .at(path)
+    .resources()
+    .find((r) => r.resourceId === "card:li")
+  const r2 = derivedFor(core, A2, budget)
+    .at(path)
+    .resources()
+    .find((r) => r.resourceId === "card:li")
+  assert.ok(r1 && r2)
+  assert.notEqual(r1.text, r2.text)
+  assert.ok(r2.text.includes("UPDATED_LI_LAYER_1"))
 })
