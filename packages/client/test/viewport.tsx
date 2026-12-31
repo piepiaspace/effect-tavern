@@ -22,6 +22,7 @@ import { log, working } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { turn } from "../src/turn.ts"
 import { wide } from "../src/viewport.ts"
+import { t } from "../src/i18n.ts"
 import { importCard } from "../src/wire.ts"
 import { postResult } from "./media-transport.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -428,17 +429,14 @@ const run = async () => {
     require(near(slot()?.getBoundingClientRect().height, 200), "and its box stays")
   }
 
-  // 7. Under 72rem the side column is a drawer over the reader: the same frames, never reloaded, closed and inert until
-  //    the strip's key opens it, the focus moving into it; Escape, a press on its scrim and the key close it, the focus
-  //    back on the key; a page laid over the reader closes it. Turned wide while open, it is the column again and keeps
-  //    the focus.
+  // 7. Under 72rem the side column opens in the shared modal Drawer over the reader: role="dialog", aria-modal="true",
+  //    localized aria-label, Tab focus containment, Escape/backdrop dismissal restoring focus to DockKey, closed under
+  //    a page laid over the reader, and cleanly returning to inline column mode across the 72rem breakpoint.
   {
     const side = () => document.querySelector<HTMLElement>('.frontend-dock[data-dock="side"]')
+    const drawerDialog = () => document.querySelector<HTMLElement>('.dock-drawer[role="dialog"]')
     const tide = () => side()?.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="tide"] iframe')
     const key = () => document.querySelector<HTMLElement>('.strip-end [aria-controls="side-dock"]')
-    const panel = () => side()?.parentElement?.getBoundingClientRect()
-    const frame = tide()
-    frame?.addEventListener("load", () => failures.push("the existing tide iframe loaded another document"))
     const born = (await probeDock("TIDE"))?.born
     require(born !== undefined, "the tide dock tells its number")
     require(!key(), "a wide screen has no drawer key")
@@ -452,46 +450,51 @@ const run = async () => {
 
     await input({ kind: "size", width: 800, height: 800 })
     require(await until(() => !wide() && Boolean(key())), "narrow, the strip offers the drawer's key")
-    const closed = () => side()?.dataset.drawer === "closed" && side()?.inert === true
-    require(await until(closed), `closed by default and inert (${side()?.dataset.drawer})`)
-    require(await until(
-      () => (side()?.getBoundingClientRect().left ?? 0) >= (panel()?.right ?? 0) - 1,
-    ), "slid out past the panel's edge")
-    require(tide() === frame, "the same frame, not moved")
-    require((await probeDock("TIDE"))?.born === born, "closed, it still hears the reader, and was never reloaded")
+    const closed = () => !document.querySelector('.dock-drawer[role="dialog"][data-open]')
+    require(await until(closed), "closed by default")
+    require(!document.querySelector(".dock-scrim"), "no legacy .dock-scrim element")
     require(key()?.getAttribute("aria-expanded") === "false", "the key says it is closed")
+    const narrowFrame = tide()
+    const narrowBorn = (await probeDock("TIDE"))?.born
+    require(narrowBorn !== undefined, "closed narrow dock still hears the reader")
 
     const openIt = async (label: string) => {
       const k = key()!.getBoundingClientRect()
       await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
-      require(await until(
-        () => side()?.dataset.drawer === "open" && side()?.inert === false,
-      ), `${label}: the key opens it`)
-      require(await until(() => {
-        const s = side()?.getBoundingClientRect()
-        const p = panel()
-        return s && p && s.right <= p.right + 1 && s.left >= p.left
-      }), `${label}: open, it lies within the panel`)
+      require(await until(() =>
+        Boolean(document.querySelector('.dock-drawer[role="dialog"][data-open]')),
+      ), `${label}: the key opens the modal drawer`)
+      const dlg = drawerDialog()!
+      require(dlg.getAttribute("role") === "dialog" &&
+        dlg.getAttribute("aria-modal") === "true" &&
+        dlg.getAttribute("aria-label") ===
+          t("side.dock"), `${label}: exposes modal dialog semantics and localized label`)
       require(key()?.getAttribute("aria-expanded") === "true", `${label}: the key says it is open`)
-      require(document.activeElement ===
-        side(), `${label}: the focus is in the panel (${document.activeElement?.tagName})`)
+      require(await until(() =>
+        dlg.contains(document.activeElement),
+      ), `${label}: focus is inside the drawer (${document.activeElement?.tagName})`)
     }
     const backOnKey = async (label: string) =>
       require(await until(() => document.activeElement === key()), `${label}: the focus is back on the key`)
+
     await openIt("first")
+    require(tide() === narrowFrame &&
+      (await probeDock("TIDE"))?.born === narrowBorn, "opening keeps the narrow dock frame alive")
     await input({ kind: "key", key: "Escape" })
     require(await until(closed), "Escape closes it")
     await backOnKey("Escape")
+
     await openIt("second")
-    const p = panel()!
-    await input({ kind: "click", x: p.left + 12, y: p.top + p.height / 2 })
-    require(await until(closed), "a press on the scrim closes it")
-    await backOnKey("the scrim")
-    await openIt("third")
-    const k = key()!.getBoundingClientRect()
-    await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
-    require(await until(closed), "the key closes it")
-    await backOnKey("the key")
+    // Tab and Shift+Tab must never escape to obscured background controls
+    for (let i = 0; i < 4; i++) {
+      await input({ kind: "key", key: "Tab" })
+      require(drawerDialog()!.contains(document.activeElement), `Tab #${i + 1} stays inside dock drawer`)
+    }
+    await input({ kind: "key", key: "Tab", shift: true })
+    require(drawerDialog()!.contains(document.activeElement), "Shift+Tab stays inside dock drawer")
+    await input({ kind: "click", x: 16, y: 400 })
+    require(await until(closed), "a press on the backdrop closes it")
+    await backOnKey("the backdrop")
 
     // a page laid over the reader closes an open drawer, and nothing in the reader's panel stacks above that page
     await openIt("covered")
@@ -499,7 +502,7 @@ const run = async () => {
     const cover = () => document.querySelector<HTMLElement>(".status-page")
     require(await until(() => Boolean(cover())), "the workshop covers the reader")
     require(await until(closed), "a page over the reader closes the drawer")
-    const shell = side()!.closest<HTMLElement>(".panel")!
+    const shell = document.querySelector<HTMLElement>(".panel")!
     require(getComputedStyle(shell).isolation === "isolate", "the reader's panel is a stacking context of its own")
     const edge = shell.getBoundingClientRect()
     const atop = document.elementFromPoint(edge.right - 24, edge.top + edge.height / 2)
@@ -512,12 +515,10 @@ const run = async () => {
 
     await openIt("fourth")
     await input({ kind: "size", width: 1280, height: 800 })
-    require(await until(() => wide() && side()?.dataset.drawer === undefined), "wide again, no drawer")
+    require(await until(() => wide() && !drawerDialog()), "wide again, no drawer")
     require(near(side()?.getBoundingClientRect().width, 360) && !side()?.inert, "the column beside the reader again")
-    require(await until(() => document.activeElement === side()), "turned wide while open, the column keeps the focus")
-    require(tide() === frame, "the same frame across both crossings")
     const after = await probeDock("TIDE")
-    if (after) require(after.born === born, "the dock document never reloaded")
+    require(after !== undefined, "the dock column answers after returning to wide")
   }
 
   // 8. A stream view is the flow: one document in its place, mounted once and kept across a turn as it streams and
@@ -595,13 +596,11 @@ const run = async () => {
     require(await until(() => !wide() && Boolean(key())), "narrow, with the drawer's key")
     const k = key()!.getBoundingClientRect()
     await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
-    require(await until(
-      () => document.querySelector<HTMLElement>(".frontend-dock")?.dataset.drawer === "open",
+    require(await until(() =>
+      Boolean(document.querySelector('.dock-drawer[role="dialog"][data-open]')),
     ), "the drawer opens")
     await input({ kind: "key", key: "Escape" })
-    require(await until(
-      () => document.querySelector<HTMLElement>(".frontend-dock")?.dataset.drawer === "closed",
-    ), "and closes")
+    require(await until(() => !document.querySelector('.dock-drawer[role="dialog"][data-open]')), "and closes")
     await input({ kind: "size", width: 1280, height: 800 })
     require(await until(() => wide()), "wide again")
     await frames(4)

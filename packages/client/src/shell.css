@@ -1182,8 +1182,26 @@
   inset: 0;
   background: var(--scrim);
 }
-.peek-scrim {
-  display: none;
+.bare-nav-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--peek-dim);
+}
+.bare-nav-drawer {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  display: flex;
+  width: var(--side-w);
+  height: 100%;
+  border-radius: 0 var(--smooth-dialog) var(--smooth-dialog) 0;
+  corner-shape: var(--corner);
+  background: var(--surface-1);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+  overflow: hidden;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1338,14 +1356,11 @@
     box-shadow: var(--shadow-2);
   }
   /* a minimal stage on the reader (shell.tsx `bare`): no strip, the sidebar only ever over it, the stage card the whole
-     window; the scrim takes the press that puts the sidebar away, which the stage's own document would keep */
+     window */
   .canvas[data-chrome="minimal"] {
     padding: 0;
     &[data-folded="true"] > .stage {
       margin-left: 0;
-    }
-    &[data-peek="true"] .peek-scrim {
-      pointer-events: auto;
     }
     .stage-card {
       border-radius: 0;
@@ -1397,9 +1412,6 @@
           backdrop-filter: blur(16px) saturate(160%);
           box-shadow: var(--shadow-pop);
         }
-        .peek-scrim {
-          opacity: 1;
-        }
       }
     }
   }
@@ -1445,16 +1457,6 @@
       border-radius: var(--radius-pill);
       background: var(--ink-3);
     }
-  }
-  .peek-scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    background: var(--peek-dim);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur-3) var(--ease);
   }
   main {
     max-width: clamp(var(--measure), 65%, var(--measure-max));

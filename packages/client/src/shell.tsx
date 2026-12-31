@@ -14,13 +14,12 @@
 // keys and one for the sidebar, which floats over the stage as a folded one does (the drawer on the phone).
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
-import { bindLayer } from "@ui-sdk/core"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createDrawerController, Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
 import { CommandPalette } from "./command-palette.tsx"
-import { Confirm } from "./controls.tsx"
+import { Confirm, Drawer } from "./controls.tsx"
 import { AppToasts } from "./toast.tsx"
 import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
@@ -80,12 +79,12 @@ const PhoneDrawer = () => {
     if (phoneDrawer === drawer) phoneDrawer = undefined
   })
   return (
-    <Drawer controller={drawer} side="left" physics={{ response: 0.22, dampingRatio: 1 }}>
+    <SdkDrawer controller={drawer} side="left" physics={{ response: 0.22, dampingRatio: 1 }}>
       <DrawerBackdrop class="nav-scrim" />
       <DrawerContent class="drawer" aria-label={t("side.navigation")}>
         <Sidebar inDrawer onLeave={leaveDrawer} />
       </DrawerContent>
-    </Drawer>
+    </SdkDrawer>
   )
 }
 export const SidebarKey = () => (
@@ -106,6 +105,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const [folded, setFolded] = createSignal(wasFolded)
   // put away as the window turns narrow or a minimal stage takes or gives back the shell
   const [peek, setPeek] = createSignal(() => (wide(), bare(), false))
+  const [bareNavOpen, setBareNavOpen] = createSignal(() => (wide(), bare(), false))
   const [width, setWidth] = createSignal(wasFolded ? SIDE.default : remembered(stored(WIDTH)))
   const [shown, setShown] = createSignal<number | null>(null) // the track under the hand or the spring
   let resetTimer: ReturnType<typeof setTimeout> | undefined
@@ -129,33 +129,13 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   }
   /** The sidebar holds no space of its own: folded, or a minimal stage has the window. */
   const tucked = () => folded() || bare()
-  /** Under a minimal stage the key floats the sidebar over it and leaves the fold as the player has it. */
+  /** Under a minimal stage the key opens the sidebar in the shared modal drawer and leaves the fold as the player has it. */
   const toggle = () => {
     if (!bare()) return folded() ? dock() : fold()
     clearTimeout(peekTimer)
-    called = !peek()
-    setPeek(called)
+    setPeek(false)
+    setBareNavOpen((open) => !open)
   }
-  // floated by its key: it takes the focus and gives it back, and the pointer leaving it does not put it away
-  let called = false
-  createEffect(
-    () => wide() && bare() && peek(),
-    (floating) => {
-      const panel = space
-      if (!floating || !panel) return
-      if (called) panel.focus({ preventScroll: true })
-      const unbind = bindLayer(panel, {
-        contains: (target) => target instanceof Element && target.closest(NAV_KEY) !== null,
-        onDismiss: () => setPeek(false),
-      })
-      return () => {
-        unbind()
-        if (called && panel.contains(document.activeElement))
-          document.querySelector<HTMLElement>(NAV_KEY)?.focus({ preventScroll: true })
-        called = false
-      }
-    },
-  )
   // the float: the pointer at the screen's left edge brings the folded sidebar over the stage after a brief rest;
   // leaving it (not onto the key, which docks it) holds a 300ms grace window so a slight slip does not collapse it
   const PEEK_OPEN_MS = 200
@@ -184,7 +164,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   let key: HTMLButtonElement | undefined
   let space: HTMLElement | undefined
   const leaving = (e: PointerEvent, other: HTMLElement | undefined) => {
-    if (!tucked() || !peek() || called) return
+    if (!tucked() || !peek()) return
     // onto a popup of its own, over the canvas: still in the sidebar's hands
     if (e.relatedTarget instanceof Element && !e.relatedTarget.closest(".canvas, .shell-top")) return
     if (other && e.relatedTarget instanceof Node && other.contains(e.relatedTarget)) return
@@ -312,7 +292,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             </Tip>
           </Show>
           <span class="top-end">
-            <CommandPalette onToggleSidebar={toggle} sidebarFolded={bare() ? !peek() : folded()} />
+            <CommandPalette onToggleSidebar={toggle} sidebarFolded={bare() ? !bareNavOpen() : folded()} />
             <InstallKeys />
           </span>
         </header>
@@ -343,7 +323,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
         </Show>
         <div
           class="stage"
-          onPointerEnter={() => tucked() && peek() && !called && closePeek()}
+          onPointerEnter={() => tucked() && peek() && closePeek()}
           data-stage={kindOf(pg())}
           data-loading={props.loading ? "true" : undefined}
           aria-busy={props.loading ? "true" : undefined}
@@ -459,7 +439,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                   label={t("side.navigation")}
                   class="icon sm"
                   data-nav-key=""
-                  aria-expanded={wide() ? (peek() ? "true" : "false") : undefined}
+                  aria-expanded={wide() ? (bareNavOpen() ? "true" : "false") : undefined}
                   onClick={() => (wide() ? toggle() : openDrawer())}
                 >
                   <Show when={wide()} fallback={<List />}>
@@ -469,20 +449,39 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                 <Keys all small />
               </StageCapsule>
             </Show>
-            <div class="peek-scrim" aria-hidden="true" />
           </section>
         </div>
       </div>
+      <Show when={wide() && bare()}>
+        <Drawer
+          side="left"
+          open={bareNavOpen()}
+          onClose={() => setBareNavOpen(false)}
+          label={t("side.navigation")}
+          class="bare-nav-drawer"
+          backdropClass="bare-nav-scrim"
+          style={{ "--side-w": `${width()}px` }}
+          finalFocus={NAV_KEY}
+        >
+          <Sidebar inDrawer onLeave={() => setBareNavOpen(false)} />
+        </Drawer>
+      </Show>
       <Show when={!wide()}>
         {/* the phone: the sidebar as a drawer from the left */}
         <PhoneDrawer />
       </Show>
-      <PlaySheet onLeave={leaveDrawer} />
+      <PlaySheet
+        onLeave={() => {
+          leaveDrawer()
+          setBareNavOpen(false)
+        }}
+      />
       {/* a dialog's way to a page (the persona picker's 管理人设, the manager's story) leaves the drawer and the play
         sheet under it */}
       <StoryDialogs
         onLeave={() => {
           leaveDrawer()
+          setBareNavOpen(false)
           closePlaySheet()
         }}
       />

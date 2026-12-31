@@ -4,9 +4,9 @@
 import { resolveFrame, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { type JSX } from "@solidjs/web"
-import { bindLayer } from "@ui-sdk/core"
 import { createEffect, Show } from "solid-js"
 import { storyCard } from "../card-view.ts"
+import { Drawer } from "../controls.tsx"
 import { t } from "../i18n.ts"
 import { StreamFoot } from "../reader-foot.tsx"
 import { wide } from "../viewport.ts"
@@ -35,46 +35,39 @@ const DockSlot = (props: {
   /** A band's height: the largest its mounted views declare. A side column's width is the panel's `--side-dock`. */
   const band = () => (props.slot === "side" ? undefined : { height: `${slotExtent(props.views)}px` })
   const drawer = () => props.slot === "side" && !wide()
-  let aside: HTMLElement | undefined
-  // open, the drawer is a layer of its own: Escape or a press outside it (its scrim) closes it, its key does not. The
-  // focus moves into the panel as it opens and back to the key as it closes, unless it went elsewhere meanwhile, the
-  // screen turned wide (the panel is a column the focus may stay in) or a page now covers the reader.
-  createEffect(
-    () => drawer() && dockOpen(),
-    (layer) => {
-      const panel = aside
-      if (!layer || !panel) return
-      panel.focus({ preventScroll: true })
-      const unbind = bindLayer(panel, {
-        contains: (target) => target instanceof Element && target.closest(DOCK_KEY) !== null,
-        onDismiss: () => closeDock(),
-      })
-      return () => {
-        unbind()
-        requestAnimationFrame(() => {
-          const held = document.activeElement
-          if (!panel.inert || panel.parentElement?.closest("[inert]")) return
-          if (held !== document.body && !panel.contains(held)) return
-          document.querySelector<HTMLElement>(DOCK_KEY)?.focus({ preventScroll: true })
-        })
-      }
-    },
-  )
   return (
     <Show when={props.views.length > 0}>
-      <aside
-        ref={(el) => (aside = el)}
-        class="frontend-dock"
-        id={props.slot === "side" ? "side-dock" : undefined}
-        aria-label={props.slot === "side" ? t("side.dock") : undefined}
-        data-dock={props.slot}
-        data-drawer={drawer() ? (dockOpen() ? "open" : "closed") : undefined}
-        tabindex={props.slot === "side" ? -1 : undefined}
-        inert={drawer() && !dockOpen()}
-        style={band()}
+      <Show
+        when={drawer()}
+        fallback={
+          <aside
+            class="frontend-dock"
+            id={props.slot === "side" ? "side-dock" : undefined}
+            aria-label={props.slot === "side" ? t("side.dock") : undefined}
+            data-dock={props.slot}
+            style={band()}
+          >
+            <HeadViews card={props.card} views={props.views} />
+          </aside>
+        }
       >
-        <HeadViews card={props.card} views={props.views} />
-      </aside>
+        <Drawer
+          open={dockOpen()}
+          onClose={closeDock}
+          side="right"
+          label={t("side.dock")}
+          id="side-dock"
+          class="dock-drawer"
+          style={{ "--side-dock": `${slotExtent(props.views)}px` }}
+          initialFocus="content"
+          finalFocus={DOCK_KEY}
+          keepMounted
+        >
+          <aside class="frontend-dock" data-dock="side">
+            <HeadViews card={props.card} views={props.views} />
+          </aside>
+        </Drawer>
+      </Show>
     </Show>
   )
 }
@@ -131,9 +124,6 @@ export const ReaderFrontendShell = (props: {
           <Show when={card()}>{(c) => <DockSlot card={c()} views={bottom()} slot="bottom" />}</Show>
           {props.composer}
         </div>
-        <Show when={hasSideDock() && !wide()}>
-          <div class="dock-scrim" data-open={dockOpen() ? "" : undefined} aria-hidden="true" />
-        </Show>
         <Show when={card()}>{(c) => <DockSlot card={c()} views={side()} slot="side" />}</Show>
       </Show>
     </div>

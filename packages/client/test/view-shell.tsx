@@ -914,14 +914,16 @@ views:
     ), "which says what it was")
     keyNamed(t("side.faults"), capsule()!)?.click()
 
-    // On a wide window the capsule's key floats the sidebar over the stage, which keeps its box and its document, and
-    // the shell's shortcuts still answer.
+    // On a wide window the capsule's key opens the sidebar in the shared modal Drawer over the stage, which keeps its
+    // box and its document, and the shell's shortcuts still answer.
     const narrow = { width: innerWidth, height: innerHeight }
     const input = (cmd: InputCommand) => rawFetch("/__input", { method: "POST", body: JSON.stringify(cmd) })
     await input({ kind: "size", width: 1280, height: 800 })
     const side = () => document.querySelector<HTMLElement>("aside.side")
+    const bareDlg = () => document.querySelector<HTMLElement>('.bare-nav-drawer[role="dialog"]')
     const canvas = () => document.querySelector<HTMLElement>(".canvas")!
     require(await until(() => Boolean(side()?.inert)), "a wide minimal stage tucks the sidebar away")
+    require(!document.querySelector(".peek-scrim"), "no legacy .peek-scrim element")
     const box = () => JSON.stringify(document.querySelector(".frontend-stage iframe")!.getBoundingClientRect())
     await quiet()
     const whole = box()
@@ -929,46 +931,58 @@ views:
     const navKey = () => keyNamed(t("side.navigation"), capsule()!)
     navKey()?.click()
     require(await until(
-      () => canvas().dataset.peek === "true" && side()!.contains(document.activeElement),
-    ), "its key floats the sidebar and gives it the focus")
+      () => Boolean(bareDlg()) && bareDlg()!.contains(document.activeElement),
+    ), "its key opens the sidebar modal drawer and gives it the focus")
+    require(bareDlg()!.getAttribute("aria-modal") === "true" &&
+      bareDlg()!.getAttribute("aria-label") ===
+        t("side.navigation"), "bare navigation drawer exposes modal semantics and localized label")
     require(box() === whole, "over the stage, not beside it")
+    // Tab and Shift+Tab stay inside the bare navigation drawer
+    for (let i = 0; i < 6; i++) {
+      await input({ kind: "key", key: "Tab" })
+      require(bareDlg()!.contains(document.activeElement), `bare nav Tab #${i + 1} stays inside drawer`)
+    }
+    await input({ kind: "key", key: "Tab", shift: true })
+    require(bareDlg()!.contains(document.activeElement), "bare nav Shift+Tab stays inside drawer")
     await input({ kind: "key", key: "Escape" })
     require(await until(
-      () => canvas().dataset.peek === "false" && document.activeElement === navKey(),
+      () => !bareDlg() && document.activeElement === navKey(),
     ), "Escape puts it away and the focus back")
     navKey()?.click()
-    await until(() => canvas().dataset.peek === "true")
+    await until(() => Boolean(bareDlg()))
     await quiet()
-    // floated by its key, it stays while the pointer comes and goes
-    const aside = side()!
-    aside.dispatchEvent(new PointerEvent("pointerenter"))
-    aside.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: document.querySelector(".stage") }))
-    require(!(await until(
-      () => canvas().dataset.peek === "false",
-      450,
-    )), "the pointer leaving a sidebar its key floated leaves it there")
+    // opened by its key, it stays while the pointer comes and goes
+    const dlg = bareDlg()!
+    dlg.dispatchEvent(new PointerEvent("pointerenter"))
+    dlg.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: document.querySelector(".stage") }))
+    require(!(await until(() => !bareDlg(), 450)), "the pointer leaving a sidebar its key opened leaves it there")
     const story = registry.get(stories)!.current
-    side()!.querySelector<HTMLElement>(".back-shelf")!.click()
+    bareDlg()!.querySelector<HTMLElement>(".back-shelf")!.click()
     require(await until(
-      () => side()!.querySelector('.sidebar[data-layer="shelf"]') !== null,
+      () => bareDlg()?.querySelector('.sidebar[data-layer="shelf"]') !== null,
     ), "the shelf is looked over from the story")
     require(registry.get(page) === "reader" &&
       registry.get(stories)!.current === story &&
       Boolean(capsule()), "which stays open on its stage")
     const up = (el: ParentNode | null | undefined) => el?.querySelector<HTMLElement>(".back-shelf")
-    require(up(side())?.textContent === t("home.tab"), "and the level above the shelf is home")
-    side()!.querySelector<HTMLElement>(".shelf-item[aria-current]")!.click()
+    require(up(bareDlg())?.textContent === t("home.tab"), "and the level above the shelf is home")
+    bareDlg()!.querySelector<HTMLElement>(".shelf-item[aria-current]")!.click()
     require(await until(
-      () => side()!.querySelector('.sidebar[data-layer="workspace"]') !== null,
+      () => bareDlg()?.querySelector('.sidebar[data-layer="workspace"]') !== null,
     ), "the open card on the shelf leads back into its workspace")
-    require(canvas().dataset.peek === "true" && Boolean(capsule()), "over the same stage")
-    up(side())!.click()
-    await until(() => side()!.querySelector('.sidebar[data-layer="shelf"]') !== null)
+    require(Boolean(bareDlg()) && Boolean(capsule()), "over the same stage")
+    up(bareDlg())!.click()
+    await until(() => bareDlg()?.querySelector('.sidebar[data-layer="shelf"]') !== null)
     await input({ kind: "click", x: 900, y: 500 })
-    require(await until(() => canvas().dataset.peek === "false"), "so does a press on the stage beside it")
+    require(await until(() => !bareDlg()), "so does a press on the backdrop beside it")
+    require(await until(() => document.activeElement === navKey()), "backdrop click restores focus to navKey")
+    navKey()?.click()
     require(await until(
-      () => side()!.querySelector('.sidebar[data-layer="workspace"]') !== null,
-    ), "put away, the sidebar is on the stage's card again")
+      () => bareDlg()?.querySelector('.sidebar[data-layer="workspace"]') !== null,
+    ), "reopened, the sidebar is on the stage's card again")
+    await input({ kind: "key", key: "Escape" })
+    await until(() => !bareDlg())
+    const aside = side()!
     const mac = /Mac/.test(navigator.platform)
     document.dispatchEvent(
       new KeyboardEvent("keydown", {

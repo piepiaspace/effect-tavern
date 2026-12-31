@@ -14,7 +14,16 @@ import { Said } from "./said.tsx"
 import { openChat } from "./chat-pages.ts"
 import { ChatChoiceCard } from "./chat-choice-card.tsx"
 import { Incident } from "./chat-incident.tsx"
-import { chatPlace, CompanionKeys, companionLayer, companionOpen, CompanionResizer } from "./workshop-companion.tsx"
+import {
+  chatPlace,
+  closeCompanion,
+  COMPANION_KEY,
+  CompanionKeys,
+  companionLayer,
+  companionOpen,
+  CompanionResizer,
+} from "./workshop-companion.tsx"
+import { Drawer } from "./controls.tsx"
 import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
 import { draftSettings } from "./chat-lines.ts"
@@ -96,7 +105,7 @@ const Trouble = () => {
   )
 }
 
-export const ChatPage = () => {
+const ChatSurface = () => {
   onSettled(() => void ensureExternalMcp()) // the trace names their tools
   const strip = read(tabs)
   const target = () => conversationOf(activeOf(strip()))
@@ -182,162 +191,180 @@ export const ChatPage = () => {
     if (sent.revising) setCompared(undefined)
     scroll.follow()
   })
-  let el: HTMLElement | undefined
-  companionLayer(() => el)
   const beside = () => chatPlace() !== "stage"
   const closed = () => (beside() ? !companionOpen() : activeOf(strip()).page !== "chat")
   return (
-    <>
-      <Show when={chatPlace() === "drawer"}>
-        <div class="dock-scrim" data-open={companionOpen() ? "" : undefined} aria-hidden="true" />
-      </Show>
-      <CompanionResizer />
-      <section
-        ref={(at) => (el = at)}
-        id="chat-page"
-        class="chat-page"
-        aria-label={t(beside() ? "chat.mode.agent" : "chat.space")}
-        tabindex={beside() ? -1 : undefined}
-        data-place={chatPlace()}
-        data-mode={mode()}
-        data-closed={closed() ? "" : undefined}
-        inert={closed()}
-      >
-        <div class="chat-main">
-          <header class="chat-head">
-            <Show when={!wide() && !beside()}>
-              <SidebarKey />
-            </Show>
-            <h1 class="title">
-              {/* no row: a draft, or one just opened and not listed yet */}
-              <Show when={row()} fallback={t("chat.new")}>
-                {(item) => (
-                  <button
-                    class="truncate max-w-full"
-                    type="button"
-                    aria-label={t("chat.rename")}
-                    onClick={() => openRename(item())}
-                  >
-                    <ChatTitle row={item()} />
-                  </button>
-                )}
-              </Show>
-            </h1>
-            <div class="chat-head-keys">
-              <ChatAttachmentsKey />
-              <Show when={mode()}>
-                {(m) => (
-                  <span class="chat-mode-badge" data-mode={m()} role="img" aria-label={modeLabel()}>
-                    <Show when={m() === "agent"} fallback={<Write trigger="none" aria-hidden="true" />}>
-                      <Bot trigger="none" aria-hidden="true" />
-                    </Show>
-                  </span>
-                )}
-              </Show>
-              <Tip
-                label={t("chat.runSettings")}
-                class="icon sm chat-settings-key"
-                disabled={!ready()}
-                aria-haspopup="dialog"
-                aria-expanded={panel() ? "true" : "false"}
-                onClick={() => setPanel(!panel())}
-              >
-                <Sliders aria-hidden="true" />
-              </Tip>
-              <CompanionKeys />
-            </div>
-          </header>
-          <Show when={incident()} keyed>
-            <Show when={h()?.grant}>{(grant) => <Incident grant={grant()} />}</Show>
+    <section
+      id="chat-page"
+      class="chat-page"
+      aria-label={t(beside() ? "chat.mode.agent" : "chat.space")}
+      tabindex={beside() ? -1 : undefined}
+      data-place={chatPlace()}
+      data-mode={mode()}
+      data-closed={closed() ? "" : undefined}
+      inert={closed()}
+    >
+      <div class="chat-main">
+        <header class="chat-head">
+          <Show when={!wide() && !beside()}>
+            <SidebarKey />
           </Show>
-          <div class="scroll" {...scroll.events}>
-            <main class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
-              <Show
-                when={ready()}
-                fallback={
-                  <Show when={failed()}>
-                    <div class="error" role="alert">
-                      <span class="body">{t("common.loadFailed")}</span>
-                      <button
-                        type="button"
-                        class="btn sm"
-                        onClick={() => {
-                          const id = target()
-                          if (typeof id === "number") void openChat(id)
-                        }}
-                      >
-                        {t("common.retry")}
-                      </button>
-                    </div>
+          <h1 class="title">
+            {/* no row: a draft, or one just opened and not listed yet */}
+            <Show when={row()} fallback={t("chat.new")}>
+              {(item) => (
+                <button
+                  class="truncate max-w-full"
+                  type="button"
+                  aria-label={t("chat.rename")}
+                  onClick={() => openRename(item())}
+                >
+                  <ChatTitle row={item()} />
+                </button>
+              )}
+            </Show>
+          </h1>
+          <div class="chat-head-keys">
+            <ChatAttachmentsKey />
+            <Show when={mode()}>
+              {(m) => (
+                <span class="chat-mode-badge" data-mode={m()} role="img" aria-label={modeLabel()}>
+                  <Show when={m() === "agent"} fallback={<Write trigger="none" aria-hidden="true" />}>
+                    <Bot trigger="none" aria-hidden="true" />
                   </Show>
-                }
-              >
-                <ChatHistory value={index}>
-                  <For each={turns()} keyed={(n) => `${convId()}/${n.id}`}>
-                    {(n) => {
-                      const liveNow = () => isLive(n().id)
-                      const mine = () => (liveNow() ? liveTurn()! : n())
-                      const versions = createMemo(
-                        () => {
-                          const turn = n()
-                          const sibs = siblingsOf(turn.parent)
-                          return sibs.length ? sibs.filter((s) => s.status !== "pending" || s.id === turn.id) : [turn]
-                        },
-                        { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
-                      )
-                      return (
-                        <TurnView
-                          turn={mine()}
-                          comparing={comparing(n())}
-                          toggleCompare={() => compare(n())}
-                          onExpand={scroll.pause}
-                          follow={() => {
-                            setCompared(undefined)
-                            scroll.follow()
-                          }}
-                          conv={convId()!}
-                          agent={isAgent()}
-                          versions={versions()}
-                          live={liveNow()}
-                          busy={going()}
-                          asks={liveNow() ? asks() : emptyAsks}
-                        />
-                      )
-                    }}
-                  </For>
-                </ChatHistory>
-                <Show when={out()}>
-                  {(o) => (
-                    <section class="chat-turn outgoing">
-                      <Said input={inputOf(o().line)} eager load={chatText} />
-                      <ChatWaiting />
-                    </section>
-                  )}
-                </Show>
-                <Trouble />
-              </Show>
-            </main>
-          </div>
-          <Show when={ready()}>
-            <Show when={scroll.away()}>
-              <button type="button" class="latest icon" onClick={scroll.jump} aria-label={t("app.jumpToLatest")}>
-                <Down />
-              </button>
+                </span>
+              )}
             </Show>
-            <For each={asks()} keyed={(a) => a.ask}>
-              {(a) => <ChatChoiceCard ask={a()} under={scroll.under} />}
-            </For>
-            <Composer under={scroll.under} />
-          </Show>
+            <Tip
+              label={t("chat.runSettings")}
+              class="icon sm chat-settings-key"
+              disabled={!ready()}
+              aria-haspopup="dialog"
+              aria-expanded={panel() ? "true" : "false"}
+              onClick={() => setPanel(!panel())}
+            >
+              <Sliders aria-hidden="true" />
+            </Tip>
+            <CompanionKeys />
+          </div>
+        </header>
+        <Show when={incident()} keyed>
+          <Show when={h()?.grant}>{(grant) => <Incident grant={grant()} />}</Show>
+        </Show>
+        <div class="scroll" {...scroll.events}>
+          <main class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
+            <Show
+              when={ready()}
+              fallback={
+                <Show when={failed()}>
+                  <div class="error" role="alert">
+                    <span class="body">{t("common.loadFailed")}</span>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      onClick={() => {
+                        const id = target()
+                        if (typeof id === "number") void openChat(id)
+                      }}
+                    >
+                      {t("common.retry")}
+                    </button>
+                  </div>
+                </Show>
+              }
+            >
+              <ChatHistory value={index}>
+                <For each={turns()} keyed={(n) => `${convId()}/${n.id}`}>
+                  {(n) => {
+                    const liveNow = () => isLive(n().id)
+                    const mine = () => (liveNow() ? liveTurn()! : n())
+                    const versions = createMemo(
+                      () => {
+                        const turn = n()
+                        const sibs = siblingsOf(turn.parent)
+                        return sibs.length ? sibs.filter((s) => s.status !== "pending" || s.id === turn.id) : [turn]
+                      },
+                      { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+                    )
+                    return (
+                      <TurnView
+                        turn={mine()}
+                        comparing={comparing(n())}
+                        toggleCompare={() => compare(n())}
+                        onExpand={scroll.pause}
+                        follow={() => {
+                          setCompared(undefined)
+                          scroll.follow()
+                        }}
+                        conv={convId()!}
+                        agent={isAgent()}
+                        versions={versions()}
+                        live={liveNow()}
+                        busy={going()}
+                        asks={liveNow() ? asks() : emptyAsks}
+                      />
+                    )
+                  }}
+                </For>
+              </ChatHistory>
+              <Show when={out()}>
+                {(o) => (
+                  <section class="chat-turn outgoing">
+                    <Said input={inputOf(o().line)} eager load={chatText} />
+                    <ChatWaiting />
+                  </section>
+                )}
+              </Show>
+              <Trouble />
+            </Show>
+          </main>
         </div>
         <Show when={ready()}>
-          <ChatRunSettings
-            retry={turns().length && !going() ? retryCompare : undefined}
-            open={panel()}
-            onClose={() => setPanel(false)}
-          />
+          <Show when={scroll.away()}>
+            <button type="button" class="latest icon" onClick={scroll.jump} aria-label={t("app.jumpToLatest")}>
+              <Down />
+            </button>
+          </Show>
+          <For each={asks()} keyed={(a) => a.ask}>
+            {(a) => <ChatChoiceCard ask={a()} under={scroll.under} />}
+          </For>
+          <Composer under={scroll.under} />
         </Show>
-      </section>
-    </>
+      </div>
+      <Show when={ready()}>
+        <ChatRunSettings
+          retry={turns().length && !going() ? retryCompare : undefined}
+          open={panel()}
+          onClose={() => setPanel(false)}
+        />
+      </Show>
+    </section>
+  )
+}
+
+export const ChatPage = () => {
+  companionLayer()
+  return (
+    <Show
+      when={chatPlace() === "drawer"}
+      fallback={
+        <>
+          <CompanionResizer />
+          <ChatSurface />
+        </>
+      }
+    >
+      <Drawer
+        open={companionOpen()}
+        onClose={closeCompanion}
+        side="right"
+        label={t("chat.mode.agent")}
+        class="companion-drawer"
+        initialFocus="content"
+        finalFocus={COMPANION_KEY}
+      >
+        <ChatSurface />
+      </Drawer>
+    </Show>
   )
 }

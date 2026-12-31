@@ -246,23 +246,31 @@
     }
   }
 }
-.chat-page[data-place="drawer"] {
-  z-index: 4;
-  width: min(26rem, 100% - var(--space-6));
+.companion-drawer {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  display: flex;
+  width: min(26rem, calc(100% - var(--space-6)));
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--ink);
   box-shadow: var(--shadow-2);
-  transition: translate var(--dur-4) var(--ease); /* seen at once as it opens: it takes the focus */
-  &[data-closed] {
-    translate: 100% 0;
-    box-shadow: none;
-    transition:
-      translate var(--dur-4) var(--ease),
-      visibility 0s var(--dur-4);
-  }
+  outline: none;
   /* A phone has no room for a strip of the card beside it: the whole screen, as .side-drawer is. */
   @media (width <= 29rem) {
     width: 100%;
     box-shadow: none;
   }
+}
+.chat-page[data-place="drawer"] {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
 }
 .chat-main {
   position: relative;

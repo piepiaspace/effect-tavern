@@ -1,4 +1,4 @@
-import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
+import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent, type DrawerContentProps } from "@ui-sdk/solid/drawer"
 // The settings page's shared pieces (settings.tsx, providers.tsx and its parts): the controls the prototype draws (a
 // menu instead of <select>, a switch, a letter avatar, a name edited in place), the shells (a side drawer over the
 // detail card, a modal, the one delete confirm), and the small pure helpers the sections share. No state of a section
@@ -186,17 +186,38 @@ export interface Pane {
 }
 
 // ───────── Shells ─────────
-/** A modal drawer for the settings detail, with the same focus and dismissal rules on phones and desktop. */
-export const Drawer = (props: { open: boolean; label: string; onClose: () => void; children: JSX.Element }) => (
+/** A modal drawer built on `@ui-sdk/solid/drawer`, with shared focus containment, backdrop dismissal, and motion. */
+export const Drawer = (props: {
+  open: boolean
+  label: string
+  onClose: () => void
+  side?: "left" | "right"
+  class?: string
+  backdropClass?: string
+  id?: string
+  style?: JSX.CSSProperties
+  initialFocus?: DrawerContentProps["initialFocus"]
+  finalFocus?: DrawerContentProps["finalFocus"]
+  keepMounted?: boolean
+  children: JSX.Element
+}) => (
   <SdkDrawer
-    side="right"
+    side={props.side ?? "right"}
     modal={true}
     physics={{ response: 0.22, dampingRatio: 1 }}
     open={props.open}
     onOpenChange={(open) => !open && props.onClose()}
   >
-    <DrawerBackdrop class="drawer-scrim" />
-    <DrawerContent class="side-drawer" aria-label={props.label}>
+    <DrawerBackdrop class={props.backdropClass ?? "drawer-scrim"} />
+    <DrawerContent
+      id={props.id}
+      class={props.class ?? "side-drawer"}
+      style={props.style}
+      aria-label={props.label}
+      initialFocus={props.initialFocus}
+      finalFocus={props.finalFocus}
+      keepMounted={props.keepMounted}
+    >
       {props.children}
     </DrawerContent>
   </SdkDrawer>

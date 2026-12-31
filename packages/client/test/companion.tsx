@@ -606,27 +606,34 @@ runBrowserFixture(async ({ check, post }) => {
 
   // ── narrow: a drawer over the card, closed until asked for
   await input({ kind: "size", width: 390, height: 800 })
-  await until(() => place().dataset.place === "drawer")
+  await until(
+    () => one<HTMLButtonElement>('[aria-controls="chat-page"]')?.ariaExpanded === "false" && !one("#chat-page"),
+  )
   await quiet()
-  check(place().inert, "under 72rem it waits off the card")
+  check(!one("#chat-page"), "under 72rem it waits off the card")
   took = await dropped(one(".workshop-page")!)
   check(took === "none/0", `a drawer waiting off the card takes no file: ${took}`)
   key().focus()
   key().click()
+  await until(() => Boolean(one('.companion-drawer[role="dialog"]')) && Boolean(one("#chat-page")))
   await quiet()
-  check(!place().inert && place().contains(document.activeElement), "its key draws it, with the focus")
+  const narrowDlg = one<HTMLElement>('.companion-drawer[role="dialog"]')!
+  check(!place().inert && narrowDlg.contains(document.activeElement), "its key draws it, with the focus")
   const across = () => {
     const { left, right } = place().getBoundingClientRect()
     return left === 0 && right === innerWidth
   }
   check(await until(across), `on a phone it is the whole screen: from ${place().getBoundingClientRect().left}`)
   await input({ kind: "key", key: "Escape" })
-  await until(() => place().inert)
+  await until(() => !one('.companion-drawer[role="dialog"]'))
   await quiet()
-  check(place().inert && tab().page === "manuscript", "Escape closes the drawer and nothing under it")
+  check(!one("#chat-page") && tab().page === "manuscript", "Escape closes the drawer and nothing under it")
   check(document.activeElement === key(), "and the focus is back on its key")
   await select(chatTab)
-  check(await until(() => tab().chat === incident && place().dataset.place === "stage"), "its own tab is as it was")
+  check(
+    await until(() => tab().chat === incident && one<HTMLElement>("#chat-page")?.dataset.place === "stage"),
+    "its own tab is as it was",
+  )
 
   // ── a conversation's own failed turn goes the same way: its evidence bound, no word put in anyone's composer
   await input({ kind: "size", width: 1280, height: 800 })
@@ -786,12 +793,56 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   check(place().dataset.place === "stage" && seen() && strip().length === tabCount, "in the same tab, in sight")
 
-  // ── on a narrow screen the list opens over the drawer, which stays when one is picked
+  // ── on a narrow screen the companion opens in the shared modal Drawer; the list opens over it and stays when one is picked
   await editCard(FERRY)
+  await input({ kind: "size", width: 800, height: 800 })
+  check(
+    await until(
+      () => one<HTMLButtonElement>('[aria-controls="chat-page"]')?.ariaExpanded === "false" && !one("#chat-page"),
+    ),
+    "narrow, the companion drawer starts closed",
+  )
+  check(!one(".dock-scrim"), "no legacy .dock-scrim element")
+  key().click()
+  const companionDlg = () => one<HTMLElement>('.companion-drawer[role="dialog"]')
+  check(
+    await until(() => Boolean(companionDlg()) && one<HTMLElement>("#chat-page")?.dataset.place === "drawer"),
+    "key opens the companion modal drawer",
+  )
+  await quiet()
+  check(
+    companionDlg()!.getAttribute("aria-modal") === "true" &&
+      companionDlg()!.getAttribute("aria-label") === t("chat.mode.agent") &&
+      companionDlg()!.contains(document.activeElement),
+    "companion drawer exposes modal semantics, localized label, and holds focus",
+  )
+  // Tab and Shift+Tab cycle strictly inside the companion drawer
+  for (let i = 0; i < 6; i++) {
+    await input({ kind: "key", key: "Tab" })
+    check(companionDlg()!.contains(document.activeElement), `companion Tab #${i + 1} stays inside drawer`)
+  }
+  await input({ kind: "key", key: "Tab", shift: true })
+  check(companionDlg()!.contains(document.activeElement), "companion Shift+Tab stays inside drawer")
+  // Escape closes the drawer and restores focus to the companion key
+  await input({ kind: "key", key: "Escape" })
+  check(await until(() => !companionDlg()), "Escape closes the companion drawer")
+  check(await until(() => document.activeElement === key()), "Escape restores focus to companion key")
+  // Backdrop click closes the drawer and restores focus to the companion key
+  key().click()
+  check(await until(() => Boolean(companionDlg())), "reopens companion drawer")
+  await quiet()
+  await input({ kind: "click", x: 16, y: 400 })
+  check(await until(() => !companionDlg()), "backdrop click closes the companion drawer")
+  check(await until(() => document.activeElement === key()), "backdrop click restores focus to companion key")
+
+  // Reopen at phone width (390px) and verify popover nesting + expand to stage
   await input({ kind: "size", width: 390, height: 800 })
-  await until(() => place().dataset.place === "drawer")
   await quiet()
   key().click()
+  check(
+    await until(() => Boolean(companionDlg()) && one<HTMLElement>("#chat-page")?.dataset.place === "drawer"),
+    "opens at phone width",
+  )
   await quiet()
   await list()
   await input({ kind: "key", key: "Escape" })
@@ -807,7 +858,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(!place().inert && tab().page === "manuscript", "and the drawer stays open on it")
   expand().click()
   check(
-    await until(() => tab().page === "chat" && place().dataset.place === "stage"),
+    await until(() => tab().page === "chat" && one<HTMLElement>("#chat-page")?.dataset.place === "stage"),
     "it leads to the whole stage too",
   )
   await quiet()

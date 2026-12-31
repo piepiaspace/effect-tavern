@@ -1674,40 +1674,24 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   max-height: 35dvh;
 }
 
-/* Under 72rem (viewport.ts `wide`) the side column is a drawer over the reader: the same element in the same place, so
-   its frames never reload, slid out and inert while closed (shell-surfaces.tsx). */
-.panel:has(> .frontend-dock[data-drawer]) {
-  overflow: clip;
-}
-.frontend-dock[data-dock="side"][data-drawer] {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  z-index: 3;
-  width: min(var(--side-dock), 100% - var(--space-6));
-  height: auto;
+/* Under 72rem (viewport.ts `wide`) the side column opens in the shared modal Drawer (shell-surfaces.tsx). */
+.dock-drawer {
+  max-width: none;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0;
+  gap: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--side-dock), calc(100% - var(--space-6)));
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--ink);
   box-shadow: var(--shadow-2);
-  transition: translate var(--dur-4) var(--ease);
-  &[data-drawer="closed"] {
-    translate: 100% 0;
+  outline: none;
+  > .frontend-dock[data-dock="side"] {
+    width: 100%;
     box-shadow: none;
-  }
-  /* it takes the focus as it opens only to hold it inside, as a dialog's body does */
-  &:focus {
-    outline: none;
-  }
-}
-.dock-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  background: var(--scrim);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-4) var(--ease);
-  &[data-open] {
-    opacity: 1;
-    pointer-events: auto;
   }
 }
 

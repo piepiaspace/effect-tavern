@@ -912,7 +912,7 @@ type Page = {
  *  one's type is. */
 export type InputCommand =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
-  | { readonly kind: "key"; readonly key: keyof typeof KEYS }
+  | { readonly kind: "key"; readonly key: keyof typeof KEYS; readonly shift?: boolean }
   | {
       readonly kind: "wheel"
       readonly x: number
@@ -930,7 +930,10 @@ export type InputCommand =
       readonly files: Readonly<Record<string, string>>
     }
 
-const KEYS = { Escape: { code: "Escape", windowsVirtualKeyCode: 27 } } as const
+const KEYS = {
+  Escape: { code: "Escape", windowsVirtualKeyCode: 27 },
+  Tab: { code: "Tab", windowsVirtualKeyCode: 9 },
+} as const
 
 /** One Chrome for every fixture that takes the same `flags`, each in a context of its own (storage, downloads, focus):
  *  a Chrome apiece was six processes and a scan of the system's fonts each time, and the machine's whole load. */
@@ -1071,8 +1074,9 @@ async function openPage(
         return
       }
       if (cmd.kind === "key") {
+        const modifiers = cmd.shift ? 8 : 0
         for (const type of ["keyDown", "keyUp"])
-          await cdp("Input.dispatchKeyEvent", { type, key: cmd.key, ...KEYS[cmd.key] }, sessionId)
+          await cdp("Input.dispatchKeyEvent", { type, key: cmd.key, modifiers, ...KEYS[cmd.key] }, sessionId)
         return
       }
       if (cmd.kind === "wheel") {

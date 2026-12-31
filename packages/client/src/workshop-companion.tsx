@@ -3,11 +3,11 @@
 // On a wide screen the two are cards side by side, the seam between them dragged to size; under 72rem it is a drawer over
 // the card, closed until its key is pressed.
 import type { PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
-import { bindDrag, bindLayer, definePrimitive, dragThreshold } from "@ui-sdk/core"
+import { bindDrag, definePrimitive, dragThreshold } from "@ui-sdk/core"
 import { Button } from "@ui-sdk/solid/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createParts } from "@ui-sdk/solid/primitive"
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { expandBeside, followCard, newBeside, opening, showBeside, talkBeside } from "./chat-box.ts"
 import { focusComposer, talkHere } from "./chat-pages.ts"
@@ -19,9 +19,8 @@ import { leaveWithGuard } from "./pages.ts"
 import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
-import { closable } from "./back.ts"
 
-const KEY = '[aria-controls="chat-page"]'
+export const COMPANION_KEY = '[aria-controls="chat-page"]'
 
 /** Opened or closed by the player, on a screen as wide as it was then. Untouched, a column shows and a drawer waits. */
 const [asked, setAsked] = createSignal<{ open: boolean; wide: boolean }>()
@@ -34,7 +33,7 @@ export const companionOpen = (): boolean => {
   const own = asked()
   return own?.wide === wide() ? own.open : wide()
 }
-const closeCompanion = () => setAsked({ open: false, wide: wide() })
+export const closeCompanion = () => setAsked({ open: false, wide: wide() })
 const openCompanion = (): void => {
   setAsked({ open: true, wide: wide() })
   // under 72rem the drawer takes the focus itself, so no keyboard rises over what just opened
@@ -142,35 +141,8 @@ export const CompanionResizer = () => (
   </Show>
 )
 
-/** The page as a layer of its own while it is a drawer: Escape, or a press beside it, closes it (its key does so
- *  itself), the focus goes in as it opens and back to the key as it closes. */
-export const companionLayer = (panel: () => HTMLElement | undefined): void => {
-  const offBack = closable({
-    steps: () => (chatPlace() === "drawer" && companionOpen() ? 1 : 0),
-    close: closeCompanion,
-  })
-  onCleanup(offBack)
-  createEffect(
-    () => companionOpen() && !wide(),
-    (drawn) => {
-      const el = panel()
-      if (!drawn || !el) return
-      el.focus({ preventScroll: true })
-      const unbind = bindLayer(el, {
-        contains: (target) => target instanceof Element && target.closest(KEY) !== null,
-        onDismiss: closeCompanion,
-      })
-      return () => {
-        unbind()
-        requestAnimationFrame(() => {
-          const on = document.activeElement
-          if (el.inert && (on === document.body || el.contains(on)))
-            document.querySelector<HTMLElement>(KEY)?.focus({ preventScroll: true })
-        })
-      }
-    },
-  )
-  // left by any way, a drawer is closed when the workshop is next entered
+/** Reset narrow drawer open state when leaving the workshop so it starts closed on re-entry. */
+export const companionLayer = (): void => {
   createEffect(
     () => page() !== "manuscript",
     (left) => {
