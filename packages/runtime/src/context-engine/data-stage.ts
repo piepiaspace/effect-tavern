@@ -34,6 +34,8 @@ export const dataStageFor =
     readonly ledger?: EvidenceLedger
     readonly decided?: Decided | "off"
     readonly schema: S
+    /** The answer a loop is asked for, where what it can read lets it say more than one request could. */
+    readonly loopSchema?: (capabilities: ReadonlySet<CapabilityPack>) => S
     readonly validateCommit: (input: S["Type"], evidence: ReadonlyEvidence) => CommitCheck<T>
     readonly validateClone?: (input: unknown) => CommitCheck<T>
     readonly messages: (capabilities: ReadonlySet<CapabilityPack>) => Messages
@@ -42,6 +44,7 @@ export const dataStageFor =
   }): Effect.Effect<T, ModelFailure | Rejected, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
+      let schema = s.schema
       const work = s.phase === "direct" ? "dream" : s.phase
       const task = s.phase === "direct" ? { task: "dream" as const } : {}
       const { invocation, about: ran } = yield* openWork(router, work, {
@@ -52,8 +55,8 @@ export const dataStageFor =
         evidence: s.ledger,
         codec: {
           get schema() {
-            const { schema, definitions } = Schema.toJsonSchemaDocument(s.schema)
-            return { ...schema, ...(Object.keys(definitions).length && { $defs: definitions }) } as Record<
+            const { schema: json, definitions } = Schema.toJsonSchemaDocument(schema)
+            return { ...json, ...(Object.keys(definitions).length && { $defs: definitions }) } as Record<
               string,
               Schema.Json
             >
@@ -79,6 +82,7 @@ export const dataStageFor =
         )
         return value!
       }
+      schema = s.loopSchema?.(capabilities) ?? schema
       const view = stageView({ ...s.host, evidence })
       const tools: Record<string, LoopTool> = stageTools(work, view, capabilities, invocation.evidence)
       if (s.phase === "record" && capabilities.has("validate"))
@@ -87,7 +91,7 @@ export const dataStageFor =
             Draft,
             "Validate a sparse state draft without applying it.",
             async (input) => {
-              const decoded = await Schema.decodeUnknownPromise(s.schema, { onExcessProperty: "error" })(input).then(
+              const decoded = await Schema.decodeUnknownPromise(schema, { onExcessProperty: "error" })(input).then(
                 (value) => ({ ok: true as const, value }),
                 (error: unknown) => ({ ok: false as const, message: String(error) }),
               )
@@ -130,7 +134,7 @@ export const dataStageFor =
         ...(s.defaults && { defaults: s.defaults }),
         messages: s.messages(capabilities),
         tools,
-        commitSchema: s.schema,
+        commitSchema: schema,
         validateCommit: validate,
         externalCommitted: () => committed,
         ...(tools.code_run && clone && { also: { tool: "code_run", when: isRunCodeCommit } }),

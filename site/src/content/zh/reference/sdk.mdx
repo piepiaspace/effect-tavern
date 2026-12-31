@@ -198,6 +198,7 @@ const prompt = compileNarratePrompt({
   interlude: step.narrative,
   told: found.deliveries,
   recalledNotes: found.recalledNotes,
+  recalledHistory: found.recalledHistory, // 带工具的 lookup 找到值得逐字呼应的旧轮次时，附上原文
   events: step.events,
   input: { text: "在渡口扎营。" },
   wire: { format: "anthropic" },

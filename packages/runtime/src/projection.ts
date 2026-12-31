@@ -3,6 +3,7 @@ import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { ChronicleProjection } from "./context-engine/chronicle.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
+import type { RecalledTurn } from "./context-engine/recalled-history.ts"
 import type { Node } from "./derived.ts"
 import { transcriptEpoch } from "./epoch.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
@@ -75,6 +76,7 @@ export interface TurnDetail {
   deliveries: readonly DeliverySnapshot[]
   recalledNotes?: readonly NoteRecallSnapshot[]
   externalEvidence?: Turn["externalEvidence"]
+  recalledHistory?: readonly RecalledTurn[] // the earlier turns its lookup handed the narrator, as it read them
   patches: readonly JsonPatch.JsonPatchOperation[]
   beforeState: Schema.Json
   afterState: Schema.Json

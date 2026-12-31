@@ -83,6 +83,7 @@ export interface Turn {
   deliveries: readonly DeliverySnapshot[] // frozen context actually supplied this turn
   recalledNotes?: readonly NoteRecallSnapshot[] // dormant notes recalled into Zone 4 this turn (bodies in CAS)
   externalEvidence?: readonly ExternalEvidence[] // outside results lookup picked for this turn's prose; never state or lore
+  recalledHistory?: readonly NodeId[] // earlier turns lookup handed this turn's prose word for word (recalled-history.ts)
   read: readonly Disclosure[] // lore disclosed through retrieval, invocation or an open offer
   boundary?: Boundary // the passage that opened it closed the story before it; state still folds over the full path
   passage?: true // automatic transition, never dispatches another passage on settlement

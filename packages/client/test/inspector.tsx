@@ -16,6 +16,7 @@ import { card } from "../src/card-view.ts"
 import { log } from "../src/turn-state.ts"
 import { packs, stories } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
+import { activeOf, tabs as pageTabs } from "../src/tab-state.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -313,6 +314,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         undreamtTurns: 0,
       },
       recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还", bodyHash: "0".repeat(64), turnRefs: [0] }],
+      recalledHistory: [
+        { nodeId: 1, turn: 1, input: "潮水退尽之前我不走。", told: ["铜铃响了一声。"], prose: "看守人没有应声。" },
+      ],
       externalEvidence: [{ serverId: "harbour", tool: "tides", text: "子时涨潮。" }],
       activeKnots: [{ id: "opening", title: "钟楼初见", kind: "start" }],
       freshTurns,
@@ -432,6 +436,21 @@ const run = async () => {
   check(
     await until(() => body().includes("harbour · tides") && body().includes("子时涨潮。")),
     "the input shows what lookup brought from outside",
+  )
+  const passage = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".dscroll button[aria-expanded]")].find((b) =>
+      b.textContent?.includes("潮水退尽之前我不走。"),
+    )
+  check(!!passage() && !body().includes("看守人没有应声。"), "an earlier turn handed over is listed by its first words")
+  passage()?.click()
+  check(
+    await until(() => body().includes("看守人没有应声。") && body().includes("铜铃响了一声。")),
+    "a passage opens on the turn word for word",
+  )
+  named(t("notes.fromTurn", { key: t("inspector.recalledHistory"), n: 1 }))?.click()
+  check(
+    await until(() => JSON.stringify(activeOf(registry.get(pageTabs)).page) === JSON.stringify({ inspect: 1 })),
+    "a passage's pill opens the turn it came from",
   )
   if (phone) {
     toPane(t("inspector.pipeline"))
@@ -685,10 +704,7 @@ const run = async () => {
     !!named(t("notes.fromTurn", { key: t("chronicle.entry", { n: 1 }), n: 1 })),
     "chronicle entry renders clickable TurnRefs button",
   )
-  check(
-    !$(".dhead")?.textContent?.includes(t("notes.add")) && !body().includes(t("common.edit")),
-    "chronicle view stays strictly read-only",
-  )
+  check(!$(".dhead button") && !body().includes(t("common.edit")), "chronicle view stays strictly read-only")
 
   // a query opens the first line that has it, its branch too, and marks it
   if (phone) {

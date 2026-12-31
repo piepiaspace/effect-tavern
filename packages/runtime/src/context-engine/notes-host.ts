@@ -1,7 +1,8 @@
 // What an off-stage pass sees of a branch's notes: the directory in its request, and `host.notes` in the sandbox.
 import type { ObjectId } from "../storage.ts"
 import { MAX_EVIDENCE_BYTES, truncateUtf8, utf8Bytes, type StoryContextPort } from "./evidence.ts"
-import { cleanKey, notesUnder, searchNotes, type NoteMeta, type Notes } from "./notes.ts"
+import { cleanKey, notesUnder, searchNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
+import type { ContextEngineDeps } from "./shared.ts"
 
 /** Past this many notes the directory names groups, not notes. */
 export const MAX_LISTED_NOTES = 64
@@ -97,3 +98,28 @@ export const notesView = (notes: Notes, port: Pick<StoryContextPort, "readNoteBo
     },
   }
 }
+
+export interface Recalled {
+  readonly recalledNotes: readonly NoteRecallSnapshot[]
+  readonly recalledBodies: ReadonlyMap<ObjectId, string>
+}
+
+/** Recalled notes with their bodies (`preloaded` first, the story's store for the rest); a note whose body is gone is
+ *  left out. */
+export const makeRecalled =
+  ({ evidence }: Pick<ContextEngineDeps, "evidence">) =>
+  (snapshots: readonly NoteRecallSnapshot[], preloaded?: ReadonlyMap<ObjectId, string>): Recalled => {
+    if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
+    const bodies = new Map<ObjectId, string>()
+    const missing: ObjectId[] = []
+    for (const n of snapshots) {
+      const hit = preloaded?.get(n.bodyHash)
+      if (hit !== undefined) bodies.set(n.bodyHash, hit)
+      else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
+    }
+    if (missing.length) {
+      for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
+    }
+    const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
+    return { recalledNotes: kept, recalledBodies: bodies }
+  }

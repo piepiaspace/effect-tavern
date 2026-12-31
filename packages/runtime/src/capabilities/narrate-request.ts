@@ -49,6 +49,17 @@ export const Delivery = Schema.Struct({
   superseded: Schema.optionalKey(Schema.String),
 })
 
+/** An earlier turn as the narrator reads it again, word for word: what lookup handed over (`recalledHistory`). */
+export const RecalledTurn = Schema.Struct({
+  nodeId: NodeId,
+  /** Which turn of the story it was, by the player's lines. */
+  turn: Schema.Int,
+  input: Schema.String,
+  told: Schema.optionalKey(Schema.Array(Schema.String)),
+  prose: Schema.String,
+  truncated: Schema.optionalKey(Schema.Boolean),
+})
+
 /** The narrate document's materials: a card under the player's rows, the scene's condition scope and state text, the
  *  history the narrator reads, what was delivered and recalled for this turn, and the player's line. The model's hat
  *  and wire say, when the caller knows them. */
@@ -72,6 +83,7 @@ export const NarratePromptRequest = Schema.Struct({
   told: Schema.optionalKey(Schema.Array(Delivery)),
   recalledNotes: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String }))),
   externalEvidence: Schema.optionalKey(Schema.Array(ExternalEvidence)),
+  recalledHistory: Schema.optionalKey(Schema.Array(RecalledTurn)),
   storybook: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: KnotId, title: Schema.String, text: Schema.String, rawText: Schema.String })),
   ),
@@ -119,6 +131,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     told: r.told ?? [],
     ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),
     ...(r.externalEvidence && { externalEvidence: r.externalEvidence }),
+    ...(r.recalledHistory && { recalledHistory: r.recalledHistory }),
     ...(r.storybook && { storybook: r.storybook }),
     ...(r.stateText !== undefined && { stateText: r.stateText }),
     ...(r.motifs && { motifs: r.motifs }),

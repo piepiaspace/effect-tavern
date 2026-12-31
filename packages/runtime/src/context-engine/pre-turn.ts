@@ -29,9 +29,11 @@ import type { ExternalEvidence } from "../external-evidence.ts"
 import type { Boundary } from "../card.ts"
 import type { State as Paths } from "../cond.ts"
 import { memoryEpoch } from "../epoch.ts"
+import type { ChronicleEntry } from "./chronicle.ts"
 import { checkLeads, type LookupLeads } from "./leads.ts"
-import { lookupCommit } from "./lookup-commit.ts"
+import { lookupCommit, type LookupPick } from "./lookup-commit.ts"
 import { hostApi } from "./prompts.ts"
+import { readsHistory, retiredTurns, windowOf } from "./recalled-history.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../stage-state.ts"
 import { untilStop } from "../pipeline/signal.ts"
@@ -39,7 +41,7 @@ import { lookupAsk, sceneText, type SceneEntry } from "../request.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import type { CompiledState } from "../state.ts"
-import { noteDirectory } from "./notes-host.ts"
+import { makeRecalled, noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import type { ExecutionMode } from "../plan.ts"
 import type { Rejected } from "../rejected.ts"
@@ -114,6 +116,8 @@ export interface PrepareTurnInput {
   readonly notes: Notes
   /** NodeIds currently inside the active narrate window; notes whose turnRefs all lie here are skipped by recall. */
   readonly activeWindowIds?: ReadonlySet<NodeId>
+  /** What the story's chronicle keeps of the turns that left that window: where a loop starts looking for one. */
+  readonly chronicle?: readonly ChronicleEntry[]
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
   readonly runGate: (before: readonly Disclosure[]) => {
@@ -152,7 +156,7 @@ export const recallable = (
   >,
   held: readonly DeliverySnapshot[],
 ) => {
-  const { path, boundary, input, notes, activeWindowIds, resources } = args
+  const { input, notes, resources } = args
   const hasInput = filled(input)
   const told = args.turnNarrative?.some((s) => s.trim()) || Boolean(args.turnProse?.trim())
   if (!args.recall || !(hasInput || told))
@@ -168,7 +172,7 @@ export const recallable = (
     if (hasInput || (!unit.resident && unit.judge)) entries.add(unit.resourceId)
     if (hasInput) for (const section of unit.sections ?? []) entries.add(section.resourceId)
   }
-  const dormant = dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id)))
+  const dormant = dormantNotes(notes, windowOf(args))
   return {
     entries,
     notes: dormant,
@@ -208,7 +212,8 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
 type Reading = ReturnType<typeof readingOf>
 
 /** The lookup stage's document: what the turn already reads, the state, where the story stands, the directory of the
- *  notes it may recall, and the catalog of what it may still read, judged entries with their criterion. */
+ *  notes it may recall, and the catalog of what it may still read, judged entries with their criterion. A loop
+ *  that may hand over earlier turns reads the chronicle of them too. */
 const documentOf = (
   { ask, sources }: Pick<ContextEngineDeps, "ask" | "sources">,
   args: PrepareTurnInput,
@@ -240,6 +245,12 @@ const documentOf = (
         : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
       external: args.external,
+      ...(args.execution === "agent" &&
+        sources?.history !== false &&
+        readsHistory(capabilities ?? new Set(["history"]), retiredTurns(args)) && {
+          pastTurns: true,
+          chronicle: args.chronicle,
+        }),
       catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct", r.leads?.suggested)),
     }),
   )
@@ -261,34 +272,11 @@ export interface PrepareTurnResult {
   readonly recalledBodies: ReadonlyMap<ObjectId, string>
   /** The outside results the commit picked, in its order. */
   readonly externalEvidence: readonly ExternalEvidence[]
+  /** The earlier turns the commit named, oldest first (recalled-history.ts). */
+  readonly recalledHistory: readonly NodeId[]
   readonly disclosures: readonly Disclosure[]
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
-
-export interface Recalled {
-  readonly recalledNotes: readonly NoteRecallSnapshot[]
-  readonly recalledBodies: ReadonlyMap<ObjectId, string>
-}
-
-/** Recalled notes with their bodies (`preloaded` first, the story's store for the rest); a note whose body is gone is
- *  left out. */
-export const makeRecalled =
-  ({ evidence }: Pick<ContextEngineDeps, "evidence">) =>
-  (snapshots: readonly NoteRecallSnapshot[], preloaded?: ReadonlyMap<ObjectId, string>): Recalled => {
-    if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
-    const bodies = new Map<ObjectId, string>()
-    const missing: ObjectId[] = []
-    for (const n of snapshots) {
-      const hit = preloaded?.get(n.bodyHash)
-      if (hit !== undefined) bodies.set(n.bodyHash, hit)
-      else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
-    }
-    if (missing.length) {
-      for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
-    }
-    const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
-    return { recalledNotes: kept, recalledBodies: bodies }
-  }
 
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { compiledState, evidence } = deps
@@ -350,7 +338,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       }
 
       // All evaluation and slow-stage validation are pure. Only this exit delivers resources and notes.
-      const commitValidatedOnce = (selection: ValidatedSelection, externalEvidence: readonly ExternalEvidence[] = []) =>
+      const commitValidatedOnce = (
+        selection: ValidatedSelection,
+        { external = [], history = [] }: Partial<Pick<LookupPick, "external" | "history">> = {},
+      ) =>
         Effect.sync(() => {
           if (signal.stopped()) return undefined
           if (selection.deliverIds.length) {
@@ -365,7 +356,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             deliveries: applyOffers(deliveries, gate.offered),
             recalledNotes: bound.recalledNotes,
             recalledBodies: bound.recalledBodies,
-            externalEvidence,
+            externalEvidence: external,
+            recalledHistory: history,
             disclosures: gate.disclosures,
             stages,
           }
@@ -440,6 +432,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       if (fast.value._tag === "Success" && fast.value.success) return yield* commitValidatedOnce(fast.value.success)
       if (noQuestions && !outside) return yield* commitValidatedOnce(EMPTY_SELECTION)
 
+      const remembered = memoryEpoch(path, args.boundary)
       const llmStep = Effect.gen(function* () {
         const messages = (caps?: ReadonlySet<CapabilityPack>) =>
           documentOf(
@@ -459,7 +452,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             anchorNodeId,
             ...(deps.sources?.history !== false && {
               anchorPath: path,
-              transcript: memoryEpoch(path, args.boundary),
+              transcript: remembered,
             }),
             activeWindowIds: args.activeWindowIds,
             state: deps.sources?.state === false ? undefined : openState,
@@ -470,7 +463,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             lookup,
           },
           decided: decisionFailed ? "off" : decider,
-          ...lookupCommit(lookup, recallNotes, outside),
+          ...lookupCommit(lookup, recallNotes, outside, {
+            remembered: new Set(remembered.map((t) => t.id)),
+            retired: deps.sources?.history === false ? new Set() : retiredTurns(args),
+          }),
           direct: () => Effect.succeed(messages()),
         })
       })
@@ -483,6 +479,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         stages.lookup = failure
         return yield* commitValidatedOnce(fastFallback)
       }
-      return yield* commitValidatedOnce(done.value.success.selection, done.value.success.external)
+      return yield* commitValidatedOnce(done.value.success.selection, done.value.success)
     })
 }

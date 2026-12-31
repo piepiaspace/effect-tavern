@@ -198,6 +198,7 @@ const prompt = compileNarratePrompt({
   interlude: step.narrative,
   told: found.deliveries,
   recalledNotes: found.recalledNotes,
+  recalledHistory: found.recalledHistory, // earlier turns word for word, when a lookup with tools found one worth quoting
   events: step.events,
   input: { text: "Make camp by the ford." },
   wire: { format: "anthropic" },

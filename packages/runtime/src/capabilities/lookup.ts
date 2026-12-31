@@ -11,6 +11,7 @@ import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
 import { LookupLeads } from "../context-engine/leads.ts"
 import type { Notes } from "../context-engine/notes.ts"
+import { recalledTurns } from "../context-engine/recalled-history.ts"
 import { lookupStageDocument, openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import { derivedFor, makeTurnMemoCore, type Derived } from "../derived.ts"
@@ -25,7 +26,7 @@ import { engineFor, historyOf } from "./engine.ts"
 import { CodeSandbox, tryCapability } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { TurnInput } from "../prompt-input.ts"
-import { Delivery, StoryRows } from "./narrate-request.ts"
+import { Delivery, RecalledTurn, StoryRows } from "./narrate-request.ts"
 import { offstageOver } from "./prompt.ts"
 import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
@@ -69,6 +70,8 @@ export const LookupOutput = /* @__PURE__ */ (() =>
     disclosures: Disclosures,
     /** The notes recalled for the turn, with their bodies. */
     recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
+    /** The earlier turns handed over word for word, oldest first: only a loop that can read the history names any. */
+    recalledHistory: Schema.Array(RecalledTurn),
     /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it): recorded, never thrown. */
     stages: Schema.Struct({ lookup: Schema.optionalKey(StageRecord) }),
   }))()
@@ -118,6 +121,7 @@ const turnOf = (at: Omit<LookupAt, "engine">): PrepareTurnInput => {
     resources: here.resources(state),
     resident,
     notes: at.notes,
+    chronicle: here.chronicle(boundary).entries,
     activeWindowIds: new Set(boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
     deliveries: [...at.deliveries],
     looked: [...at.looked],
@@ -199,7 +203,8 @@ export const executeLookup = (input: LookupInput) =>
     const { deps, ...read } = yield* compileLookup(input)
     const at: LookupAt = { ...read, engine: yield* engineFor(deps) }
     const prepared = yield* lookupAt(at)
-    if (!prepared) return { deliveries: at.deliveries, disclosures: at.looked, recalledNotes: [], stages: {} }
+    if (!prepared)
+      return { deliveries: at.deliveries, disclosures: at.looked, recalledNotes: [], recalledHistory: [], stages: {} }
     return {
       deliveries: prepared.deliveries,
       disclosures: [...prepared.disclosures],
@@ -207,6 +212,7 @@ export const executeLookup = (input: LookupInput) =>
         const text = prepared.recalledBodies.get(n.bodyHash)
         return text === undefined ? [] : [{ key: n.key, summary: n.summary, text }]
       }),
+      recalledHistory: recalledTurns(at.path, prepared.recalledHistory),
       stages: prepared.stages.lookup ? { lookup: prepared.stages.lookup } : {},
     } satisfies LookupOutput
   })
@@ -215,7 +221,7 @@ export const lookupOp = /* @__PURE__ */ defineOp({
   name: "lookup",
   title: "Look up what a turn reads",
   description:
-    "Resolve lore deliveries, disclosures and recalled notes for a turn. Check stages.lookup for degraded results.",
+    "Resolve lore deliveries, disclosures, recalled notes and earlier turns to quote for a turn. Check stages.lookup for degraded results.",
   input: LookupInput,
   output: LookupOutput,
   effects: { spendsModel: true },

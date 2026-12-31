@@ -23,7 +23,7 @@ import { keepNotes, saveBeside } from "./story-wire.ts"
 import { notify } from "./toast.ts"
 import { fetchNote } from "./wire.ts"
 
-const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
+export const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
 
 /** Branch turn numbers for a note's `turnRefs`, with click-to-jump into the inspector. */
 export const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {

@@ -11,6 +11,7 @@ import type { Assembly } from "../assembly.ts"
 import { activeLore, type Card } from "../card.ts"
 import { type State as Paths } from "../cond.ts"
 import type { ChronicleEntry } from "../context-engine/chronicle.ts"
+import type { RecalledTurn } from "../context-engine/recalled-history.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { evaluateHead, staged, type Hat, type HeadInput, type Msg, type Slotted } from "../fragment.ts"
 import { PromptInput } from "../prompt-input.ts"
@@ -46,6 +47,7 @@ export interface NarrateDocumentInput {
   told: readonly DeliverySnapshot[]
   recalledNotes?: readonly { readonly key: string; readonly text: string }[]
   externalEvidence?: readonly ExternalEvidence[] // untrusted reference, in a block of its own
+  recalledHistory?: readonly RecalledTurn[] // earlier turns word for word, in a block of their own
   storybook?: readonly ProjectedStorybookKnot[]
   stateText?: string
   motifs?: readonly string[]
@@ -234,6 +236,7 @@ export const assembleNarrate = (
         sourceRef: { kind: "story" as const, label: n.key, path: `notes.${n.key}` },
       })),
     ],
+    ...(o.recalledHistory?.length && { recalledHistory: o.recalledHistory }),
     ...(o.externalEvidence?.length && { external: o.externalEvidence }),
     state: o.stateText,
     ...(o.storybook?.length && { storybook: o.storybook }),

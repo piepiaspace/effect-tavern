@@ -29,6 +29,7 @@ import { actsFor } from "./session-act.ts"
 import { timelineOf } from "./session-timeline.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
+import { recalledTurns } from "./context-engine/recalled-history.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
 import { performer } from "./perform.ts"
 import { detach } from "./attachment-cas.ts"
@@ -376,7 +377,7 @@ export const makeSession = ({
       const path = chain(id)
       const at = S.derived.at(path)
       const before = S.derived.at(path.slice(0, -1))
-      return turnDetail(
+      const detail = turnDetail(
         at.node(false),
         before.state,
         S.scene.compiledState,
@@ -386,6 +387,8 @@ export const makeSession = ({
         // what this turn's own request carried, not what the next one will
         before.chronicle(path.at(-1)!.boundary),
       )
+      const recalledHistory = recalledTurns(path, path.at(-1)!.recalledHistory)
+      return { ...detail, ...(recalledHistory.length && { recalledHistory }) }
     },
     node: (id: NodeId): Node => now().scene.project(turnOf(id)),
     /** Complete in-process snapshot for runtime consumers; HTTP uses timeline(). */

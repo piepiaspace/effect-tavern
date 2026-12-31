@@ -6,7 +6,8 @@ import { transcriptEpoch } from "../epoch.ts"
 import type { NoteRecallSnapshot } from "./notes.ts"
 import type { StageViewOptions } from "./stage-view.ts"
 
-/** What the turn itself gave its narrator. */
+/** What the turn itself gave its narrator, as far as a theater may look it up. The earlier turns lookup handed over word
+ *  for word (`Turn.recalledHistory`) are not in it: a theater reads its own chapter, and past that what the prose told. */
 export interface TurnMaterial {
   /** The turn opens a chapter or a new life: nothing before it is read. */
   readonly boundary?: Boundary | undefined
