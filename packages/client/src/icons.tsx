@@ -70,6 +70,7 @@ import square from "kubai-icons/line/icons/square"
 import squarePen from "kubai-icons/line/icons/square-pen"
 import star from "kubai-icons/line/icons/star"
 import sun from "kubai-icons/line/icons/sun"
+import swatchBook from "kubai-icons/line/icons/swatch-book"
 import sync from "kubai-icons/line/icons/sync"
 import tag from "kubai-icons/line/icons/tag"
 import trash from "kubai-icons/line/icons/trash"
@@ -190,7 +191,8 @@ export const Reword = /* @__PURE__ */ make(wand)
 export const Polish = /* @__PURE__ */ make(sparkle) // the polished take of a turn's prose (take-switch.tsx)
 export const Edit = /* @__PURE__ */ make(squarePen)
 export const Bot = /* @__PURE__ */ make(bot)
-export const Write = /* @__PURE__ */ make(feather) // the play sheet (shell.tsx, side-tools.tsx), distinct from Edit
+export const Write = /* @__PURE__ */ make(feather) // direct prose & the narrator's raw take (chat-tools.tsx, inspector.tsx, take-switch.tsx)
+export const Swatch = /* @__PURE__ */ make(swatchBook) // the play sheet: per-story writing pack, palette & outputs (shell.tsx, side-tools.tsx, card.tsx)
 export const Clue = /* @__PURE__ */ make(search)
 export const Read = /* @__PURE__ */ make(bookOpen) // lookup's read of entries (inspector.tsx)
 export const Record = /* @__PURE__ */ make(notebook)

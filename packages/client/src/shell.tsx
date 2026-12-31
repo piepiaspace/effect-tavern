@@ -25,7 +25,7 @@ import { AppToasts } from "./toast.tsx"
 import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
-import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Tree, Write } from "./icons.tsx"
+import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Swatch, Tree } from "./icons.tsx"
 import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
@@ -243,7 +243,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
           aria-haspopup="dialog"
           onClick={openPlaySheet}
         >
-          <Write />
+          <Swatch />
         </Tip>
       </Show>
       <Tip label={t("common.timeline")} class={{ icon: true, sm: keys.small }} onClick={() => open("timeline")}>

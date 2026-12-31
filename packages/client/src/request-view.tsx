@@ -21,10 +21,10 @@ import {
   Next,
   Package,
   Settings,
+  Swatch,
   Template,
   User,
   Warning,
-  Write,
 } from "./icons.tsx"
 import { ConditionParts } from "./condition-parts.tsx"
 import { WrapMark } from "./controls.tsx"
@@ -72,7 +72,7 @@ const DEST_LABEL: Record<NonNullable<SourceDestination["target"]>["kind"], Key> 
 const SOURCE_GLYPH: Record<SourceKind, Component<{ "aria-hidden"?: "true" }>> = {
   card: CardIcon,
   pack: Package,
-  local: Write,
+  local: Swatch,
   hat: Template,
   persona: User,
   story: Chat,

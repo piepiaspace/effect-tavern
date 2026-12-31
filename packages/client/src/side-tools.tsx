@@ -8,7 +8,7 @@ import { read } from "./bridge.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { openPicker } from "./dialogs.tsx"
 import { t } from "./i18n.ts"
-import { Stack, User, Workshop, Write } from "./icons.tsx"
+import { Stack, Swatch, User, Workshop } from "./icons.tsx"
 import { personas } from "./library.ts"
 import { packLine } from "./pack.ts"
 import { editCard } from "./pages.ts"
@@ -74,7 +74,7 @@ export const WorkspaceTools = (props: {
         onClick={() => props.openSheet(openPicker)}
       />
       <Tool
-        icon={<Write aria-hidden="true" />}
+        icon={<Swatch aria-hidden="true" />}
         label={t("side.writing")}
         value={packLine(play()?.pack)}
         disabled={!play()}

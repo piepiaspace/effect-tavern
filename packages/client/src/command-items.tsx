@@ -31,12 +31,12 @@ import {
   Sliders,
   Stack,
   Sun,
+  Swatch,
   Template,
   Tool,
   Tree,
   User,
   Workshop,
-  Write,
 } from "./icons.tsx"
 import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pages.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
@@ -278,7 +278,7 @@ export const buildCommandItems = (input: BuildInput) => {
         ),
         put(
           "ctx:writing",
-          { icon: Write, run: () => openPlaySheet() },
+          { icon: Swatch, run: () => openPlaySheet() },
           { label: t("command.switchWriting"), keywords: words(t("command.kwPacks")) },
         ),
       )

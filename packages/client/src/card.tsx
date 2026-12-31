@@ -17,7 +17,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { InlineSearch, Segment, Switch } from "./controls.tsx"
 import { NoOpening } from "./frontend/no-opening.tsx"
-import { Edit, Export, Next, Prev, Trash, Up, Write } from "./icons.tsx"
+import { Edit, Export, Next, Prev, Swatch, Trash, Up } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
 import { catalogTitle, galleryReadsEvent, resolveGallery } from "./media.ts"
@@ -271,7 +271,7 @@ export const CardPage = () => {
                 </h1>
                 <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
                   <Tip class="icon sm" label={t("side.writing")} aria-haspopup="dialog" onClick={openPlaySheet}>
-                    <Write />
+                    <Swatch />
                   </Tip>
                   <Tip class="icon sm" label={t("side.workshop")} onClick={() => void editCard(c().id)}>
                     <Edit />
