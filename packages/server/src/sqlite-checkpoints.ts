@@ -142,9 +142,10 @@ export function checkpointStore(db: Database) {
       batch(db, [exists(a), run("update anchor set name=? where id=?", name, a.id)])
       return { ...a, name }
     },
-    drop(a: NamedAnchor, media: Step) {
+    drop(a: NamedAnchor, media: Step, beforeDelete: readonly Step[] = []) {
       return batch(db, [
         exists(a),
+        ...beforeDelete,
         run("delete from anchor where id=?", a.id),
         ...gcHashesSteps([a.hash], 0),
         media,

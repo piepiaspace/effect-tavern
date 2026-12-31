@@ -4,8 +4,8 @@
 // longer names), a restore copies an anchor's back, and an install sets both when it anchors. What a free
 // chat's external tool made is held by `media_stage` while its run goes on and by `node_media` once the node's own records
 // name it. A node from before those records (v52) keeps the edges it had until it goes. Every write that may leave an
-// object unreferenced by all four ends on `mediaGcStep`, in the same transaction: the hashes it deletes are what the
-// caller hands the pool to delete after commit (`releasedOf`).
+// object unreferenced by all four collects its candidate hashes before deleting pointers and ends on `mediaGcFinishStep`,
+// in the same transaction: the hashes it deletes are what the caller hands the pool to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
@@ -77,16 +77,85 @@ export const nodeMediaSteps = (
     )
   return steps
 }
-const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
+const GC_SQL = `delete from media_blob where hash in (select hash from temp._media_gc_cand)
+  and not exists (select 1 from card_media where card_media.hash = media_blob.hash)
   and not exists (select 1 from anchor_media where anchor_media.hash = media_blob.hash)
   and not exists (select 1 from node_media where node_media.hash = media_blob.hash)
   and not exists (select 1 from media_stage where media_stage.hash = media_blob.hash) returning hash`
-/** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
-export const mediaGcStep = (): Step => rows(GC_SQL)
-/** The hashes a `mediaGcStep` released, from its result in the batch. */
+
+/** Collect candidate media hashes into a connection-local temp table inside the caller's single write `batch()` before
+ *  deleting the pointers or entities that referenced them, then probe only those candidates against `media_blob` PK. */
+export const mediaGcCollectSteps = (collectors: readonly Step[]): Step[] => [
+  { mode: "exec", sql: "create temp table if not exists _media_gc_cand(hash text primary key)" },
+  run("delete from temp._media_gc_cand"),
+  ...collectors,
+]
+
+/** Deletes every candidate object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
+export const mediaGcFinishStep = (): Step => rows(GC_SQL)
+
+/** The hashes a `mediaGcFinishStep` released, from its result in the batch. */
 const releasedOf = (result: unknown): string[] => objects(result).map((r) => r["hash"] as string)
 
+export const mediaGcStoryCollector = (story: StoryId): Step =>
+  run(
+    `insert or ignore into temp._media_gc_cand(hash)
+     select hash from node_media where story=?1
+     union select hash from media_stage where story=?1`,
+    story,
+  )
+
+export const mediaGcStoriesCollector = (idsJson: string, kind: "story" | "chat", card: string | null): Step =>
+  run(
+    `with doomed(id) as (
+       select id from story where id in (select value from json_each(?1)) and kind=?2 and (?3 is null or card=?3)
+     )
+     insert or ignore into temp._media_gc_cand(hash)
+     select hash from node_media where story in (select id from doomed)
+     union select hash from media_stage where story in (select id from doomed)`,
+    idsJson,
+    kind,
+    card,
+  )
+
+export const mediaGcNodesCollector = (story: StoryId, nodes: readonly number[]): Step =>
+  run(
+    "insert or ignore into temp._media_gc_cand(hash) select hash from node_media where story=? and node in (select value from json_each(?))",
+    story,
+    JSON.stringify(nodes),
+  )
+
+export const mediaGcCardRemovalCollector = (card: string): Step =>
+  run(
+    `with doomed(id) as (select id from story where card=?1)
+     insert or ignore into temp._media_gc_cand(hash)
+     select hash from card_media where card=?1
+     union select am.hash from anchor_media am join anchor a on a.id=am.anchor where a.kind='card' and a.entity_id=?1
+     union select hash from node_media where story in (select id from doomed)
+     union select hash from media_stage where story in (select id from doomed)`,
+    card,
+  )
+
 const PIN = "(select id from anchor where kind='card' and entity_id=?1 and is_pin=1)"
+
+const mediaGcCardCollector = (card: string, includePin: boolean): Step =>
+  run(
+    includePin
+      ? `insert or ignore into temp._media_gc_cand(hash)
+         select hash from card_media where card=?1
+         union select hash from anchor_media where anchor=${PIN}`
+      : "insert or ignore into temp._media_gc_cand(hash) select hash from card_media where card=?1",
+    card,
+  )
+
+const mediaGcAnchorCollector = (anchor: string): Step =>
+  run("insert or ignore into temp._media_gc_cand(hash) select hash from anchor_media where anchor=?", anchor)
+
+const mediaGcLeaseCollector = (lease: string): Step =>
+  run("insert or ignore into temp._media_gc_cand(hash) select hash from media_stage where lease=?", lease)
+
+const mediaGcExpiredStageCollector = (now: number): Step =>
+  run("insert or ignore into temp._media_gc_cand(hash) select hash from media_stage where expires_at<=?", now)
 /** The card's pin takes the files the card has; after the pin's own row in the batch. */
 const anchorPinMedia = (card: string): Step[] => [
   run(`delete from anchor_media where anchor=${PIN}`, card),
@@ -163,19 +232,19 @@ export const cardSnapshot = (db: Database, id: string) => {
     : null
 }
 
-/** A card write's media steps, GC last: an install's rows, a restore's anchor, a removal's `[]` (the cascade
- *  has taken the pointers already); none, the card's files stand. */
+/** A card write's media steps, GC last: an install's rows or a restore's anchor; none, the card's files stand. */
 export type PutMedia = readonly MediaRow[] | { readonly anchor: string }
 export const putMediaSteps = (card: string, media: PutMedia | undefined, anchor: boolean): Step[] =>
   media === undefined
     ? []
     : [
+        ...mediaGcCollectSteps([mediaGcCardCollector(card, !("anchor" in media) && anchor)]),
         ...("anchor" in media
           ? restoreMediaSteps(card, media.anchor)
           : media.length || anchor
             ? bindMediaSteps(card, media, anchor)
             : []),
-        mediaGcStep(),
+        mediaGcFinishStep(),
       ]
 
 /** The library's media side over one connection: what a write released goes to the pool after commit (`onRelease`,
@@ -191,7 +260,8 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
     released,
     checkpoints: {
       ...store,
-      remove: (a: Parameters<typeof store.drop>[0]) => released(store.drop(a, mediaGcStep())),
+      remove: (a: Parameters<typeof store.drop>[0]) =>
+        released(store.drop(a, mediaGcFinishStep(), mediaGcCollectSteps([mediaGcAnchorCollector(a.id)]))),
       /** A pin; on a card, also its files: it keeps the ones it names (`mediaPaths`) and the anchor takes them. */
       pin: (
         kind: Pin[0],
@@ -206,7 +276,22 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
         if (kind !== "card" || mediaPaths === undefined)
           return void store.pin(kind, id, obj, edited, at, prev, [], guard)
         released(
-          store.pin(kind, id, obj, edited, at, prev, [...pinMediaSteps(id, mediaPaths), mediaGcStep()], guard).at(-1),
+          store
+            .pin(
+              kind,
+              id,
+              obj,
+              edited,
+              at,
+              prev,
+              [
+                ...mediaGcCollectSteps([mediaGcCardCollector(id, true)]),
+                ...pinMediaSteps(id, mediaPaths),
+                mediaGcFinishStep(),
+              ],
+              guard,
+            )
+            .at(-1),
         )
       },
     },
@@ -234,9 +319,23 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
       /** Whether the library points at an object at all. */
       holds: (hash: string): boolean => db.query("select 1 from media_blob where hash=?").get(hash) !== null,
       finish: (lease: string) =>
-        released(batch(db, [run("delete from media_stage where lease=?", lease), mediaGcStep()]).at(-1)),
-      sweep: () =>
-        released(batch(db, [run("delete from media_stage where expires_at<=?", Date.now()), mediaGcStep()]).at(-1)),
+        released(
+          batch(db, [
+            ...mediaGcCollectSteps([mediaGcLeaseCollector(lease)]),
+            run("delete from media_stage where lease=?", lease),
+            mediaGcFinishStep(),
+          ]).at(-1),
+        ),
+      sweep: () => {
+        const now = Date.now()
+        released(
+          batch(db, [
+            ...mediaGcCollectSteps([mediaGcExpiredStageCollector(now)]),
+            run("delete from media_stage where expires_at<=?", now),
+            mediaGcFinishStep(),
+          ]).at(-1),
+        )
+      },
       onRelease: (f: (hashes: readonly string[]) => void) => void (release = f),
       of: (card: string) => cardMedia(db, card),
       blobs: () => mediaBlobs(db),

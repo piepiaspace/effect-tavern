@@ -11,7 +11,14 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { removeAssetSteps } from "./sqlite-assets.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
-import { cardSnapshot, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
+import {
+  cardSnapshot,
+  mediaGcCardRemovalCollector,
+  mediaGcCollectSteps,
+  mediaGcFinishStep,
+  putMediaSteps,
+  type PutMedia,
+} from "./sqlite-media.ts"
 import { gcCheckpointCollector, gcCollectSteps, gcFinishSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects } from "./sqlite-view.ts"
 
@@ -66,11 +73,12 @@ const cardRow = (r: Row): CardRow => ({
 })
 const cardBody = ({ id: _id, ...body }: Card) => JSON.stringify(body)
 const removeCardSteps = (id: string) => [
+  ...mediaGcCollectSteps([mediaGcCardRemovalCollector(id)]),
   ...removeAssetSteps("card", id, [
     run("delete from story where card=?", id),
     run("delete from local where card=?", id),
   ]),
-  ...putMediaSteps(id, [], false),
+  mediaGcFinishStep(),
 ]
 
 /** `released`: what a batch's media GC let go, handed to the pool once committed (sqlite-media.ts `mediaPointers`). */

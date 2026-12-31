@@ -8,7 +8,7 @@ import type { Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log
 import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
-import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
+import { mediaGcCollectSteps, mediaGcFinishStep, mediaGcNodesCollector, nodeMediaSteps } from "./sqlite-media.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 import { mediaNamed, REFS, refSteps, releasedHashes, type Kind } from "./sqlite-refs.ts"
@@ -131,13 +131,23 @@ export const logStore = <T extends Noded, M extends Filing>(
     write: (c, log, filed) => {
       if (closed()) return
       const dropped = c.dropped ?? []
-      const steps = dropped.map((id) => run("delete from node where story=? and id=?", story, id))
       const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
       const single = !dropped.length && landed.length === 1 ? landed[0] : undefined
       const sameNode = single !== undefined && last?.id === single.id
       const allNew = existing !== undefined && dropped.length === 0 && landed.every((n) => !existing!.has(n.id))
-      let collectMedia = dropped.length > 0
       const named = new Map<NodeId, readonly string[]>()
+      const mediaNodes: number[] = [...dropped]
+      for (const node of landed) {
+        const before = existing?.get(node.id) ?? []
+        const after = mediaNamed(kind, node)
+        named.set(node.id, after)
+        if (before.some((hash) => !after.includes(hash))) mediaNodes.push(node.id)
+      }
+      const collectMedia = mediaNodes.length > 0
+      const steps: Step[] = [
+        ...(collectMedia ? mediaGcCollectSteps([mediaGcNodesCollector(story, mediaNodes)]) : []),
+        ...dropped.map((id) => run("delete from node where story=? and id=?", story, id)),
+      ]
       let nextText: NodeText | undefined
       for (const node of landed) {
         const json = JSON.stringify(node)
@@ -153,9 +163,7 @@ export const logStore = <T extends Noded, M extends Filing>(
           ),
         )
         const before = existing?.get(node.id) ?? []
-        const after = mediaNamed(kind, node)
-        named.set(node.id, after)
-        collectMedia ||= before.some((hash) => !after.includes(hash))
+        const after = named.get(node.id)!
         steps.push(...nodeMediaSteps(story, node.id, before, after, filed?.mediaLease))
         const extracted = extractNodeText(node)
         if (single === node) nextText = extracted
@@ -251,7 +259,7 @@ export const logStore = <T extends Noded, M extends Filing>(
             ? last
             : undefined
       const commit = (batchSteps: Step[]) => {
-        const results = batch(db, collectMedia ? [...batchSteps, mediaGcStep()] : batchSteps)
+        const results = batch(db, collectMedia ? [...batchSteps, mediaGcFinishStep()] : batchSteps)
         if (collectMedia) releaseMedia(results.at(-1))
         last = nextLast
         if (existing !== undefined) {

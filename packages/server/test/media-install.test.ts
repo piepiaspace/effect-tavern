@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
 // A card's own files through the shelf and its anchor (#265 over #238): installed from a .zip, kept across workshop
 // saves, put back by a revert, trimmed by a pin, and gone with the card — pointers and pool bytes in step throughout.
@@ -5,7 +6,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { packCardZip, textSource, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, type ObjectId } from "@effect-tavern/runtime/src/ids.ts"
+import * as Log from "@effect-tavern/runtime/src/log.ts"
+import { hashBytes } from "@effect-tavern/runtime/src/storage.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
@@ -13,6 +16,9 @@ import { dirSource } from "../src/read-source-dir.ts"
 import { Refused } from "../src/shelf.ts"
 import { handle } from "../src/serve.ts"
 import { app } from "../src/listener.ts"
+import { batch } from "../src/sqlite-batch.ts"
+import { mediaGcCollectSteps, mediaGcFinishStep } from "../src/sqlite-media.ts"
+import { withTempDir } from "./helpers.ts"
 
 const png = (tail: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, tail, tail])
 const card = (items: Record<string, string>) => ({
@@ -302,3 +308,297 @@ test("real ferry and ri bundles install, serve bundled MP3 BGM with 206 ranges, 
     }
   }
 })
+
+test("scoped media GC uses SEARCH media_blob (never SCAN media_blob) in EXPLAIN QUERY PLAN", () =>
+  withTempDir("media-gc-plan-", (dir) => {
+    const file = `${dir}/tavern.db`
+    const data = open(file)
+    const raw = new Database(file)
+    try {
+      batch(raw, mediaGcCollectSteps([]))
+      const plan = raw.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${mediaGcFinishStep().sql}`).all()
+      const details = plan.map((r) => r.detail)
+      assert.ok(
+        details.some((d) => /SEARCH media_blob/i.test(d)),
+        `expected SEARCH media_blob in query plan, got: ${JSON.stringify(details)}`,
+      )
+      assert.ok(
+        !details.some((d) => /SCAN media_blob/i.test(d)),
+        `must not SCAN media_blob in query plan, got: ${JSON.stringify(details)}`,
+      )
+    } finally {
+      raw.close()
+      data.close()
+    }
+  }))
+
+test("candidate-scoped media GC releases unreferenced hashes and keeps shared hashes across all nine write paths", () =>
+  withTempDir("media-gc-paths-", async (dir) => {
+    const file = `${dir}/tavern.db`
+    const data = open(file)
+    const raw = new Database(file)
+    const media = memoryMediaCas()
+    const lib = library({ data, media })
+
+    const stageMedia = async (lease: string, story: ReturnType<typeof data.stories.create>, n: number) => {
+      const bytes = png(n)
+      const hash = hashBytes(bytes)
+      await media.put(hash, bytes)
+      data.media.stage(lease, story, { hash, ext: "png", mime: "image/png", bytes: bytes.byteLength })
+      return hash
+    }
+
+    const assertGone = async (hash: ObjectId, label: string) => {
+      await settle()
+      assert.equal(data.media.holds(hash), false, `${label}: expected media_blob row deleted`)
+      assert.equal(await media.has(hash), false, `${label}: expected CAS bytes deleted`)
+    }
+
+    const assertKept = async (hash: ObjectId, label: string) => {
+      await settle()
+      assert.equal(data.media.holds(hash), true, `${label}: expected media_blob row kept`)
+      assert.equal(await media.has(hash), true, `${label}: expected CAS bytes kept`)
+    }
+
+    try {
+      // Seed a keeper card holding a shared hash across tests
+      const sharedCardId = CardId.make("keeper")
+      const sharedBytes = png(99)
+      const sharedHash = hashBytes(sharedBytes)
+      await lib.cards.installFrom(
+        zipSource(
+          packCardZip({
+            cardText: JSON.stringify({ ...card({ calm: "calm.png" }), id: sharedCardId }),
+            assets: [["faces/calm.png", sharedBytes]],
+          }),
+        ),
+        { via: "file" },
+      )
+      await assertKept(sharedHash, "keeper install")
+
+      // 1. stories.del (node_media + media_stage)
+      const sDel = data.stories.create(sharedCardId)
+      const hStoryNode = await stageMedia("s-del-node", sDel, 10)
+      const hStoryStage = await stageMedia("s-del-stage", sDel, 11)
+      await stageMedia("s-del-shared", sDel, 99)
+      raw.query("insert into node(story, id, parent, json) values (?, 0, null, '{}')").run(sDel)
+      raw.query("insert into node_media(story, node, hash) values (?, 0, ?)").run(sDel, hStoryNode)
+      raw.query("delete from media_stage where lease='s-del-node'").run()
+      data.stories.del(sDel)
+      await assertGone(hStoryNode, "stories.del node_media")
+      await assertGone(hStoryStage, "stories.del media_stage")
+      await assertKept(sharedHash, "stories.del shared")
+
+      // 2. stories.delMany (node_media + media_stage + returning id index)
+      const sm1 = data.stories.create(sharedCardId)
+      const sm2 = data.stories.create(sharedCardId)
+      const smKeep = data.stories.create(sharedCardId)
+      const hSm1 = await stageMedia("sm1", sm1, 12)
+      const hSm2 = await stageMedia("sm2", sm2, 13)
+      const hSmKeep = await stageMedia("sm-keep", smKeep, 14)
+      raw.query("insert into node(story, id, parent, json) values (?, 0, null, '{}')").run(sm1)
+      raw.query("insert into node_media(story, node, hash) values (?, 0, ?)").run(sm1, hSm1)
+      raw.query("delete from media_stage where lease='sm1'").run()
+      const deletedStories = data.stories.delMany(sharedCardId, [sm1, sm2])
+      assert.deepEqual(deletedStories, [sm1, sm2])
+      await assertGone(hSm1, "stories.delMany node_media")
+      await assertGone(hSm2, "stories.delMany media_stage")
+      await assertKept(hSmKeep, "stories.delMany untouched story")
+      await assertKept(sharedHash, "stories.delMany shared")
+
+      // 3. chats.del (node_media + media_stage + returning id index)
+      const { chat: cDel } = data.chats.create({}, { input: { text: "hi" }, status: "generated", steps: [] })
+      const hChatNode = await stageMedia("c-del-node", cDel.id, 15)
+      const hChatStage = await stageMedia("c-del-stage", cDel.id, 16)
+      await stageMedia("c-del-shared", cDel.id, 99)
+      raw.query("insert into node_media(story, node, hash) values (?, 0, ?)").run(cDel.id, hChatNode)
+      raw.query("delete from media_stage where lease='c-del-node'").run()
+      assert.equal(data.chats.del(cDel.id), true)
+      await assertGone(hChatNode, "chats.del node_media")
+      await assertGone(hChatStage, "chats.del media_stage")
+      await assertKept(sharedHash, "chats.del shared")
+
+      // 4. chats.delMany (node_media + media_stage + returning id index)
+      const { chat: cm1 } = data.chats.create({}, { input: { text: "a" }, status: "generated", steps: [] })
+      const { chat: cm2 } = data.chats.create({}, { input: { text: "b" }, status: "generated", steps: [] })
+      const hCm1 = await stageMedia("cm1", cm1.id, 17)
+      const hCm2 = await stageMedia("cm2", cm2.id, 18)
+      raw.query("insert into node_media(story, node, hash) values (?, 0, ?)").run(cm1.id, hCm1)
+      raw.query("delete from media_stage where lease='cm1'").run()
+      const deletedChats = data.chats.delMany([cm1.id, cm2.id])
+      assert.deepEqual(deletedChats, [cm1.id, cm2.id])
+      await assertGone(hCm1, "chats.delMany node_media")
+      await assertGone(hCm2, "chats.delMany media_stage")
+      await assertKept(sharedHash, "chats.delMany shared")
+
+      // 5. logStore.write (amended node dropping media + dropped node + onCommitted updateIdx)
+      const { chat: cLog, node: rootNode } = data.chats.create(
+        {},
+        { input: { text: "draw" }, status: "pending", steps: [] },
+      )
+      const summaries: number[] = []
+      const held = Log.hold(data.chatStore(cLog.id, undefined, (s) => summaries.push(s.updated)))
+      const hAmendSolo = await stageMedia("log-amend", cLog.id, 19)
+      const hDropSolo = await stageMedia("log-drop", cLog.id, 20)
+      await stageMedia("log-shared", cLog.id, 99)
+      const makeSteps = (hashes: string[]) => [
+        {
+          parts: [
+            {
+              type: "tool-call" as const,
+              call: {
+                toolCallId: "t1",
+                name: "mcp__lab__draw",
+                input: {},
+                status: "completed" as const,
+                media: hashes.map((hash) => ({ hash, ext: "png", mime: "image/png", kind: "image" as const })),
+              },
+            },
+          ],
+        },
+      ]
+      held.commit(Log.amend(held.log, rootNode.id, { steps: makeSteps([hAmendSolo, sharedHash]) }), {
+        node: rootNode.id,
+        calls: [],
+        mediaLease: "log-amend",
+      })
+      data.media.finish("log-shared")
+      const childAdded = Log.add(held.log, {
+        parent: rootNode.id,
+        input: { text: "more" },
+        status: "generated",
+        steps: makeSteps([hDropSolo, sharedHash]),
+      })
+      const childId = childAdded[1].node!.id
+      held.commit(childAdded, { node: childId, calls: [], mediaLease: "log-drop" })
+      const beforeSummaries = summaries.length
+      // Amend root node to drop hAmendSolo and sharedHash
+      held.commit(Log.amend(held.log, rootNode.id, { steps: [] }))
+      assert.equal(summaries.length, beforeSummaries + 1, "logStore.write amend should fire onCommitted")
+      await assertGone(hAmendSolo, "logStore.write amend")
+      await assertKept(sharedHash, "logStore.write amend shared")
+      // Drop child node holding hDropSolo and sharedHash
+      held.commit(Log.drop(held.log, childId))
+      assert.equal(summaries.length, beforeSummaries + 2, "logStore.write drop should fire onCommitted")
+      await assertGone(hDropSolo, "logStore.write drop")
+      await assertKept(sharedHash, "logStore.write drop shared")
+
+      // 6. putMediaSteps (reinstall) + 7. checkpoints.pin + 8. checkpoints.remove + 9. removeCardSteps
+      const workCardId = CardId.make("work-card")
+      const b1 = png(21)
+      const h1 = hashBytes(b1)
+      const b2 = png(22)
+      const h2 = hashBytes(b2)
+      const b3 = png(23)
+      const h3 = hashBytes(b3)
+      await lib.cards.installFrom(
+        zipSource(
+          packCardZip({
+            cardText: JSON.stringify({ ...card({ calm: "calm.png", storm: "storm.png" }), id: workCardId }),
+            assets: [
+              ["faces/calm.png", b1],
+              ["faces/storm.png", sharedBytes],
+            ],
+          }),
+        ),
+        { via: "file" },
+      )
+      // putMediaSteps via reinstall: replaces h1 with h2 & h3, keeps sharedHash
+      await lib.cards.installFrom(
+        zipSource(
+          packCardZip({
+            cardText: JSON.stringify({ ...card({ calm: "calm.png", storm: "storm.png" }), id: workCardId }),
+            assets: [
+              ["faces/calm.png", b2],
+              ["faces/storm.png", b3],
+            ],
+          }),
+        ),
+        { via: "file" },
+        { replace: true },
+      )
+      await assertGone(h1, "putMediaSteps reinstall")
+      await assertKept(h2, "putMediaSteps reinstall kept h2")
+      await assertKept(h3, "putMediaSteps reinstall kept h3")
+      await assertKept(sharedHash, "putMediaSteps reinstall shared")
+
+      // Named anchor holding h2 & h3, then pin drops h3 from card & pin anchor
+      const anchor = lib.checkpoints.createAnchor("card", workCardId, "snap", lib.cards.whole(workCardId).rev)
+      lib.cards.save(workCardId, { ...card({ calm: "calm.png" }), id: workCardId }, lib.cards.whole(workCardId).rev)
+      const { standing, rev } = lib.checkpoints.get("card", workCardId)
+      if (standing.status !== "drifted") throw new Error("expected drifted")
+      lib.checkpoints.mutate("card", workCardId, {
+        action: "pin",
+        rev,
+        expectedAnchorHash: standing.anchorHash,
+        expectedWorkingHash: standing.workingHash,
+      })
+      // h3 is still held by the named anchor
+      await assertKept(h3, "checkpoints.pin kept by named anchor")
+
+      // checkpoints.remove releases h3 now that only the named anchor held it, while keeping h2
+      lib.checkpoints.deleteAnchor("card", workCardId, anchor.id)
+      await assertGone(h3, "checkpoints.remove")
+      await assertKept(h2, "checkpoints.remove shared with card")
+
+      // checkpoints.pin releasing a solo hash directly (no named anchor)
+      const b4 = png(24)
+      const h4 = hashBytes(b4)
+      await lib.cards.installFrom(
+        zipSource(
+          packCardZip({
+            cardText: JSON.stringify({ ...card({ calm: "calm.png", storm: "storm.png" }), id: workCardId }),
+            assets: [
+              ["faces/calm.png", b2],
+              ["faces/storm.png", b4],
+            ],
+          }),
+        ),
+        { via: "file" },
+        { replace: true },
+      )
+      lib.cards.save(workCardId, { ...card({ calm: "calm.png" }), id: workCardId }, lib.cards.whole(workCardId).rev)
+      const st2 = lib.checkpoints.get("card", workCardId)
+      if (st2.standing.status !== "drifted") throw new Error("expected drifted")
+      lib.checkpoints.mutate("card", workCardId, {
+        action: "pin",
+        rev: st2.rev,
+        expectedAnchorHash: st2.standing.anchorHash,
+        expectedWorkingHash: st2.standing.workingHash,
+      })
+      await assertGone(h4, "checkpoints.pin solo")
+      await assertKept(h2, "checkpoints.pin kept")
+
+      // removeCardSteps (card_media + anchor_media + story node_media + story media_stage)
+      const workStory = data.stories.create(workCardId)
+      const hCardStoryNode = await stageMedia("card-rm-node", workStory, 25)
+      const hCardStoryStage = await stageMedia("card-rm-stage", workStory, 26)
+      raw.query("insert into node(story, id, parent, json) values (?, 0, null, '{}')").run(workStory)
+      raw.query("insert into node_media(story, node, hash) values (?, 0, ?)").run(workStory, hCardStoryNode)
+      raw.query("delete from media_stage where lease='card-rm-node'").run()
+      lib.cards.remove(workCardId)
+      await assertGone(h2, "removeCardSteps card_media")
+      await assertGone(hCardStoryNode, "removeCardSteps story node_media")
+      await assertGone(hCardStoryStage, "removeCardSteps story media_stage")
+      await assertKept(sharedHash, "removeCardSteps shared")
+
+      // 10. media.finish & 11. media.sweep
+      const hFinishSolo = await stageMedia("finish-solo", smKeep, 27)
+      await stageMedia("finish-solo", smKeep, 99)
+      data.media.finish("finish-solo")
+      await assertGone(hFinishSolo, "media.finish solo")
+      await assertKept(sharedHash, "media.finish shared")
+
+      const hSweepSolo = await stageMedia("sweep-expired", smKeep, 28)
+      await stageMedia("sweep-expired", smKeep, 99)
+      const hSweepLive = await stageMedia("sweep-live", smKeep, 29)
+      raw.query("update media_stage set expires_at=0 where lease='sweep-expired'").run()
+      data.media.sweep()
+      await assertGone(hSweepSolo, "media.sweep expired solo")
+      await assertKept(sharedHash, "media.sweep expired shared")
+      await assertKept(hSweepLive, "media.sweep unexpired lease")
+    } finally {
+      raw.close()
+      data.close()
+    }
+  }))

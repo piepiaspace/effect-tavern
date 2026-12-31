@@ -10,7 +10,12 @@ import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run } from "./sqlite-batch.ts"
-import { mediaGcStep } from "./sqlite-media.ts"
+import {
+  mediaGcCollectSteps,
+  mediaGcFinishStep,
+  mediaGcStoriesCollector,
+  mediaGcStoryCollector,
+} from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
 import { newStory, patchStory, type StoryPatchChange } from "./sqlite-pack-edits.ts"
 import {
@@ -118,9 +123,10 @@ export const storyStore = (
       del: (id: StoryId) => {
         const results = batch(db, [
           ...gcCollectSteps([gcStoryCollector(id)]),
+          ...mediaGcCollectSteps([mediaGcStoryCollector(id)]),
           run("delete from story where id = ? and kind = 'story'", id),
           ...gcFinishSteps(),
-          mediaGcStep(),
+          mediaGcFinishStep(),
         ])
         released(results.at(-1))
         bump()
@@ -129,7 +135,10 @@ export const storyStore = (
        *  another card's, or no story, is skipped. The ids deleted are answered. */
       delMany: (card: string | undefined, ids: readonly StoryId[]): StoryId[] => {
         const idsJson = JSON.stringify(ids)
-        const collect = gcCollectSteps([gcStoriesCollector(idsJson, "story", card ?? null)])
+        const collect = [
+          ...gcCollectSteps([gcStoriesCollector(idsJson, "story", card ?? null)]),
+          ...mediaGcCollectSteps([mediaGcStoriesCollector(idsJson, "story", card ?? null)]),
+        ]
         const results = batch(db, [
           ...collect,
           rows(
@@ -138,7 +147,7 @@ export const storyStore = (
             card ?? null,
           ),
           ...gcFinishSteps(),
-          mediaGcStep(),
+          mediaGcFinishStep(),
         ])
         released(results.at(-1))
         bump()

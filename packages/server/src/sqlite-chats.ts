@@ -20,7 +20,13 @@ import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
-import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
+import {
+  mediaGcCollectSteps,
+  mediaGcFinishStep,
+  mediaGcStoriesCollector,
+  mediaGcStoryCollector,
+  nodeMediaSteps,
+} from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
@@ -244,12 +250,12 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
     /** Gone with its nodes, their calls and edges (by cascade) and every blob no other edge keeps; false when the id
      *  is no chat. */
     del: (id: StoryId): boolean => {
-      const collect = gcCollectSteps([gcStoryCollector(id)])
+      const collect = [...gcCollectSteps([gcStoryCollector(id)]), ...mediaGcCollectSteps([mediaGcStoryCollector(id)])]
       const results = batch(db, [
         ...collect,
         rows("delete from story where id=? and kind='chat' returning id", id),
         ...gcFinishSteps(),
-        mediaGcStep(),
+        mediaGcFinishStep(),
       ])
       released(results.at(-1))
       return (results[collect.length] as { rows: unknown[] }).rows.length > 0
@@ -258,12 +264,15 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
      *  deleted are answered. */
     delMany: (ids: readonly StoryId[]): StoryId[] => {
       const idsJson = JSON.stringify(ids)
-      const collect = gcCollectSteps([gcStoriesCollector(idsJson, "chat", null)])
+      const collect = [
+        ...gcCollectSteps([gcStoriesCollector(idsJson, "chat", null)]),
+        ...mediaGcCollectSteps([mediaGcStoriesCollector(idsJson, "chat", null)]),
+      ]
       const results = batch(db, [
         ...collect,
         rows("delete from story where id in (select value from json_each(?)) and kind='chat' returning id", idsJson),
         ...gcFinishSteps(),
-        mediaGcStep(),
+        mediaGcFinishStep(),
       ])
       released(results.at(-1))
       return (results[collect.length] as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
