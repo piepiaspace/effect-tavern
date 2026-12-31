@@ -1,11 +1,12 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAI } from "@ai-sdk/openai"
 import { createTypeSafeAi } from "@ai-sdk/typesafe-ai"
-import { experimental_decide, Experimental_DecisionRefusalError } from "ai"
+import { createOpenRouter } from "@openrouter/ai-sdk-provider"
+import { experimental_decide, Experimental_DecisionRefusalError, type Experimental_DecisionModel } from "ai"
 import { Effect, Schema } from "effect"
 import { observedError } from "./call.ts"
 import { providerFetch, type CompileOptions, type Fetch } from "./connection.ts"
-import type { DecisionConfig } from "./decision.ts"
+import { DECISION_FORMATS, type DecisionConnection, type DecisionFormat } from "./decision.ts"
 import { causes, modelError, readFault, type ModelError, type Usage } from "./fault.ts"
 import { observe } from "./exchange.ts"
 import { ConnectionError, type Secret } from "./providers.ts"
@@ -70,15 +71,38 @@ export interface BoundDecision {
   ): Effect.Effect<DecisionResult<Q>, ModelError>
 }
 
-const FACTORY = { google: createGoogleGenerativeAI, openai: createOpenAI, typesafe: createTypeSafeAi }
+const FACTORY = {
+  google: createGoogleGenerativeAI,
+  openai: createOpenAI,
+  systemone: createTypeSafeAi,
+} as const
 
-const nativeModel = (c: DecisionConfig, s: Pick<Secret, "value">, fetch: Fetch) =>
-  FACTORY[c.driver]({
+const routeFetch = (inner: Fetch, exactUrl: string | undefined): Fetch =>
+  exactUrl
+    ? (input, init) => (input instanceof Request ? inner(new Request(exactUrl, input), init) : inner(exactUrl, init))
+    : inner
+
+const nativeModel = (c: DecisionConnection, s: Pick<Secret, "value">, fetch: Fetch): Experimental_DecisionModel => {
+  const modelId = c.model.trim()
+  const headers = c.headers ? { ...c.headers } : undefined
+  if (c.format === "openrouter") {
+    const base = (c.url?.trim() || DECISION_FORMATS.openrouter.url).replace(/\/+$/, "")
+    // OpenRouter's EvaluationModelV4 types predate file parts in DecisionModelV4State; our state is text/json only.
+    return createOpenRouter({
+      apiKey: s.value,
+      baseURL: base,
+      decisionsBaseURL: base,
+      ...(headers && { headers }),
+      fetch,
+    }).evaluationModel(modelId) as unknown as Experimental_DecisionModel
+  }
+  return FACTORY[c.format]({
     apiKey: s.value,
     ...(c.url?.trim() && { baseURL: c.url.trim() }),
-    ...(c.headers && { headers: c.headers }),
+    ...(headers && { headers }),
     fetch,
-  }).decisionModel(c.model.trim())
+  }).decisionModel(modelId)
+}
 
 /** Why the service refused to judge this text, when that is what the failure was (fault.ts `blocked`): its block code,
  *  or `refusal` when it answered with refusals. Google's decisions endpoint answers a block as HTTP 400
@@ -149,31 +173,47 @@ function field(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined
 }
 
+const METADATA_KEY: Record<DecisionFormat, string> = {
+  openrouter: "openrouter",
+  systemone: "typesafe",
+  google: "google",
+  openai: "openai",
+}
+
+const confidenceOf = (metadata: unknown, format: DecisionFormat, id: string): unknown => {
+  const entry = field(metadata, METADATA_KEY[format])
+  const direct = field(field(entry, "confidence"), id)
+  if (typeof direct === "number") return direct
+  return format === "openrouter" ? field(field(field(entry, "answers"), id), "confidence") : undefined
+}
+
 export const compileNativeDecision = (
-  c: DecisionConfig,
+  c: DecisionConnection,
   s: Pick<Secret, "value"> | undefined,
   o: CompileOptions = {},
 ): BoundDecision => {
   if (!s) throw new ConnectionError({ code: "provider-no-key", message: "decision model: no key" })
   if (!c.model.trim()) throw new ConnectionError({ code: "provider-no-model", message: "decision model: no model" })
-  const fixed = [s.value, ...headerSecrets(c.headers)]
+  const headers = c.headers ? { ...c.headers } : undefined
+  const fixed = [s.value, ...headerSecrets(headers)]
   const secrets = o.secrets ? () => [...fixed, ...o.secrets!()] : () => fixed
-  const fetch = providerFetch(c, { ...o, secrets })
+  const fetch = providerFetch({ proxy: c.proxy, headers }, { ...o, secrets })
+  const exactUrl = c.exact && c.url?.trim() ? c.url.trim() : undefined
   return {
     modelId: c.model.trim(),
     decide: (state, questions, options) =>
       Effect.suspend(() => {
-        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers, o.secrets, c.driver)
+        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, headers, o.secrets, c.format)
         return Effect.tryPromise({
           try: async (abortSignal) => {
             const wire = wireQuestions(questions)
-            const model = nativeModel(c, s, exchange ? exchange.wrap(fetch) : fetch)
+            const transport = routeFetch(exchange ? exchange.wrap(fetch) : fetch, exactUrl)
+            const model = nativeModel(c, s, transport)
             const r = await experimental_decide({ model, state, questions: wire.questions, abortSignal, ...options })
             exchange?.finish(JSON.stringify(r.answers, null, 2))
-            const confidence = r.providerMetadata?.[c.driver]?.confidence
             const raw = Object.fromEntries(
               Object.entries(r.answers).map(([id, answer]) => {
-                const value = field(confidence, id)
+                const value = confidenceOf(r.providerMetadata, c.format, id)
                 return [id, typeof value === "number" ? { ...answer, confidence: value } : answer]
               }),
             )

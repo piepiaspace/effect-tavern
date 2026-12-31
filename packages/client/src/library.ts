@@ -2,7 +2,7 @@
 // write (wire.ts): the stories and which one is open, every card on the shelf, the personas, each card's local row,
 // the card libraries, and the player's settings (the model providers, the key vault as hints, the agent roles and what
 // each runs on, the recent transcript's ceiling, the decision model, the hats, the writing packs).
-import type { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
+import type { DecisionSettings } from "@effect-tavern/provider/src/decision.ts"
 import type { NameTable } from "@effect-tavern/provider/src/names.ts"
 import type { Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
@@ -58,9 +58,8 @@ export const budget = Atom.make<WindowBudget | null>(null).pipe(Atom.keepAlive)
  *  recent transcript's ceiling, and the providers (each model's format and what it takes). */
 export const routed = Atom.make((get) => ({ agents: get(agents), budget: get(budget), providers: get(providers) }))
 export const defaultProxy = Atom.make<string | false | null>(null).pipe(Atom.keepAlive)
-/** The decision model's connection (GET /decision; provider decision.ts): a second kind of model with its own address
- *  and key, never among the roles' models. null until one is saved. */
-export const decision = Atom.make<DecisionConfig | null>(null).pipe(Atom.keepAlive)
+/** Decision model providers and the active `{ provider, model }` selection (GET /decision). */
+export const decision = Atom.make<DecisionSettings>({ providers: [], active: null }).pipe(Atom.keepAlive)
 export const hats = Atom.make<readonly Hat[]>([]).pipe(Atom.keepAlive)
 /** A writing pack as GET /packs lists it: `default` on the install's default pack (below every card, unless mounted). */
 export type Pack = Layer & { readonly default?: boolean }

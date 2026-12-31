@@ -1,174 +1,329 @@
-import { DRIVERS, type DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
-import { SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  DECISION_FORMATS,
+  type DecisionProvider,
+  type DecisionSettings,
+  type DecisionTarget,
+} from "@effect-tavern/provider/src/decision.ts"
+import type { SecretView } from "@effect-tavern/provider/src/providers.ts"
+import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
-import { t } from "../src/i18n.ts"
-import { Providers, DECISION } from "../src/providers.tsx"
-import { decision, defaultProxy, secrets } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
+import { Confirm } from "../src/controls.tsx"
+import { t } from "../src/i18n.ts"
+import { decision, defaultProxy, providers, secrets } from "../src/library.ts"
+import { DECISION } from "../src/providers.tsx"
+import { Settings } from "../src/settings.tsx"
+import { openSettings, pane } from "../src/settings-navigation.ts"
+import { wide } from "../src/viewport.ts"
+import { strayCorners } from "./corners.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { quiet, tracked, until, withheld } from "./settle.ts"
+import { missized, offAxis, overreach, pointerCursors, ragged } from "./reach.ts"
+import { settingsRead } from "./settings-reads.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
 const agent = createAgent()
-const writes: DecisionConfig[] = []
-let rejectWrite = false
-let pendingWrite: Promise<void> | undefined
+
+let state: DecisionSettings = { providers: [], active: null }
+let storedSecrets: SecretView[] = [{ id: SecretId.make("key"), name: "Relay", type: "api_key", hint: "sk-rel****1234" }]
+const writes: Array<{ method: string; path: string; body?: unknown }> = []
 let pendingProbe: Promise<void> | undefined
 let probing = false
+let probeOk = true
+
 globalThis.fetch = tracked(async (input, init) => {
-  const path = new URL(input instanceof Request ? input.url : input.toString(), location.href).pathname
-  if (path.endsWith("/decision/test")) {
+  const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
+  const path = url.pathname
+  const method = init?.method ?? "GET"
+  const body = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined
+
+  if (path === "/api/decision" && method === "GET") return Response.json(state)
+
+  const testMatch = path.match(/^\/api\/decision\/providers\/([^/]+)\/test$/)
+  if (testMatch && method === "POST") {
+    const id = decodeURIComponent(testMatch[1])
+    const p = state.providers.find((x) => x.id === id)
+    const model = (body as { model: string }).model
     probing = true
     await pendingProbe
     probing = false
-    return Response.json({
-      model: "small",
-      ok: true,
-      ms: 27,
-      url: "https://model.test/",
-      method: "POST",
-      status: 200,
-      formats: [],
-    })
-  }
-  if (path.endsWith("/decision") && init?.method === "PUT") {
-    const body: DecisionConfig = JSON.parse(typeof init.body === "string" ? init.body : "")
-    writes.push(body)
-    if (pendingWrite) {
-      const answer = pendingWrite
-      pendingWrite = undefined
-      await withheld(answer)
-    }
-    return rejectWrite ? new Response("write failed", { status: 500 }) : Response.json(body)
-  }
-  if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
-  return Response.json([])
-})
-const key = { id: SecretId.make("key"), name: "Relay", type: "api_key", hint: "****" } as const
-registry.set(secrets, [key])
-render(() => <Providers picked={DECISION} onPick={() => {}} onBack={() => {}} />, document.getElementById("root")!)
-const click = async (selector: string, text?: string) => {
-  const node = () =>
-    [...document.querySelectorAll<HTMLElement>(selector)].find(
-      (el) => el.getClientRects().length && (text === undefined || el.textContent.trim() === text),
+    const targetUrl =
+      p?.exact && p.url?.trim()
+        ? p.url.trim()
+        : `${(p?.url?.trim() || DECISION_FORMATS[p?.format ?? "openrouter"].url).replace(/\/+$/, "")}${DECISION_FORMATS[p?.format ?? "openrouter"].path}`
+    return Response.json(
+      probeOk
+        ? { model, ok: true, ms: 27, url: targetUrl, method: "POST", status: 200, formats: [] }
+        : { model, ok: false, ms: 42, url: targetUrl, method: "POST", status: 401, formats: [], error: "Unauthorized" },
     )
+  }
+
+  const putMatch = path.match(/^\/api\/decision\/providers\/([^/]+)$/)
+  if (putMatch && method === "PUT") {
+    const id = ProviderId.make(decodeURIComponent(putMatch[1]))
+    const next: DecisionProvider = { id, ...(body as Omit<DecisionProvider, "id">) }
+    writes.push({ method, path, body: next })
+    const exists = state.providers.some((x) => x.id === id)
+    const nextProviders = exists ? state.providers.map((x) => (x.id === id ? next : x)) : [...state.providers, next]
+    const active =
+      state.active && state.active.provider === id && !next.models.includes(state.active.model) ? null : state.active
+    state = { providers: nextProviders, active }
+    return Response.json(state)
+  }
+
+  if (putMatch && method === "DELETE") {
+    const id = decodeURIComponent(putMatch[1])
+    writes.push({ method, path })
+    const active = state.active?.provider === id ? null : state.active
+    state = { providers: state.providers.filter((x) => x.id !== id), active }
+    return Response.json(state)
+  }
+
+  if (path === "/api/decision/active" && method === "PUT") {
+    writes.push({ method, path, body })
+    state = { ...state, active: body as DecisionTarget | null }
+    return Response.json(state)
+  }
+
+  if (path === "/api/secrets" && method === "POST") {
+    const s = body as { name: string; type?: "api_key" | "auth_token"; value: string }
+    const created = {
+      id: SecretId.make(`sec-${storedSecrets.length + 1}`),
+      name: s.name,
+      type: s.type ?? ("api_key" as const),
+      hint: "sk-new****9999",
+    }
+    storedSecrets = [...storedSecrets, created]
+    return Response.json(created)
+  }
+  if (path === "/api/secrets" && method === "GET") return Response.json(storedSecrets)
+  if (path.match(/^\/api\/secrets\/[^/]+\/value$/)) return Response.json({ value: "sk-secret-value-1234567890" })
+  if (path === "/api/models/names") return Response.json({ version: "", names: {} })
+  return settingsRead(path) ?? Response.json([])
+})
+
+registry.set(secrets, storedSecrets)
+registry.set(providers, [])
+registry.set(decision, state)
+openSettings("providers")
+render(
+  () => (
+    <>
+      <Settings />
+      <Confirm />
+    </>
+  ),
+  document.getElementById("root")!,
+)
+
+const visible = <T extends HTMLElement>(selector: string) =>
+  [...document.querySelectorAll<T>(selector)].filter((el) => el.getClientRects().length > 0)
+
+const click = async (selector: string, text?: string) => {
+  const node = () => visible<HTMLElement>(selector).find((el) => text === undefined || el.textContent?.trim() === text)
   if (!(await until(node))) throw Error("Missing control " + selector + " " + text)
   node()!.click()
   await quiet()
 }
+
+const enter = (input: HTMLInputElement, value: string) => {
+  input.value = value
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  input.dispatchEvent(new Event("change", { bubbles: true }))
+  return input
+}
+
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message)
 }
+
+const measure = (where: string) => {
+  for (const c of strayCorners(document)) check(false, `${where} stray corner: ${c}`)
+  for (const k of overreach(document)) check(false, `${where} overreach: ${k}`)
+  for (const r of ragged(document)) check(false, `${where} ragged: ${r}`)
+  for (const f of missized(document)) check(false, `${where} missized: ${f}`)
+  for (const p of pointerCursors(document)) check(false, `${where} hand cursor: ${p}`)
+  for (const a of offAxis(document)) check(false, `${where} off-axis: ${a}`)
+}
+
 async function run() {
+  await quiet()
+  // 1. Switch from LLM tab to Decision tab via the top-level Segment control (no bottom singleton row).
+  const segItems = visible<HTMLElement>("[data-slot=segmented-control-item]")
+  check(
+    segItems.some((el) => el.textContent?.trim() === t("providers.llmTab")) &&
+      segItems.some((el) => el.textContent?.trim() === t("providers.decisionTab")),
+    "Top-level LLM / Decision segment is mounted",
+  )
+  check(!document.querySelector(".master-card .avatar svg"), "Orphaned bottom Decision singleton button is removed")
+  await click("[data-slot=segmented-control-item]", t("providers.decisionTab"))
+  if (!wide()) check(pane() === "list", "Switching segment on mobile stays on list")
+  measure("decision empty list")
+
+  // 2. Add first Decision provider (OpenRouter) with initial model cloudflare/clef-flash -> auto-activates.
+  await click(".master-foot .btn", t("providers.addProvider"))
+  const modal = () => document.querySelector<HTMLElement>(".modal[data-open]")!
+  check(await until(modal), "Add decision provider modal opened")
+  const nameIn = modal().querySelector<HTMLInputElement>(`input[placeholder="${DECISION_FORMATS.openrouter.name}"]`)!
+  const keyIn = modal().querySelector<HTMLInputElement>(`input[placeholder="${t("providers.enterKey")}"]`)!
+  const modelIn = modal().querySelector<HTMLInputElement>(`input[placeholder="${DECISION_FORMATS.openrouter.model}"]`)!
+  enter(nameIn, "OpenRouter Main")
+  enter(keyIn, "sk-or-test-0123456789")
+  enter(modelIn, "cloudflare/clef-flash")
+  await click(".modal .btn.primary", t("common.add"))
+  check(await until(() => registry.get(decision).providers.length === 1), "First decision provider saved")
+  const first = registry.get(decision).providers[0]
+  check(first.format === "openrouter" && first.models[0] === "cloudflare/clef-flash", "Provider fields saved")
+  check(
+    registry.get(decision).active?.provider === first.id &&
+      registry.get(decision).active?.model === "cloudflare/clef-flash",
+    "First provider initial model auto-activated",
+  )
+  await quiet()
+  measure("decision provider detail")
+
+  // Verify all visible interactive controls are agent-named.
   const controls = agent.snapshot().filter((entry) => !entry.offPage)
   for (const entry of controls) check(entry.label, `${entry.component} ${entry.ref} has no name`)
-  for (const label of [t("decision.title"), t("decision.service"), t("providers.apiKey"), t("providers.proxy")])
-    check(
-      controls.some((entry) => entry.label === label),
-      `${label} is visible to the agent`,
-    )
-  check(!document.querySelector("[data-slot=segmented-control-item]"), "Decision settings have one model path")
-  check(
-    !document.querySelector('button.select[aria-label="' + t("decision.model") + '"]'),
-    "Model ID is editable directly",
-  )
-  check(writes.length === 0, "Opening dedicated settings leaves the config unsaved")
-  check(document.querySelector<HTMLButtonElement>(".m-probe")?.disabled, "Connection testing waits for a saved config")
-  await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
-  check(registry.get(decision)?.enabled === true, "Enabling creates the dedicated decision config")
-  await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
-  const config = registry.get(decision)!
-  check(!config.enabled, "The saved dedicated config can be disabled")
-  const input = (label: string) => document.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!
-  const enter = (label: string, value: string) => {
-    const field = input(label)
-    field.value = value
-    field.dispatchEvent(new InputEvent("input", { bubbles: true }))
-    field.dispatchEvent(new Event("change", { bubbles: true }))
-    return field
-  }
-  enter(t("decision.model"), "small")
-  enter(t("providers.apiUrl"), "https://decision.test/v1")
-  await quiet()
-  check(registry.get(decision)?.model === "small", "Model ID is saved in the dedicated config")
+
+  // 3. Per-model probe, stale cancellation on URL edit, and invalidation on proxy/vault changes.
   const slowProbe = Promise.withResolvers<void>()
   pendingProbe = slowProbe.promise
-  document.querySelector<HTMLButtonElement>(".m-probe")!.click()
-  check(await until(() => probing), "Probe opened on the saved decision connection")
-  enter(t("providers.apiUrl"), "https://next.test/v1")
+  visible<HTMLButtonElement>(".m-probe")[0].click()
+  check(await until(() => probing), "Model probe started")
+  const urlInput = visible<HTMLInputElement>(`input[aria-label="${t("providers.apiUrl")}"]`)[0]
+  enter(urlInput, "https://relay.example/v1")
+  urlInput.blur()
   check(
-    await until(() => !document.querySelector<HTMLButtonElement>(".m-probe")?.disabled),
-    "Editing the URL releases the old pending probe",
+    await until(() => !visible<HTMLButtonElement>(".m-probe")[0]?.disabled),
+    "Editing URL invalidates in-flight probe",
   )
   slowProbe.resolve()
   pendingProbe = undefined
   await quiet()
-  check(!document.querySelector(".m-probe.ok"), "A late response for the old URL cannot mark the new URL connected")
+  check(!document.querySelector(".m-probe.ok"), "Late response for old URL does not mark new URL ok")
   await click(".m-probe")
   check(
-    document.querySelector(".resolved")?.textContent?.includes(t("decision.distribution")),
-    "Connection test identifies its probability distribution",
+    document.querySelector(".m-probe.ok") &&
+      [...document.querySelectorAll(".resolved")].some((el) => el.textContent?.includes(t("decision.distribution"))),
+    "Model probe succeeds and shows probability distribution label",
   )
-  const keyField = 'button.select[aria-label="' + t("providers.apiKey") + '"]'
-  const slow = Promise.withResolvers<void>()
-  await click(keyField)
-  pendingWrite = slow.promise
-  await click(".popup-list .item", key.name + " · ****")
-  const started = writes.at(-1)
-  check(started?.secret === key.id, "Selecting a vault key writes the dedicated config")
-  const modelId = enter(t("decision.model"), "dedicated")
-  slow.resolve()
+
+  // Replacing the vault key object invalidates the probe.
+  registry.set(
+    secrets,
+    registry.get(secrets).map((s) => (s.id === first.secret ? { ...s } : s)),
+  )
   await quiet()
-  check(modelId.value === "dedicated", "A pending save keeps the second field's typed value")
-  pendingWrite = undefined
-  const last = writes.at(-1)
-  check(last?.secret === key.id && last.model === "dedicated", "The next save includes the pending key and model")
-  await click(".m-probe")
-  registry.set(secrets, [{ ...key }])
-  await quiet()
-  check(!document.querySelector(".m-probe.ok"), "Replacing a vault key invalidates its test even when its hint matches")
+  check(!document.querySelector(".m-probe.ok"), "Replacing vault key invalidates probe")
+
+  // Changing global proxy invalidates inherited probe.
   await click(".m-probe")
   registry.set(defaultProxy, false)
   await quiet()
-  check(!document.querySelector(".m-probe.ok"), "Changing the inherited proxy invalidates its test")
-  await click(".m-probe")
+  check(!document.querySelector(".m-probe.ok"), "Changing inherited default proxy invalidates probe")
+
+  // 4. Request Config drawer: switch protocol to System One, enable Exact URL, add custom header, set direct proxy.
+  await click(`button[aria-label="${t("providers.requestConfig")}"]`)
+  check(await until(() => document.querySelector(".side-drawer")), "Request config drawer opened")
+  const drawer = document.querySelector<HTMLElement>(".side-drawer")!
+  drawer.querySelector<HTMLButtonElement>(`button.select[aria-label="${t("decision.service")}"]`)!.click()
+  await quiet()
+  await click(".popup-list .item", DECISION_FORMATS.systemone.name)
+  drawer.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("decision.exact")}"]`)!.click()
+  await quiet()
+  const drawerUrl = drawer.querySelector<HTMLInputElement>(`input[aria-label="${t("providers.apiUrl")}"]`)!
+  const cfUrl = "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/cloudflare/clef"
+  enter(drawerUrl, cfUrl)
+  await quiet()
   check(
-    document.querySelector(".resolved")?.textContent?.includes(t("decision.distribution")),
-    "Dedicated connection test identifies its distribution",
+    drawer.querySelector(".resolved")?.textContent?.trim() === cfUrl,
+    "Exact URL preview shows endpoint verbatim without /systemone suffix",
   )
-  const proxy = 'button.select[aria-label="' + t("providers.proxy") + '"]'
-  rejectWrite = true
-  await click(proxy)
+  drawer.querySelector<HTMLButtonElement>(`button.select[aria-label="${t("providers.proxy")}"]`)!.click()
+  await quiet()
   await click(".popup-list .item", t("providers.proxyDirect"))
+  drawer.querySelector<HTMLButtonElement>(".btn.sm.ghost")!.click()
+  await quiet()
+  enter(drawer.querySelector<HTMLInputElement>(`input[aria-label="${t("providers.headerNameLabel")}"]`)!, "x-cf-trace")
+  enter(drawer.querySelector<HTMLInputElement>(`input[aria-label="${t("providers.headerValueLabel")}"]`)!, "1")
+  await click(".side-drawer .btn.primary", t("common.save"))
+  await quiet()
+  const updated = registry.get(decision).providers[0]
   check(
-    document.querySelector(".warn[role=alert]")?.textContent === t("workshop.failed"),
-    "A refused proxy write reports the settings save failure",
+    updated.format === "systemone" &&
+      updated.exact === true &&
+      updated.url === cfUrl &&
+      updated.proxy === false &&
+      updated.headers?.["x-cf-trace"] === "1" &&
+      updated.models.includes(ModelId.make("cloudflare/clef-flash")),
+    "Protocol switch & exact URL saved without wiping models",
   )
-  rejectWrite = false
-  await click(proxy)
-  await click(".popup-list .item", t("providers.proxyDirect"))
-  const saved = registry.get(decision)
-  check(
-    saved?.proxy === false && !document.querySelector(".warn[role=alert]"),
-    "Retrying the proxy save persists it and clears the failure",
-  )
+
+  // Explicit direct proxy preserves probe when defaultProxy changes.
   await click(".m-probe")
   registry.set(defaultProxy, "system")
   await quiet()
-  check(document.querySelector(".m-probe.ok"), "A direct decision connection keeps its test when the default changes")
-  const service = controls.find((entry) => entry.label === t("decision.service"))!
-  const picked = service.items?.find((item) => item.label === DRIVERS.openai.name)
-  check(picked, "The service options are available to the agent")
-  const changed = await agent.act({ steps: [{ ref: service.ref, action: "setValue", args: [picked.label] }] })
-  check(changed.ok, "The agent can select a dedicated service")
-  await quiet()
-  const next = registry.get(decision)
+  check(document.querySelector(".m-probe.ok"), "Direct proxy keeps probe result when global default changes")
+
+  // Failed probe shows ProbeError.
+  probeOk = false
+  await click(".m-probe")
+  check(!!document.querySelector(".probe-err"), "Failed model probe renders ProbeError")
+  probeOk = true
+
+  // 5. Add a second model and click it to switch the active Decision model.
+  await click(".block-title .btn.sm", t("models.addModel"))
+  const addModelModal = () => document.querySelector<HTMLElement>(".modal[data-open]")!
+  check(await until(addModelModal), "Add decision model modal opened")
+  enter(addModelModal().querySelector<HTMLInputElement>("input")!, "cloudflare/clef")
+  await click(".modal .btn.primary", t("common.add"))
+  check(await until(() => registry.get(decision).providers[0]?.models.length === 2), "Second model added to provider")
+  await click(`button[aria-label="${t("decision.selectModel", { model: "cloudflare/clef" })}"]`)
   check(
-    next?.driver === "openai" && next.model === DRIVERS.openai.model && !next.url,
-    "Changing service resets its URL and model",
+    registry.get(decision).active?.model === "cloudflare/clef",
+    "Clicking model row sets it as active Decision model",
   )
-  check(next.secret === key.id && next.proxy === false, "Changing service preserves key and proxy choices")
+
+  // 6. Disabling provider preserves active selection; mobile back returns to list; adding second provider works side by side.
+  await click(`.detail-header button[role="switch"][aria-label="${t("providers.enabled")}"]`)
+  check(
+    registry.get(decision).providers[0]?.enabled === false &&
+      registry.get(decision).active?.model === "cloudflare/clef",
+    "Disabling provider preserves active selection",
+  )
+  if (!wide()) {
+    await click(`.detail-header button[aria-label="${t("controls.backToList")}"]`)
+    check(pane() === "list", "Mobile back returns from Decision detail to Decision list")
+  }
+  await click(".master-foot .btn", t("providers.addProvider"))
+  check(await until(() => document.querySelector(".modal[data-open]")), "Second add provider modal opened")
+  const m2 = document.querySelector<HTMLElement>(".modal[data-open]")!
+  enter(
+    m2.querySelector<HTMLInputElement>(`input[placeholder="${DECISION_FORMATS.openrouter.name}"]`)!,
+    "Google Backup",
+  )
+  await click(".modal .btn.primary", t("common.add"))
+  check(
+    await until(() => registry.get(decision).providers.length === 2),
+    "Multiple Decision providers coexist side by side",
+  )
+  check(
+    registry.get(decision).active?.provider === first.id,
+    "Adding a second provider does not overwrite existing active selection",
+  )
+
+  // 7. Deep link to DECISION lands on Decision tab cleanly.
+  openSettings("providers", DECISION)
+  await quiet()
+  check(
+    visible<HTMLElement>("[data-slot=segmented-control-item]").some(
+      (el) => el.textContent?.trim() === t("providers.decisionTab") && el.getAttribute("aria-checked") === "true",
+    ) || !wide(),
+    "Deep linking to DECISION opens Decision tab",
+  )
 }
+
 fixture.run(run, { snapshot: () => writes })

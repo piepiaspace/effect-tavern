@@ -10,7 +10,7 @@ import { open } from "../../server/src/data.ts"
 import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { withTempDir } from "../../server/test/helpers.ts"
 import { asV34, seedV34 } from "../../server/test/v34.ts"
-import { CARDS_MOVED, checkV48, V52_MOVED } from "./upgrade-v48.ts"
+import { CARDS_MOVED, checkV48, V52_MOVED, V53_MOVED } from "./upgrade-v48.ts"
 
 type Call = { mode: string; sql: string; params?: never[] }
 const reply = (db: Database, c: Call) => {
@@ -138,7 +138,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
       assert.equal(throughV47 - throughV45, 12)
-      const tailLen = CARDS_MOVED.length + V52_MOVED.length
+      const tailLen = CARDS_MOVED.length + V52_MOVED.length + V53_MOVED.length
       const [v48, v50, moves] = [
         modes.slice(throughV47, -(tailLen + 4)),
         modes.slice(-(tailLen + 4), -tailLen),
@@ -146,7 +146,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ]
       assert.deepEqual(v48, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
       assert.deepEqual(v50, ["exec", "exec", "rows", "exec"])
-      assert.deepEqual(moves, [...CARDS_MOVED, ...V52_MOVED])
+      assert.deepEqual(moves, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED])
       return throughV35
     })
     assert.equal(counts[0], counts[1])

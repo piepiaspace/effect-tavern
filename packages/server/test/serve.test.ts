@@ -967,24 +967,60 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal((await call("PUT", "/budget", { budget: { ceiling: 0 } })).status, 400)
     assert.deepEqual((await call("PUT", "/budget", {})).body, initial)
     assert.deepEqual((await call("GET", role)).body, narrator)
-    // the decision model's connection: its own row, tested through what was saved, a key only as a secret id
-    assert.equal((await call("GET", "/decision")).body, null)
-    assert.equal((await call("POST", "/decision/test")).status, 400) // nothing saved
-    assert.equal((await call("PUT", "/decision", { enabled: true, driver: "cohere", model: "x" })).status, 400)
+    // decision providers: multi-provider CRUD, active selection, and per-model probing (including exact URLs)
+    assert.deepEqual((await call("GET", "/decision")).body, { providers: [], active: null })
+    assert.equal((await call("POST", "/decision/providers/none/test", { model: "x" })).status, 404)
+    assert.equal(
+      (
+        await call("PUT", "/decision/providers/bad", {
+          name: "Bad",
+          enabled: true,
+          format: "cohere",
+          models: ["x"],
+        })
+      ).status,
+      400,
+    )
     const dec = {
+      name: "Google Decisions",
       enabled: false,
-      driver: "google",
-      model: "gemini-decision-1",
+      format: "google",
+      models: ["gemini-decision-1"],
       url: "http://127.0.0.1:1/v1beta",
     }
-    assert.deepEqual((await call("PUT", "/decision", dec)).body, dec)
-    assert.equal((await call("POST", "/decision/test")).status, 400) // no key
-    assert.deepEqual((await call("PUT", "/decision", { ...dec, secret: made.id })).body, { ...dec, secret: made.id })
-    const probe = (await call("POST", "/decision/test")).body
+    assert.deepEqual((await call("PUT", "/decision/providers/dec-g", dec)).body, {
+      providers: [{ id: "dec-g", ...dec }],
+      active: null,
+    })
+    assert.equal((await call("POST", "/decision/providers/dec-g/test", { model: "gemini-decision-1" })).status, 400) // no key
+    assert.deepEqual((await call("PUT", "/decision/providers/dec-g", { ...dec, secret: made.id })).body, {
+      providers: [{ id: "dec-g", ...dec, secret: made.id }],
+      active: null,
+    })
+    const probe = (await call("POST", "/decision/providers/dec-g/test", { model: "gemini-decision-1" })).body
     assert.equal(probe.url, "http://127.0.0.1:1/v1beta/decisions")
     assert.equal(probe.status, 0) // nothing answered: a finding, not a 400
     assert.equal(probe.ok, false)
-    assert.equal((await call("PUT", "/decision", { mode: "llm", target: pair, enabled: true })).status, 400)
+    assert.deepEqual(
+      (await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })).body.active,
+      { provider: "dec-g", model: "gemini-decision-1" },
+    )
+    assert.equal((await call("PUT", "/decision/active", { provider: "dec-g", model: "missing" })).status, 400)
+    // exact URL skips appending protocol path
+    await call("PUT", "/decision/providers/dec-cf", {
+      name: "Cloudflare Clef",
+      enabled: true,
+      format: "systemone",
+      url: "http://127.0.0.1:1/ai/run/@cf/cloudflare/clef",
+      exact: true,
+      secret: made.id,
+      models: ["@cf/cloudflare/clef"],
+    })
+    const exactProbe = (await call("POST", "/decision/providers/dec-cf/test", { model: "@cf/cloudflare/clef" })).body
+    assert.equal(exactProbe.url, "http://127.0.0.1:1/ai/run/@cf/cloudflare/clef")
+    assert.deepEqual((await call("DELETE", "/decision/providers/dec-g")).body.active, null)
+    await call("DELETE", "/decision/providers/dec-cf")
+    assert.deepEqual((await call("GET", "/decision")).body, { providers: [], active: null })
     // the model-name table: the vendored baseline while the library has no fetched row
     assert.equal(
       ((await call("GET", "/models/names")).body as NameTable).names["meta/muse-spark-1.1"]?.name,

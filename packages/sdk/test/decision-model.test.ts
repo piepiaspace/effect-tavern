@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { decisionOf, type DecisionSpec } from "../src/model.ts"
 import { fakeDecision } from "@effect-tavern/provider/src/decide.ts"
-import { DRIVERS } from "@effect-tavern/provider/src/decision.ts"
+import { DECISION_FORMATS } from "@effect-tavern/provider/src/decision.ts"
 
 test("decisionOf keeps an already-bound dedicated decision model", () => {
   const bound = fakeDecision(() => ({ check: { type: "boolean", probability: 0.9 } }))
@@ -13,7 +13,7 @@ test("decisionOf keeps an already-bound dedicated decision model", () => {
 test("decisionOf compiles a dedicated service description", async () => {
   const sent: { url?: string; headers?: Headers; body?: string } = {}
   const spec: DecisionSpec = {
-    driver: "google",
+    format: "google",
     model: "dedicated-decision",
     key: "decision-secret",
     url: "https://decision.example/v1",
@@ -35,10 +35,10 @@ test("decisionOf compiles a dedicated service description", async () => {
   if (result.answers.check?.type === "boolean") assert.equal(result.answers.check.probability, 0.91)
 })
 
-test("decisionOf defaults an omitted model to its driver's configured model", async () => {
+test("decisionOf defaults an omitted model to its format's configured model", async () => {
   let body = ""
   const decision: DecisionSpec = {
-    driver: "google",
+    format: "google",
     key: "decision-secret",
     fetch: async (_input, init) => {
       body = typeof init?.body === "string" ? init.body : ""
@@ -48,5 +48,5 @@ test("decisionOf defaults an omitted model to its driver's configured model", as
   await Effect.runPromise(
     decisionOf(decision).decide("scene", { check: { type: "boolean", instructions: "Relevant?" } }),
   )
-  assert.match(body, new RegExp(DRIVERS.google.model))
+  assert.match(body, new RegExp(DECISION_FORMATS.google.model))
 })

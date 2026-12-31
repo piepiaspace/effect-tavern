@@ -1,21 +1,20 @@
 import { test } from "vite-plus/test"
 import { ModelId, SecretId } from "../src/ids.ts"
-// A decision model from its own config, on the wire and through `decide`: each driver's request goes to its own
-// address with the vault key, a yes/no question rides as Google's `noul` with its two descriptions, the
-// answers come back typed by question, and a safety block is told from any other failure by its code.
+// A decision model from its own connection, on the wire and through `decide`: each format's request goes to its own
+// address (or exact endpoint URL verbatim when `exact: true`) with the vault key and custom headers, answers come back
+// typed by question with confidence extracted, and a safety block is told from any other failure by its code.
 import assert from "node:assert/strict"
 import { Effect } from "effect"
 import { ModelError } from "../src/fault.ts"
 import { blocked, compileNativeDecision, fakeDecision, probeDecision } from "../src/decide.ts"
-import { DRIVERS, decisionUrl, type DecisionConfig, type Driver } from "../src/decision.ts"
+import { DECISION_FORMATS, decisionUrl, type DecisionConnection, type DecisionFormat } from "../src/decision.ts"
 import type { Secret } from "../src/providers.ts"
 import type { Questions } from "../src/decide.ts"
 
 const key: Secret = { id: SecretId.make("s"), name: "K", type: "api_key", value: "key-0123456789abcdef" }
-const config = (driver: Driver, more: Partial<DecisionConfig> = {}): DecisionConfig => ({
-  enabled: true,
-  driver,
-  model: DRIVERS[driver].model,
+const config = (format: DecisionFormat, more: Partial<DecisionConnection> = {}): DecisionConnection => ({
+  format,
+  model: DECISION_FORMATS[format].model,
   ...more,
 })
 const guard = "章节/守则：是否替玩家说话？ includes spaces and punctuation / deliberately over sixty-four characters"
@@ -34,9 +33,10 @@ interface Sent {
   body: { model?: string; questions?: Record<string, { type: string; criteria?: Record<string, string> }> }
 }
 /** A model whose one fetch is recorded and answered with `res`. */
-const wired = (c: DecisionConfig, res: () => Response) => {
+const wired = (c: DecisionConnection, res: () => Response, more: Parameters<typeof compileNativeDecision>[2] = {}) => {
   const sent: Sent[] = []
   const model = compileNativeDecision(c, key, {
+    ...more,
     fetch: async (input, init) => {
       sent.push({
         url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -80,6 +80,77 @@ test("a decision request carries its key, agent, model and questions", async () 
   assert.deepEqual(r.usage, { input: 42, output: 0, cacheRead: 0, cacheWrite: 0 })
 })
 
+test("openrouter decisions hits /api/v1/decisions, carries bearer + custom headers, and reads answer confidence", async () => {
+  const or = wired(config("openrouter", { headers: { "x-title": "Effect Tavern" } }), () =>
+    Response.json({
+      id: "dec-1",
+      model: "cloudflare/clef-flash",
+      answers: {
+        q0: { type: "noul", noul: 0.87 },
+        q1: { type: "choice", choice: "end", probabilities: { attack: 0.15, end: 0.85 }, confidence: 0.91 },
+      },
+      usage: { input_tokens: 55, output_tokens: 4 },
+    }),
+  )
+  const r = await Effect.runPromise(or.model.decide("林默接过怀表。", questions))
+
+  assert.equal(or.sent[0]?.url, "https://openrouter.ai/api/v1/decisions")
+  assert.equal(decisionUrl(config("openrouter")), "https://openrouter.ai/api/v1/decisions")
+  assert.equal(or.sent[0]?.headers.get("authorization"), `Bearer ${key.value}`)
+  assert.equal(or.sent[0]?.headers.get("x-title"), "Effect Tavern")
+  assert.equal(or.sent[0]?.headers.get("user-agent"), "effect-tavern")
+  assert.equal(or.sent[0]?.body.model, "cloudflare/clef-flash")
+  assert.equal(r.answers[guard].probability, 0.87)
+  assert.equal(r.answers.q0.choice, "end")
+  assert.equal(r.answers.q0.confidence, 0.91)
+  assert.deepEqual(r.usage, { input: 55, output: 4, cacheRead: 0, cacheWrite: 0 })
+})
+
+test("systemone reads typesafe provider metadata confidence", async () => {
+  const s1 = wired(config("systemone"), () =>
+    Response.json({
+      answers: {
+        q0: { type: "noul", noul: 0.72 },
+        q1: { type: "choice", choice: "attack", probabilities: { attack: 0.9, end: 0.1 }, confidence: 0.95 },
+      },
+      usage: { input_tokens: 18, output_tokens: 0 },
+    }),
+  )
+  const r = await Effect.runPromise(s1.model.decide("林默拔剑。", questions))
+
+  assert.equal(s1.sent[0]?.url, "https://api.typesafe.ai/v1/systemone")
+  assert.equal(s1.sent[0]?.headers.get("authorization"), `Bearer ${key.value}`)
+  assert.equal(r.answers[guard].probability, 0.72)
+  assert.equal(r.answers.q0.choice, "attack")
+  assert.equal(r.answers.q0.confidence, 0.95)
+  assert.deepEqual(r.usage, { input: 18, output: 0, cacheRead: 0, cacheWrite: 0 })
+})
+
+test("exact URL routes verbatim without appending protocol path and preserves trace, headers and redaction", async () => {
+  const exactEndpoint = "https://api.cloudflare.com/client/v4/accounts/acct-1/ai/run/@cf/cloudflare/clef"
+  for (const format of ["systemone", "openrouter", "google", "openai"] as const) {
+    const traces: string[] = []
+    const exchanges: string[] = []
+    const c = config(format, {
+      url: exactEndpoint,
+      exact: true,
+      headers: { "x-custom": "token-secret-xyz987654321" },
+    })
+    assert.equal(decisionUrl(c), exactEndpoint)
+    const w = wired(c, () => Response.json({ error: { message: "bad" } }, { status: 400 }), {
+      onTrace: (t) => traces.push(t.url),
+      onExchange: (ex) => {
+        if (ex.kind === "request") exchanges.push(ex.url)
+      },
+    })
+    await failure(probeDecision(w.model))
+    assert.equal(w.sent[0]?.url, exactEndpoint)
+    assert.equal(w.sent[0]?.headers.get("x-custom"), "token-secret-xyz987654321")
+    assert.deepEqual(traces, [exactEndpoint])
+    assert.deepEqual(exchanges, [exactEndpoint])
+  }
+})
+
 test("a block: HTTP 400 with a string code the SDK's parser does not read; `blocked` finds it in the body", async () => {
   const safety = wired(config("google"), () =>
     Response.json({ error: { code: "safety", message: "Request blocked due to safety violations." } }, { status: 400 }),
@@ -93,17 +164,22 @@ test("a block: HTTP 400 with a string code the SDK's parser does not read; `bloc
   assert.match(refused.message, /API key not valid/)
 })
 
-test("the other drivers and a custom address: where the request goes, with the key as a bearer", async () => {
+test("all formats and custom base addresses route to the expected endpoint with their auth header", async () => {
   for (const [c, url] of [
+    [config("openrouter"), "https://openrouter.ai/api/v1/decisions"],
+    [
+      config("openrouter", { url: "https://relay.example/custom-prefix/" }),
+      "https://relay.example/custom-prefix/decisions",
+    ],
     [config("openai"), "https://api.openai.com/v1/decisions"],
-    [config("typesafe"), "https://api.typesafe.ai/v1/systemone"],
+    [config("systemone"), "https://api.typesafe.ai/v1/systemone"],
     [config("google", { url: "https://relay.example/v1beta/" }), "https://relay.example/v1beta/decisions"],
   ] as const) {
     const w = wired(c, () => Response.json({ error: { message: "no" } }, { status: 400 }))
     await failure(probeDecision(w.model))
     assert.equal(w.sent[0]?.url, url)
     assert.equal(decisionUrl(c), url)
-    if (c.driver !== "google") assert.equal(w.sent[0]?.headers.get("authorization"), `Bearer ${key.value}`)
+    if (c.format !== "google") assert.equal(w.sent[0]?.headers.get("authorization"), `Bearer ${key.value}`)
   }
   assert.throws(() => compileNativeDecision(config("google"), undefined), /no key/)
   assert.throws(() => compileNativeDecision(config("google", { model: ModelId.make(" ") }), key), /no model/)

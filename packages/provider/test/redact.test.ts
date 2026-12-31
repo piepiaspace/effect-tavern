@@ -175,8 +175,7 @@ test("bind and decision connections redact outbound request bodies while keeping
   const decisionKey = "AIzaSyDecisionKeySecret0123456789abcdef"
   const dec = compileNativeDecision(
     {
-      enabled: true,
-      driver: "google",
+      format: "google",
       model: ModelId.make("gemini-decision-1"),
       secret: SecretId.make("s"),
     },

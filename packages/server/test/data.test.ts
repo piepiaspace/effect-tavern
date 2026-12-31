@@ -537,7 +537,7 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
   }
 })
 
-test("v42 removes language model targets and preserves dedicated decision settings", () => {
+test("v42 removes language model targets and v53 migrates dedicated decision settings to providers", () => {
   const config = { enabled: false, driver: "google", model: "m", secret: "s", proxy: false, headers: { mode: "keep" } }
   for (const legacy of [
     { mode: "llm", enabled: true, target: { provider: "p", model: "m" } },
@@ -550,11 +550,79 @@ test("v42 removes language model targets and preserves dedicated decision settin
       db.exec("pragma user_version = 41")
       db.query("insert into decision values (1, ?)").run(JSON.stringify(legacy))
       upgrade(db, 41)
-      const rows = db
-        .query("select json from decision")
+      const providers = db
+        .query("select id, name, json from decision_provider")
         .values()
-        .map(([v]) => JSON.parse(String(v)))
-      assert.deepEqual(rows, legacy.mode === "llm" ? [] : [config])
+        .map(([id, name, v]) => ({ id, name, ...JSON.parse(String(v)) }))
+      const active = db.query("select provider, model from decision_active").values()
+      assert.deepEqual(
+        providers,
+        legacy.mode === "llm"
+          ? []
+          : [
+              {
+                id: "decision-default",
+                name: "Google Gemini Decisions",
+                enabled: false,
+                format: "google",
+                models: ["m"],
+                secret: "s",
+                proxy: false,
+                headers: { mode: "keep" },
+              },
+            ],
+      )
+      assert.deepEqual(active, legacy.mode === "llm" ? [] : [["decision-default", "m"]])
+    } finally {
+      db.close()
+    }
+  }
+})
+
+test("v52 -> v53 migrates legacy singleton decision drivers including typesafe -> systemone", () => {
+  const cases = [
+    {
+      legacy: { enabled: true, driver: "typesafe", model: "jev-latest", url: "https://s1.test/v1", secret: "k1" },
+      name: "System One (Clef / Jev)",
+      format: "systemone",
+      models: ["jev-latest"],
+      active: [["decision-default", "jev-latest"]],
+    },
+    {
+      legacy: { enabled: false, driver: "openai", model: "gpt-6-luna", proxy: false },
+      name: "OpenAI Decisions",
+      format: "openai",
+      models: ["gpt-6-luna"],
+      active: [["decision-default", "gpt-6-luna"]],
+    },
+    {
+      legacy: { enabled: true, driver: "google", model: "   " },
+      name: "Google Gemini Decisions",
+      format: "google",
+      models: [],
+      active: [],
+    },
+  ]
+  for (const tc of cases) {
+    const db = new Database(":memory:")
+    try {
+      upgrade(db, 0)
+      db.exec(`drop table decision_provider; drop table decision_active;
+        create table decision (id integer primary key check (id = 1), json text not null);
+        pragma user_version = 52;`)
+      db.query("insert into decision values (1, ?)").run(JSON.stringify(tc.legacy))
+      upgrade(db, 52)
+      const [row] = db.query("select id, name, json from decision_provider").values()
+      assert.equal(row[0], "decision-default")
+      assert.equal(row[1], tc.name)
+      const parsed = JSON.parse(String(row[2]))
+      assert.equal(parsed.format, tc.format)
+      assert.equal(parsed.driver, undefined)
+      assert.equal(parsed.model, undefined)
+      assert.deepEqual(parsed.models, tc.models)
+      assert.equal(parsed.enabled, tc.legacy.enabled)
+      assert.deepEqual(db.query("select provider, model from decision_active").values(), tc.active)
+      assert.deepEqual(db.query("select name from sqlite_master where type='table' and name='decision'").values(), [])
     } finally {
       db.close()
     }

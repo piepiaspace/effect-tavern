@@ -21,7 +21,8 @@ globalThis.fetch = tracked(async (input, init) => {
     writes.push(value)
     return fail ? new Response("write failed", { status: 500 }) : Response.json(value)
   }
-  if (url.endsWith("/network/proxy") || url.endsWith("/decision")) return Response.json(null)
+  if (url.endsWith("/network/proxy")) return Response.json(null)
+  if (url.endsWith("/decision")) return Response.json({ providers: [], active: null })
   if (url.endsWith("/models/names")) {
     if (init?.method !== "POST") return Response.json({ version: SHIPPED, names: {} })
     return offline ? new Response("unreachable", { status: 502 }) : Response.json({ version: pulledVersion, names: {} })

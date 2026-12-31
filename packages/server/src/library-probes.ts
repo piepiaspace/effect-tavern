@@ -2,6 +2,7 @@
 import {
   bind,
   connection,
+  decisionConnectionOf,
   listModels,
   mask,
   ModelError,
@@ -10,7 +11,7 @@ import {
   replaceKnownSecrets,
   utilityText,
   type Connection,
-  type DecisionConfig,
+  type DecisionProvider,
   type Fetch,
   type Format,
   type ListedModel,
@@ -31,13 +32,13 @@ const PROBE_MS = 120_000
 export const connectionProbes = ({
   providerOf,
   secretOf,
-  decision,
+  decisionProviderOf,
   network,
   vaultSecrets,
 }: {
   providerOf: (id: string) => Provider
   secretOf: (id?: SecretId) => Secret | undefined
-  decision: () => DecisionConfig | undefined
+  decisionProviderOf: (id: string) => DecisionProvider | undefined
   network: (c: { proxy?: string | false }) => Fetch
   vaultSecrets: () => readonly string[]
 }) => {
@@ -170,9 +171,10 @@ export const connectionProbes = ({
         ),
       )
     },
-    testDecision: async () => {
-      const c = decision()
-      if (!c) throw new InvalidRequest({ message: "decision model: not configured" })
+    testDecisionProvider: async (id: string, modelId: ModelId) => {
+      const p = decisionProviderOf(id)
+      if (!p) throw new InvalidRequest({ message: `no decision provider ${id}` })
+      const c = decisionConnectionOf(p, modelId)
       let trace: (t: Trace) => void = () => {}
       const { model, url } = decisionConnection(c, secretOf(c.secret), {
         fetch: network(c),

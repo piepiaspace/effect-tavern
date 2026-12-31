@@ -354,9 +354,20 @@ export const handle = (
       .handle("pullModelNames", () => reply(() => lib.pullNames(), 502))
       .handle("proxy", () => reply(() => lib.network.read()))
       .handle("setProxy", ({ payload }) => reply(() => (lib.network.write(payload), lib.network.read())))
-      .handle("decision", () => reply(() => lib.decision.read() ?? null))
-      .handle("setDecision", ({ payload }) => reply(() => (lib.decision.write(payload), lib.decision.read() ?? null)))
-      .handle("testDecision", () => reply(() => lib.decision.test()))
+      .handle("decision", () => reply(() => lib.decision.read()))
+      .handle("putDecisionProvider", ({ params, payload }) =>
+        reply(() => lib.decision.put({ id: routeId(ProviderId, params.id, lib.decision.list), ...payload })),
+      )
+      .handle("removeDecisionProvider", ({ params }) =>
+        reply(() => lib.decision.del(routeId(ProviderId, params.id, lib.decision.list))),
+      )
+      .handle("setDecisionActive", ({ payload }) => reply(() => lib.decision.setActive(payload)))
+      .handle("testDecisionProvider", ({ params, payload }) =>
+        reply(async () => {
+          const id = routeId(ProviderId, params.id, lib.decision.list)
+          return lib.decision.get(id) ? lib.decision.test(id, payload.model) : notFoundResponse(`no decision ${id}`)
+        }),
+      )
       .handle("agents", () => reply(() => lib.agents.list()))
       .handle("agent", ({ params }) => reply(() => lib.agents.get(params.id)))
       .handle("instructions", ({ params, query }) => reply(() => lib.agents.instructions(params.id, query.work)))

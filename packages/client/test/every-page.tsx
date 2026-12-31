@@ -4,7 +4,7 @@
 // subject to stand on says in `ways` how it is reached; one that takes an id does not compile without.
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
-import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ModelId, ProviderId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { builtinRoles, roleName } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
@@ -66,6 +66,18 @@ runBrowserFixture(
       payload: { name: "渡口", narrate: { head: [{ role: "system", text: "继续。" }] } },
     })
     await req("PUT /packs/:id", { params: { id: "tour" }, payload: { name: "渡口" } })
+    await req("PUT /decision/providers/:id", {
+      params: { id: "tour-dec" },
+      payload: {
+        name: "OpenRouter",
+        enabled: true,
+        format: "openrouter",
+        models: [ModelId.make("cloudflare/clef-flash")],
+      },
+    })
+    await req("PUT /decision/active", {
+      payload: { provider: ProviderId.make("tour-dec"), model: ModelId.make("cloudflare/clef-flash") },
+    })
     await boot()
     render(() => <App />, document.getElementById("root")!)
     touch()
@@ -123,7 +135,10 @@ runBrowserFixture(
     const { DECISION } = await import("../src/providers.tsx")
     const { PACK_TABS } = await import("../src/packs.tsx")
     await visit("settings", "settings/providers/decision", () => openSettings("providers", DECISION))
-    check(document.querySelector(".settings .detail-header h2")?.textContent === t("decision.title"), "decision editor")
+    check(
+      document.querySelector<HTMLInputElement>(".settings .detail-header input")?.value === "OpenRouter",
+      "decision provider editor",
+    )
     await visit("settings", "settings/personas/detail", () => openSettings("personas", "tour"))
     check(!!document.querySelector(".settings .detail-header input"), "persona name")
     await visit("settings", "settings/templates/detail", () => openSettings("templates", "tour"))

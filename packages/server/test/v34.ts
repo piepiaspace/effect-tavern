@@ -62,6 +62,9 @@ create index story_kind_updated on story(kind, updated desc, id desc);
 create index story_updated_id on story(updated desc, id desc);
 create index story_persona on story(persona) where persona is not null;
 create index story_pack on story(pack) where pack is not null;
+drop table if exists decision_provider;
+drop table if exists decision_active;
+create table if not exists decision (id integer primary key check (id = 1), json text not null);
 pragma foreign_keys = on;
 pragma user_version=51;`)
 

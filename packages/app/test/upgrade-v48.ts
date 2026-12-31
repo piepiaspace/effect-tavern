@@ -7,9 +7,10 @@ import { upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47, asV51 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
-/** The requests of v51 (6) and v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot). */
+/** The requests of v51 (6), v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot), and v53 (3). */
 export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 export const V52_MOVED = ["exec", "exec", "exec", "rows", "run", "exec", "rows", "run", "exec", "rows", "exec", "exec"]
+export const V53_MOVED = ["exec", "exec", "exec"]
 
 /** A companion as v50 had it, following another role. */
 const part = { kind: "hat" }
@@ -91,12 +92,21 @@ function checkV52(db: Database, modes: string[]) {
   role.run("", "builtin:narrator", JSON.stringify({ model, hat: "h", packs: { skills: false } }))
   role.run("", "builtin:sweep", JSON.stringify({ effort: "low", hat: "h", userAdditions: "短些" }))
   role.run("ferry", "guide", JSON.stringify({ model, hat: "h", userAdditions: "轻声" }))
+  db.query("insert into decision(id,json) values (1,?)").run(
+    JSON.stringify({ enabled: true, driver: "typesafe", model: "jev-latest", secret: "k1" }),
+  )
   db.exec("pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED])
-  assert.deepEqual(db.query("pragma user_version").values(), [[52]])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED])
+  assert.deepEqual(db.query("pragma user_version").values(), [[53]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
+  assert.deepEqual(rows(db, "select id as key, json from decision_provider"), [
+    ["decision-default", { enabled: true, format: "systemone", models: ["jev-latest"], secret: "k1" }],
+  ])
+  assert.deepEqual(db.query("select provider, model from decision_active").values(), [
+    ["decision-default", "jev-latest"],
+  ])
   assert.deepEqual(rows(db, "select role as key, json from agent_role order by role"), [
     [
       "builtin:narrator",
@@ -215,6 +225,7 @@ export function checkV48(send: (body: string) => string) {
       ...v50,
       ...CARDS_MOVED,
       ...V52_MOVED,
+      ...V53_MOVED,
     ])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(

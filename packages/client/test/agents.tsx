@@ -346,7 +346,13 @@ const overview = async () => {
   )
   plain("the overview")
   await pressed(document.querySelector<HTMLElement>(".detail-header .agent-decision"), "decision key")
-  check(registry.get(section) === "providers" && !!heading(), "the decision model is set up under its provider")
+  const decTab = [...document.querySelectorAll<HTMLElement>("[data-slot=segmented-control-item]")].find(
+    (el) => el.textContent?.trim() === t("providers.decisionTab"),
+  )
+  check(
+    registry.get(section) === "providers" && (decTab?.getAttribute("aria-checked") === "true" || !!heading()),
+    "the decision model is set up under its provider",
+  )
   openSettings("agents")
   await quiet()
 }

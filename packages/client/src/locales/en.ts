@@ -670,6 +670,9 @@ const en: Dict = {
     viewRecord: "View this turn’s record",
   },
   providers: {
+    modeSwitch: "Model service type",
+    llmTab: "Language models",
+    decisionTab: "Decision models",
     addAll: "Add all",
     addCustom: "Add a custom provider",
     addEndpoint: "Add endpoint",
@@ -1571,9 +1574,16 @@ const en: Dict = {
   decision: {
     distribution: "Probability distribution",
     title: "Decision model",
-    service: "Service",
+    service: "Protocol",
     model: "Model ID",
+    modelOptional: "Initial model ID",
     noKey: "No key",
+    exact: "Exact endpoint URL",
+    exactShort: "Exact URL",
+    active: "Active",
+    selectModel: "Use {model} as active decision model",
+    addCustom: "Add decision provider",
+    none: "No decision providers yet — click Add below",
   },
   promptTree: {
     title: "Prompt Tree",

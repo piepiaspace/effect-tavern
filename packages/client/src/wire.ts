@@ -1,4 +1,4 @@
-import { versioned, writes, serialWrites } from "./asset-writes.ts"
+import { versioned, writes } from "./asset-writes.ts"
 import type {
   CardInstallResult,
   CheckpointStatus,
@@ -37,7 +37,7 @@ import type { ActiveContextView, NoteText, StorySync, TurnDetail } from "@effect
 // The turn is the server's, not the response's: closing a stream only stops reading it. `POST /stop` is the stop
 // (before the turn's node is written the turn is withdrawn, after it the prose halts and the node comes down the
 // same stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
-import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
+import { fetchDecision } from "./decision-wire.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
@@ -452,22 +452,18 @@ export const setSecret = async (
 /** The one key the server answers (GET /secrets/<id>/value): read per click for the eye or copy, kept nowhere. */
 export const secretValue = async (id: string): Promise<string> =>
   (await req("GET /secrets/:id/value", { params: { id } })).value
-export const deleteSecret = async (id: string): Promise<void> =>
+export const deleteSecret = async (id: string): Promise<void> => {
   registry.set(secrets, await req("DELETE /secrets/:id", { params: { id } }))
+  const strip = <T extends { secret?: string }>(x: T): T => {
+    if (x.secret !== id) return x
+    const { secret: _gone, ...rest } = x
+    return rest as T
+  }
+  registry.update(providers, (list) => list.map(strip))
+  registry.update(decision, (d) => ({ ...d, providers: d.providers.map(strip) }))
+}
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
   registry.set(defaultProxy, await req("PUT /network/proxy", { payload: value }))
-const fetchDecision = async (): Promise<void> => registry.set(decision, await req("GET /decision"))
-const decisionWrites = serialWrites()
-export const putDecision = (edit: (saved: DecisionConfig | null) => DecisionConfig | null): Promise<void> =>
-  decisionWrites.run("decision", async () => {
-    const next = edit(registry.get(decision))
-    if (next) registry.set(decision, await req("PUT /decision", { payload: next }))
-  })
-/** One minimal real request through the saved config (POST /decision/test); a refusal is its configuration. */
-export const testDecision = async (): Promise<DecisionProbe> => {
-  await decisionWrites.settle()
-  return req("POST /decision/test")
-}
 export const fetchAgents = async (): Promise<void> => registry.set(agents, await req("GET /agents"))
 const fetchBudget = async (): Promise<void> => registry.set(budget, await req("GET /budget"))
 /** The roles after a write that may change what a story runs on: its view is read again (stage-sync.ts), plan and all. */

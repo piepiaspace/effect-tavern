@@ -6,7 +6,8 @@ import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { ask, copyKey, Menu, SecretInput, TextInput } from "./controls.tsx"
 import { Check, Close, Copy, Eye, EyeOff, Trash } from "./icons.tsx"
-import { providers, secrets } from "./library.ts"
+import { decision, providers, secrets } from "./library.ts"
+import { patchDecisionProvider } from "./decision-wire.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
@@ -18,10 +19,19 @@ const AUTH: { value: SecretView["type"]; label: string }[] = [
   { value: "auth_token", label: "Bearer Token" },
 ]
 
-export const VaultDrawer = (props: { for: string | undefined; onClose: () => void }) => {
+export const VaultDrawer = (props: { for: string | undefined; kind?: "llm" | "decision"; onClose: () => void }) => {
   const vault = read(secrets)
   const list = read(providers)
-  const target = () => list().find((p) => p.id === props.for)
+  const dec = read(decision)
+  const target = () => {
+    if (!props.for) return undefined
+    if (props.kind === "decision") {
+      const p = dec().providers.find((x) => x.id === props.for)
+      return p && { id: p.id, name: p.name, secret: p.secret, kind: "decision" as const }
+    }
+    const p = list().find((x) => x.id === props.for)
+    return p && { id: p.id, name: p.name, secret: p.secret, kind: "llm" as const, provider: p }
+  }
   const [draft, setDraft] = createSignal<{ name: string; type: SecretView["type"]; value: string }>({
     name: "",
     type: "api_key",
@@ -191,11 +201,14 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                           <button
                             type="button"
                             class="btn sm"
-                            onClick={() =>
-                              void putProvider({ ...tg(), secret: s().id }).catch(() =>
-                                notify.error(t("common.saveFailed")),
-                              )
-                            }
+                            onClick={() => {
+                              const current = tg()
+                              const write =
+                                current.kind === "decision"
+                                  ? patchDecisionProvider(current.id, (cur) => ({ ...cur, secret: s().id }))
+                                  : putProvider({ ...current.provider, secret: s().id })
+                              void write.catch(() => notify.error(t("common.saveFailed")))
+                            }}
                           >
                             {t("vault.use")}
                           </button>

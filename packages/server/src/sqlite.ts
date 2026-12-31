@@ -6,7 +6,8 @@
 // the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
 // providers, depots, agent roles, budget, network, decision, outside.
 import { ExternalMcpId, type ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
-import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { DecisionProvider, DecisionTarget } from "@effect-tavern/provider/src/decision.ts"
+import { DepotId, ModelId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
@@ -93,7 +94,20 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         bumpConfig()
       },
     },
-    secrets: named<Secret>(db, "secret", SecretId, bumpConfig),
+    secrets: {
+      ...named<Secret>(db, "secret", SecretId, bumpConfig),
+      del: (id: string) => {
+        batch(db, [
+          run("delete from secret where id = ?", id),
+          run("update provider set json = json_remove(json, '$.secret') where json_extract(json, '$.secret') = ?", id),
+          run(
+            "update decision_provider set json = json_remove(json, '$.secret') where json_extract(json, '$.secret') = ?",
+            id,
+          ),
+        ])
+        bumpConfig()
+      },
+    },
     providers: {
       ...named<Provider>(db, "provider", ProviderId, bumpConfig),
       put: ({ id, name, ...rest }: Provider, rev?: string) => {
@@ -141,12 +155,46 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         bumpConfig()
       },
     },
-    /** The decision model's connection, one row; what it holds is decoded by the caller. */
+    /** Decision model providers and the single active `{ provider, model }` selection. */
     decision: {
-      read: (): unknown => parse<unknown>(q("select json from decision where id = 1").get() as Row | null),
-      write: (c: unknown) => {
-        q("insert or replace into decision (id, json) values (1, ?)").run(JSON.stringify(c))
-        bumpConfig()
+      providers: {
+        ...named<DecisionProvider>(db, "decision_provider", ProviderId, bumpConfig),
+        put: ({ id, name, ...rest }: DecisionProvider) => {
+          batch(db, [
+            run("insert or replace into decision_provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest)),
+            run(
+              "delete from decision_active where id = 1 and provider = ? and not exists (select 1 from json_each(?) where value = decision_active.model)",
+              id,
+              JSON.stringify(rest.models),
+            ),
+          ])
+          bumpConfig()
+        },
+        del: (id: string) => {
+          batch(db, [
+            run("delete from decision_provider where id = ?", id),
+            run("delete from decision_active where id = 1 and provider = ?", id),
+          ])
+          bumpConfig()
+        },
+      },
+      active: {
+        read: (): DecisionTarget | null => {
+          const row = q("select provider, model from decision_active where id = 1").get() as {
+            provider: string
+            model: string
+          } | null
+          return row ? { provider: ProviderId.make(row.provider), model: ModelId.make(row.model) } : null
+        },
+        write: (target: DecisionTarget | null) => {
+          if (target === null) q("delete from decision_active where id = 1").run()
+          else
+            q("insert or replace into decision_active (id, provider, model) values (1, ?, ?)").run(
+              target.provider,
+              target.model,
+            )
+          bumpConfig()
+        },
       },
     },
     /** What outside agents may do (runtime outside.ts `OutsideSettings`), one row; decoded by the caller. */

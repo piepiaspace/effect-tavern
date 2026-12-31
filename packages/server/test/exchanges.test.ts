@@ -136,13 +136,18 @@ test("model exchanges are kept for the logbook and the trace", async () => {
       ...lib.cards.get(id),
       lore: [{ id: "setting", text: "Retain the setting.", activation: "on_demand" }],
     })
-    lib.decision.write({
+    const decId = ProviderId.make("dec-openai")
+    const decModel = ModelId.make("precheck")
+    lib.decision.put({
+      id: decId,
+      name: "OpenAI Decisions",
       enabled: true,
-      driver: "openai",
-      model: ModelId.make("precheck"),
+      format: "openai",
+      models: [decModel],
       secret: secret.id,
       url: relay.url.origin,
     })
+    lib.decision.setActive({ provider: decId, model: decModel })
     const fallback = lib.stories.create(id)
     await act(fallback, "another-story")
     const lookup = lib.trace(fallback, lib.session(fallback).log.head!).filter((call) => call.phase === "lookup")

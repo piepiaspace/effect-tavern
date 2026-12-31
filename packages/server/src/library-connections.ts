@@ -12,6 +12,7 @@ import {
   capabilities,
   connection,
   ConnectionError,
+  decisionConnectionOf,
   headerSecrets,
   modelError,
   secretType,
@@ -19,7 +20,10 @@ import {
   type BoundDecision,
   type Capabilities,
   type CompileOptions,
-  type DecisionConfig,
+  type DecisionConnection,
+  type DecisionProvider,
+  type DecisionSettings,
+  type DecisionTarget,
   type Model,
   type Provider,
   type Secret,
@@ -66,8 +70,9 @@ export const connections = ({
     proxy?: string | false | undefined
     proxyLoaded?: boolean
     hats?: ReadonlyMap<string, Hat>
-    decisionConfig?: DecisionConfig | undefined
-    decisionLoaded?: boolean
+    decisionProviders?: ReadonlyMap<string, DecisionProvider>
+    decisionActive?: DecisionTarget | null
+    decisionActiveLoaded?: boolean
     routes?: ReadonlyMap<string, ReadonlyMap<string, Capabilities>>
     baseAgents?: ResolvedAgents
     budget?: WindowBudget
@@ -82,15 +87,17 @@ export const connections = ({
   const secretsOf = (s: ConfigSnapshot) => (s.secrets ??= new Map(data.secrets.list().map((x) => [x.id, x])))
   const proxyOf = (s: ConfigSnapshot) =>
     s.proxyLoaded ? s.proxy : ((s.proxyLoaded = true), (s.proxy = data.network.read() ?? undefined))
-  const decisionOf = (s: ConfigSnapshot) =>
-    s.decisionLoaded
-      ? s.decisionConfig
-      : ((s.decisionLoaded = true), (s.decisionConfig = data.decision.read() as DecisionConfig | undefined))
+  const decisionProvidersOf = (s: ConfigSnapshot) =>
+    (s.decisionProviders ??= new Map(data.decision.providers.list().map((p) => [p.id, p])))
+  const decisionActiveOf = (s: ConfigSnapshot) =>
+    s.decisionActiveLoaded
+      ? (s.decisionActive ?? null)
+      : ((s.decisionActiveLoaded = true), (s.decisionActive = data.decision.active.read()))
   const vaultSecretsOf = (s: ConfigSnapshot): readonly string[] =>
     (s.vaultSecrets ??= [
       ...[...secretsOf(s).values()].map((x) => x.value),
       ...[...providersOf(s).values()].flatMap((p) => headerSecrets(p.headers)),
-      ...headerSecrets(decisionOf(s)?.headers),
+      ...[...decisionProvidersOf(s).values()].flatMap((p) => headerSecrets(p.headers)),
     ])
   const hatsOf = (s: ConfigSnapshot) =>
     (s.hats ??= new Map(data.hats.list().map((h) => [h.id, normalizeHatDelivery(h)])))
@@ -115,7 +122,8 @@ export const connections = ({
     providersOf(s)
     secretsOf(s)
     proxyOf(s)
-    decisionOf(s)
+    decisionProvidersOf(s)
+    decisionActiveOf(s)
     vaultSecretsOf(s)
     hatsOf(s)
     routesOf(s)
@@ -139,7 +147,12 @@ export const connections = ({
   const providerOf = (id: string): Provider => providerIn(currentSnapshot(), id)
   const secretIn = (s: ConfigSnapshot, id?: SecretId) => (id === undefined ? undefined : secretsOf(s).get(id))
   const secretOf = (id?: SecretId) => secretIn(currentSnapshot(), id)
-  const decision = (): DecisionConfig | undefined => decisionOf(currentSnapshot())
+  const decisionProviderOf = (id: string): DecisionProvider | undefined =>
+    decisionProvidersOf(currentSnapshot()).get(id)
+  const decisionSettings = (): DecisionSettings => {
+    const s = currentSnapshot()
+    return { providers: [...decisionProvidersOf(s).values()], active: decisionActiveOf(s) }
+  }
   const vaultSecrets = (): readonly string[] => vaultSecretsOf(currentSnapshot())
   const routedEntryIn = (s: ConfigSnapshot, pair: Pair) => {
     const p = providerIn(s, pair.provider)
@@ -149,13 +162,13 @@ export const connections = ({
   /** What a routed entry can do, by its settings alone: a connection that would refuse a send still says it. */
   const capabilitiesOf = ({ p, m }: ReturnType<typeof routedEntry>) =>
     capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities })
-  const connectDecisionIn = (s: ConfigSnapshot, config: DecisionConfig, options?: CompileOptions) =>
+  const connectDecisionIn = (s: ConfigSnapshot, config: DecisionConnection, options?: CompileOptions) =>
     decisionConnection(config, secretIn(s, config.secret), {
       fetch: networkIn(s, config),
       secrets: () => vaultSecretsOf(s),
       ...options,
     })
-  const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
+  const connectDecision = (config: DecisionConnection, options?: CompileOptions) =>
     connectDecisionIn(currentSnapshot(), config, options)
   const resolveIn = (
     s: ConfigSnapshot,
@@ -177,17 +190,27 @@ export const connections = ({
    *  upstream (provider connection.ts `SESSION_HEADER`). */
   const resolve = (pair: Pair, onExchange?: CompileOptions["onExchange"], session?: string): Model =>
     resolveIn(currentSnapshot(), pair, onExchange, session)
+  const activeDecisionConnectionIn = (
+    s: ConfigSnapshot,
+  ): { provider: DecisionProvider; config: DecisionConnection } | undefined => {
+    const active = decisionActiveOf(s)
+    if (!active) return undefined
+    const p = decisionProvidersOf(s).get(active.provider)
+    if (!p?.enabled || !p.models.includes(active.model)) return undefined
+    return { provider: p, config: decisionConnectionOf(p, active.model) }
+  }
   const boundDecisionIn = (
     s: ConfigSnapshot,
     onExchange?: CompileOptions["onExchange"],
     session?: string,
   ): BoundDecision | undefined => {
-    const c = decisionOf(s)
-    if (!c?.enabled) return undefined
+    const active = activeDecisionConnectionIn(s)
+    if (!active) return undefined
+    const { provider: p, config: c } = active
     // Resolve the vault key lazily so a broken connection is reported on the decision call.
     return {
       modelId: c.model.trim(),
-      connection: JSON.stringify([c.driver, c.url, c.secret]),
+      connection: JSON.stringify([p.id, c.format, c.url, c.exact, c.secret, c.model]),
       decide: (state, questions, options) =>
         Effect.suspend(() => {
           try {
@@ -316,7 +339,7 @@ export const connections = ({
       return { provider: pair.provider, model: pair.model, ...ran } // the connection is broken: what the pair names
     }
   }
-  const probes = connectionProbes({ providerOf, secretOf, decision, network, vaultSecrets })
+  const probes = connectionProbes({ providerOf, secretOf, decisionProviderOf, network, vaultSecrets })
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
   const checkedHat = (value: unknown, decode = decodeHat) => {
     const h = normalizeHatDelivery(readInput(decode, value))
@@ -386,14 +409,33 @@ export const connections = ({
       test: probes.testProvider,
     },
     decision: {
-      read: decision,
-      write: (c: DecisionConfig) => data.decision.write(c),
-      model: (o?: CompileOptions): BoundDecision => {
-        const c = decision()
-        if (!c?.enabled) throw new InvalidRequest({ message: "decision model: not enabled" })
-        return connectDecision(c, { fetch: network(c), ...o }).model
+      read: decisionSettings,
+      list: data.decision.providers.list,
+      get: data.decision.providers.get,
+      put: (p: DecisionProvider): DecisionSettings => {
+        data.decision.providers.put(p)
+        return decisionSettings()
       },
-      test: probes.testDecision,
+      del: (id: ProviderId): DecisionSettings => {
+        data.decision.providers.del(id)
+        return decisionSettings()
+      },
+      setActive: (target: DecisionTarget | null): DecisionSettings => {
+        if (target !== null) {
+          const p = data.decision.providers.get(target.provider)
+          if (!p) throw new InvalidRequest({ message: `no decision provider ${target.provider}` })
+          if (!p.models.includes(target.model))
+            throw new InvalidRequest({ message: `decision provider "${p.name}": no model ${target.model}` })
+        }
+        data.decision.active.write(target)
+        return decisionSettings()
+      },
+      model: (o?: CompileOptions): BoundDecision => {
+        const active = activeDecisionConnectionIn(currentSnapshot())
+        if (!active) throw new InvalidRequest({ message: "decision model: not enabled" })
+        return connectDecision(active.config, { fetch: network(active.config), ...o }).model
+      },
+      test: probes.testDecisionProvider,
     },
   }
 }

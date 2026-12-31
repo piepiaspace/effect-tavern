@@ -523,7 +523,7 @@ details.group {
     min-height: 48px;
     padding-block: var(--space-2);
     /* its words end about where the group's key does */
-    > .m-probe {
+    &:has(> .m-remove) > .m-probe {
       height: var(--control);
       margin-inline-end: calc(-1 * var(--space-2));
     }

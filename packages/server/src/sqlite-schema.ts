@@ -47,7 +47,8 @@ create table if not exists local (card text primary key, json text not null);
 create table if not exists secret (id text primary key, name text not null, json text not null);
 create table if not exists provider (id text primary key, name text not null, json text not null);
 create table if not exists network (id integer primary key check (id = 1), json text not null);
-create table if not exists decision (id integer primary key check (id = 1), json text not null);
+create table if not exists decision_provider (id text primary key, name text not null, json text not null);
+create table if not exists decision_active (id integer primary key check (id = 1), provider text not null, model text not null);
 ${OUTSIDE_TABLE_SQL};
 create table if not exists depot (id text primary key, name text not null, json text not null);
 create table if not exists card (id text primary key, title text not null, json text not null, updated integer not null, summary text, facets text, origin text, bytes integer not null default 0, world text not null default '[]');
@@ -233,6 +234,48 @@ const steps: readonly UpgradeStep[] = [
   // card's theater that reads the state says it is written after record, and a pack's reads none; story choices move
   // onto `story.choices`, dropping `story.yields`, `story.policy`, `local.names` and `local.persona`.
   { run: migrateTheaterPhase, rebuilds: true },
+  // v52 -> v53: multi-provider decision services (`decision_provider` + `decision_active`), migrating any legacy
+  // singleton `decision` row (`typesafe` -> `systemone`, preserving key/url/proxy/headers/enabled and model).
+  {
+    run: (db) =>
+      db.exec(`
+      create table if not exists decision_provider (id text primary key, name text not null, json text not null);
+      create table if not exists decision_active (id integer primary key check (id = 1), provider text not null, model text not null);
+      insert into decision_provider (id, name, json)
+      select
+        'decision-default',
+        case json_extract(json, '$.driver')
+          when 'openrouter' then 'OpenRouter Decisions'
+          when 'typesafe' then 'System One (Clef / Jev)'
+          when 'systemone' then 'System One (Clef / Jev)'
+          when 'openai' then 'OpenAI Decisions'
+          else 'Google Gemini Decisions'
+        end,
+        json_set(
+          json_remove(json, '$.driver', '$.model'),
+          '$.format',
+          case json_extract(json, '$.driver')
+            when 'openrouter' then 'openrouter'
+            when 'typesafe' then 'systemone'
+            when 'systemone' then 'systemone'
+            when 'openai' then 'openai'
+            else 'google'
+          end,
+          '$.models',
+          case when trim(coalesce(json_extract(json, '$.model'), '')) <> ''
+            then json_array(trim(json_extract(json, '$.model')))
+            else json('[]')
+          end
+        )
+      from decision
+      where id = 1 and json_valid(json) and json_type(json) = 'object';
+      insert into decision_active (id, provider, model)
+      select 1, 'decision-default', trim(json_extract(json, '$.model'))
+      from decision
+      where id = 1 and json_valid(json) and json_type(json) = 'object'
+        and trim(coalesce(json_extract(json, '$.model'), '')) <> '';
+      drop table if exists decision;`),
+  },
 ]
 
 export const latest = baseline + steps.length

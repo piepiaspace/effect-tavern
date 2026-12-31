@@ -4,7 +4,7 @@ import {
   decisionUrl,
   normalize,
   type CompileOptions,
-  type DecisionConfig,
+  type DecisionConnection,
   type Format,
   type ModelEntry,
   type Provider,
@@ -69,7 +69,7 @@ export function providerForFormatTest(
   }
 }
 
-export function decisionConnection(config: DecisionConfig, secret: Secret | undefined, options: CompileOptions) {
+export function decisionConnection(config: DecisionConnection, secret: Secret | undefined, options: CompileOptions) {
   return {
     model: compileNativeDecision(config, secret, options),
     url: decisionUrl(config),

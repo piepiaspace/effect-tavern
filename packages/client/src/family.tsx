@@ -4,7 +4,7 @@
 // the id ("meta/muse", "anthropic/claude-fable"), else against the whole id, so an owner prefix ("deepseek-ai/DeepSeek-V3")
 // counts, else against the table's name: a tune with a family of its own still shows the base it names ("dolphin-mistral",
 // "Llama 3.3 Euryale"). The first match wins. Only the slugs named here are read into the bundle.
-import type { Driver } from "@effect-tavern/provider/src/decision.ts"
+import type { DecisionFormat } from "@effect-tavern/provider/src/decision.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import Ai2 from "~icons/lobe/ai2"
 import Ai21 from "~icons/lobe/ai21"
@@ -14,6 +14,7 @@ import Arcee from "~icons/lobe/arcee"
 import Baai from "~icons/lobe/baai"
 import Baichuan from "~icons/lobe/baichuan"
 import Claude from "~icons/lobe/claude"
+import Cloudflare from "~icons/lobe/cloudflare"
 import Cohere from "~icons/lobe/cohere"
 import Deepseek from "~icons/lobe/deepseek"
 import Doubao from "~icons/lobe/doubao"
@@ -41,6 +42,7 @@ import Nousresearch from "~icons/lobe/nousresearch"
 import Nova from "~icons/lobe/nova"
 import Nvidia from "~icons/lobe/nvidia"
 import Openai from "~icons/lobe/openai"
+import Openrouter from "~icons/lobe/openrouter"
 import Perceptron from "~icons/lobe/perceptron"
 import Perplexity from "~icons/lobe/perplexity"
 import Poolside from "~icons/lobe/poolside"
@@ -119,6 +121,7 @@ const FAMILIES: [RegExp, Glyph][] = [
   [/(^|\/)rnj-|^essentialai\//, Essentialai],
   [/schematron|^inference-net\//, Inference],
   [/^fireworks\//, Fireworks],
+  [/^@?cf\/|^cloudflare\//, Cloudflare],
 ]
 const familyGlyph = (id: string): Glyph => {
   const { known: m } = identify(nameTable().names, id)
@@ -132,12 +135,13 @@ export const Family = (props: { id: string }) => (
   </span>
 )
 
-const DRIVER_GLYPHS: Record<Driver, Glyph> = {
+const FORMAT_GLYPHS: Record<DecisionFormat, Glyph> = {
+  openrouter: Openrouter,
+  systemone: Typesafeai,
   google: Gemini,
   openai: Openai,
-  typesafe: Typesafeai,
 }
-/** A decision driver's brand glyph (LobeHub mono SVG), or Scales before a driver is configured. */
-export const DecisionGlyph = (props: { driver: Driver | undefined }) => (
-  <Dynamic component={props.driver ? DRIVER_GLYPHS[props.driver] : Scales} />
+/** A decision protocol's glyph (LobeHub mono SVG), or Scales before a decision provider is active. */
+export const DecisionGlyph = (props: { format: DecisionFormat | undefined }) => (
+  <Dynamic component={props.format ? FORMAT_GLYPHS[props.format] : Scales} />
 )

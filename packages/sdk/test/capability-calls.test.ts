@@ -136,7 +136,7 @@ test("standalone lookup accepts a decision service without an explicit model id"
   let decisionBody = ""
   let lookupCalls = 0
   const decision: DecisionSpec = {
-    driver: "google",
+    format: "google",
     key: "decision-secret",
     fetch: async (_input, init) => {
       decisionBody = typeof init?.body === "string" ? init.body : ""

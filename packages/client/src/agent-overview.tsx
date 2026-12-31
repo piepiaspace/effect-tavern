@@ -13,7 +13,7 @@ import { DecisionGlyph, Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Model } from "./icons.tsx"
 import { agents, decision, nameTable, providers } from "./library.ts"
-import { DECISION } from "./providers.tsx"
+import { DECISION, decisionPick } from "./providers.tsx"
 import { moveTo } from "./settings-navigation.ts"
 import { Tip } from "./tooltip.tsx"
 
@@ -22,6 +22,12 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
   const list = read(providers)
   const names = read(nameTable)
   const dec = read(decision)
+  const activeDecision = () => {
+    const { providers: dlist, active } = dec()
+    if (!active) return undefined
+    const p = dlist.find((x) => x.id === active.provider)
+    return p?.enabled && p.models.includes(active.model) ? { provider: p, model: active.model } : undefined
+  }
   const batch = dialogHandle()
   return (
     <>
@@ -36,12 +42,12 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
           type="button"
           class="btn agent-decision"
           aria-label={t("settings.setUpDecision")}
-          onClick={() => moveTo("providers", DECISION)}
+          onClick={() => moveTo("providers", activeDecision() ? decisionPick(activeDecision()!.provider.id) : DECISION)}
         >
-          <DecisionGlyph driver={dec()?.driver ?? "google"} />
+          <DecisionGlyph format={activeDecision()?.provider.format} />
           <span>{t("decision.title")}</span>
           <span class="truncate text-ink-2">
-            {dec()?.enabled ? identify(names().names, dec()!.model).displayName : t("policy.off")}
+            {activeDecision() ? identify(names().names, activeDecision()!.model).displayName : t("policy.off")}
           </span>
         </button>
       </header>

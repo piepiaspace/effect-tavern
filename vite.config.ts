@@ -43,6 +43,8 @@ const MAX_LINES_RATCHET: Record<string, number> = {
 
 // Technical / developer-diagnostic views where monospace is semantically appropriate (JSON, traces, URLs, keys, node IDs).
 const MONO_TECHNICAL_FILES = [
+  "packages/client/src/decision-dialogs.tsx",
+  "packages/client/src/decision-providers.tsx",
   "packages/client/src/inspector.tsx",
   "packages/client/src/probe-view.tsx",
   "packages/client/src/prompt-tree.tsx",

@@ -6,8 +6,8 @@
 // Streaming SSE routes (`POST /`, `GET /turn`), file downloads (`/stories/:id/export.{md,json}`,
 // `/cards/:id/export.yaml`) and raw text uploads (`POST /cards`, `POST /storybook/parse`) live beside this contract
 // on native `HttpRouter` routes in serve.ts.
-import type { DecisionConfig as DecisionConfigType, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
-import { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
+import type { DecisionProbe, DecisionSettings as DecisionSettingsType } from "@effect-tavern/provider/src/decision.ts"
+import { DecisionProvider, DecisionTarget } from "@effect-tavern/provider/src/decision.ts"
 import type { NameTable } from "@effect-tavern/provider/src/names.ts"
 import type { ListedModel, Probe, Provider as ProviderType, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
@@ -318,15 +318,21 @@ export interface AgentsWritten {
   readonly agents: readonly ResolvedAgent[]
   readonly receipts: readonly MutationReceipt[]
 }
+const decBody = Schema.Struct(Struct.omit(DecisionProvider.fields, ["id"]))
+const decActive = Schema.NullOr(DecisionTarget)
+const decTest = Schema.Struct({ model: ModelId })
+const okDec = ok<DecisionSettingsType>()
 const BudgetPayload = strictStruct({ budget: Schema.optionalKey(WindowSetting), rev })
 const SettingsGroup = HttpApiGroup.make("settings")
   .add(get("modelNames", "/models/names", ok<NameTable>()))
   .add(post("pullModelNames", "/models/names", ok<NameTable>()))
   .add(get("proxy", "/network/proxy", ok<typeof ProxySetting.Type | null>()))
   .add(put("setProxy", "/network/proxy", ok<typeof ProxySetting.Type | null>(), { payload: ProxyPayload }))
-  .add(get("decision", "/decision", ok<DecisionConfigType | null>()))
-  .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
-  .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
+  .add(get("decision", "/decision", okDec))
+  .add(put("putDecisionProvider", "/decision/providers/:id", okDec, { payload: decBody }))
+  .add(del("removeDecisionProvider", "/decision/providers/:id", okDec))
+  .add(put("setDecisionActive", "/decision/active", okDec, { payload: decActive }))
+  .add(post("testDecisionProvider", "/decision/providers/:id/test", ok<DecisionProbe>(), { payload: decTest }))
   .add(get("agents", "/agents", ok<readonly ResolvedAgent[]>()))
   .add(get("agent", "/agents/:id", ok<ResolvedAgent>()))
   .add(

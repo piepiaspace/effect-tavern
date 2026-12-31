@@ -944,13 +944,18 @@ test("lookup reads the current decision connection and files its fallback call",
   const M = fake((o) => defaultAnswer(readStage(o), canned))
   const lib = library({ data: stocked(open(":memory:"), guarded), model: () => M })
   const key = lib.secrets.add({ name: "D", value: "decision-test-key" })
+  const decId = ProviderId.make("dec-google")
+  const decModel = ModelId.make("gemini-decision-1")
   const dec = {
+    id: decId,
+    name: "Google Decisions",
     enabled: false,
-    driver: "google",
-    model: ModelId.make("gemini-decision-1"),
+    format: "google",
+    models: [decModel],
     url: "http://127.0.0.1:1/v1beta",
   } as const
-  lib.decision.write({ ...dec, secret: key.id })
+  lib.decision.put({ ...dec, secret: key.id })
+  lib.decision.setActive({ provider: decId, model: decModel })
   const id = lib.stories.create(guarded.id)
   const checks = async (parent: NodeId | null) => {
     const es = [
@@ -967,7 +972,7 @@ test("lookup reads the current decision connection and files its fallback call",
     off.calls.map((c) => c.via),
     [undefined],
   )
-  lib.decision.write({ ...dec, enabled: true, secret: key.id })
+  lib.decision.put({ ...dec, enabled: true, secret: key.id })
   const on = await checks(off.node)
   assert.deepEqual(
     on.calls.map((c) => c.via),
@@ -980,17 +985,28 @@ test("lookup reads the current decision connection and files its fallback call",
   const checked = traced.filter((c) => c.phase === "lookup")
   assert.equal((checked[0].out as { verdict: string }).verdict, "escalate")
   assert.ok(checked[1].msgs.length > 0)
-  lib.decision.write({ ...dec, enabled: true })
+  lib.decision.put({ ...dec, enabled: true })
   const missingKey = await checks(on.node)
   assert.deepEqual(
     missingKey.calls.map((c) => c.via),
     ["decision", undefined],
   )
   assert.equal(missingKey.calls[0].fault?.code, "provider-no-key")
-  lib.decision.write({ ...dec, enabled: false, secret: key.id })
+  lib.decision.put({ ...dec, enabled: false, secret: key.id })
   const disabled = await checks(missingKey.node)
   assert.ok(disabled.calls.some((c) => !c.via))
   assert.ok(disabled.calls.every((c) => c.via !== "decision"))
+  // Disabling preserves active selection; removing the active model or deleting the secret cleans up cleanly.
+  assert.deepEqual(lib.decision.read().active, { provider: decId, model: decModel })
+  lib.secrets.del(key.id)
+  assert.equal(lib.decision.get(decId)?.secret, undefined)
+  lib.decision.put({ ...dec, models: [] })
+  assert.equal(lib.decision.read().active, null)
+  lib.decision.put({ ...dec, models: [decModel] })
+  lib.decision.setActive({ provider: decId, model: decModel })
+  lib.decision.del(decId)
+  assert.equal(lib.decision.read().active, null)
+  assert.deepEqual(lib.decision.read().providers, [])
 })
 
 // A story's metadata patch is checked whole and written at once: a refused reference leaves every field as it was,

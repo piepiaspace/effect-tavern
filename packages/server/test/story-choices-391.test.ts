@@ -755,13 +755,18 @@ test("7. judge-equipped pack & card theaters work cleanly in manual/off modes an
   const lib = library({ data, model: () => model })
   try {
     data.secrets.put({ id: SecretId.make("dk"), name: "dk", type: "api_key", value: "sk-dec" })
-    lib.decision.write({
+    const decId = ProviderId.make("dec-stub")
+    const decModel = ModelId.make("fake-decision")
+    lib.decision.put({
+      id: decId,
+      name: "Stub Decisions",
       enabled: true,
-      driver: "openai",
+      format: "openai",
       url: `http://127.0.0.1:${decisionStub.port}/v1`,
-      model: ModelId.make("fake-decision"),
+      models: [decModel],
       secret: SecretId.make("dk"),
     })
+    lib.decision.setActive({ provider: decId, model: decModel })
     const card = {
       ...chat,
       id: CardId.make("judge-manual-card"),
