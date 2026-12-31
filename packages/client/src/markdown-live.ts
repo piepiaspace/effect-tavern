@@ -7,10 +7,54 @@ import { parseInlineLine, splitTableRow } from "./markdown-fast.ts"
 
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const PENDING_LINE_MARKS = /^(?:[ \t]*(?:[>#*+_~`|-]|\d{1,9}[.)]?)[ \t]*)+$/
 const PENDING_FENCE_OPEN = /^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/
 const PENDING_FENCE_CLOSE_PREFIX = /^ {0,3}([`~]+)[ \t]*$/
 const OPEN_TABLE_HEADER_LINE = /^ {0,3}\|[^|\n]+\|/
+
+const isPendingLineMarks = (line: string): boolean => {
+  let i = 0
+  let hasToken = false
+  const len = line.length
+  while (i < len) {
+    const ch = line.charCodeAt(i)
+    if (ch === 32 /*   */ || ch === 9 /* \t */) {
+      i++
+      continue
+    }
+    if (
+      ch === 62 /* > */ ||
+      ch === 35 /* # */ ||
+      ch === 42 /* * */ ||
+      ch === 43 /* + */ ||
+      ch === 95 /* _ */ ||
+      ch === 126 /* ~ */ ||
+      ch === 96 /* ` */ ||
+      ch === 124 /* | */ ||
+      ch === 45 /* - */
+    ) {
+      hasToken = true
+      i++
+      continue
+    }
+    if (ch >= 48 /* 0 */ && ch <= 57 /* 9 */) {
+      const start = i
+      while (i < len) {
+        const d = line.charCodeAt(i)
+        if (d < 48 || d > 57) break
+        i++
+      }
+      if (i - start > 9) return false
+      if (i < len) {
+        const next = line.charCodeAt(i)
+        if (next === 46 /* . */ || next === 41 /* ) */) i++
+      }
+      hasToken = true
+      continue
+    }
+    return false
+  }
+  return hasToken
+}
 
 /** Hold back trailing undecided syntax at the streaming edge so raw punctuation does not flash before `mend()`. */
 export const trimPendingWith = (block: string, mendFn: (s: string) => string): string => {
@@ -49,7 +93,7 @@ export const trimPendingWith = (block: string, mendFn: (s: string) => string): s
   const lastNl = block.lastIndexOf("\n")
   const lineStart = lastNl + 1
   const lastLine = block.slice(lineStart)
-  if (lastLine.length > 0 && (PENDING_LINE_MARKS.test(lastLine) || PENDING_FENCE_OPEN.test(lastLine))) {
+  if (lastLine.length > 0 && (isPendingLineMarks(lastLine) || PENDING_FENCE_OPEN.test(lastLine))) {
     return lastNl < 0 ? "" : block.slice(0, lastNl)
   }
 
