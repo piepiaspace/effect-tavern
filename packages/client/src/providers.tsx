@@ -390,7 +390,6 @@ export const Providers = (props: Pane) => {
         <div class="pt-4 px-3 pb-2 flex flex-col gap-2">
           <Segment<"llm" | "decision">
             full
-            small
             label={t("providers.modeSwitch")}
             value={tab()}
             options={[
