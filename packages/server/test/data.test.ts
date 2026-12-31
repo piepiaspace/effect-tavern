@@ -38,7 +38,13 @@ test("Previous releases allowed whitespace in player-owned IDs", () => {
     sql.query("insert into persona(id,name,json) values (?,?,?)").run(" persona ", "P", JSON.stringify("text"))
     sql.exec("insert into hat(id,name,json) values (' hat ','H','{}')")
     sql.exec("insert into pack(id,name,json) values (' pack ','K','{}')")
-    sql.query("update story set persona=' persona ', pack=' pack ' where id=?").run(story)
+    sql
+      .query(
+        `update story set persona=' persona ', pack=' pack ',
+           choices=json_set(choices,'$.persona',json('{"kind":"persona","id":" persona "}'))
+         where id=?`,
+      )
+      .run(story)
     sql.close()
     const data = open(file)
     try {

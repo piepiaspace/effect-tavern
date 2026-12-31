@@ -57,8 +57,6 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     origin: data.cards.row(card)!.origin,
     local,
     choices,
-    pack: rows.pack?.id ?? null,
-    persona: picked?.id ?? null,
     own: {
       names: { ...namesOf(c.names), ...(personaName(c.persona) && { user: personaName(c.persona)! }) },
       theaters: (c.theaters ?? []).map((x) =>

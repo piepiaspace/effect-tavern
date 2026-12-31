@@ -87,6 +87,9 @@ export const productChoiceKey = (from: string, id: string): string => `${from}:$
 
 export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.surface === "composer"
 
+export const isTheaterEnabled = (t: Pick<Theater, "on"> & { readonly mode?: ProductRunMode }): boolean =>
+  t.mode !== undefined ? t.mode !== "off" : t.on !== false
+
 export const isAutoTheater = (t: Pick<Theater, "on" | "trigger"> & { readonly mode?: ProductRunMode }): boolean =>
   t.mode !== undefined ? t.mode === "auto" : t.on !== false && t.trigger !== "demand"
 
@@ -104,9 +107,7 @@ export const composersFor = <T extends Pick<Theater, "id" | "surface" | "on"> & 
   views: readonly { readonly consumes?: readonly string[] }[] = [],
 ): readonly T[] => {
   const viewed = new Set(views.flatMap((v) => v.consumes ?? []))
-  return theaters.filter(
-    (t) => isComposerTheater(t) && (t.mode !== undefined ? t.mode !== "off" : t.on !== false) && !viewed.has(t.id),
-  )
+  return theaters.filter((t) => isComposerTheater(t) && isTheaterEnabled(t) && !viewed.has(t.id))
 }
 
 const theaterSchemaCaches = new WeakMap<

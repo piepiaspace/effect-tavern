@@ -32,7 +32,6 @@ import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
 import { performer } from "./perform.ts"
 import { detach } from "./attachment-cas.ts"
-import { sameFlags } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
@@ -282,24 +281,18 @@ export const makeSession = ({
     | {
         prepared: PreparedCard
         rows: Rows
-        onFlags: readonly (boolean | undefined)[] | undefined
         value: Assembly
         scope?: ReturnType<typeof scope>
       }
     | undefined
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
   const assembly = (r: Rows = rows(), prepared: PreparedCard = getPrepared()) => {
-    if (
-      cachedAssembly &&
-      cachedAssembly.prepared === prepared &&
-      (!fixed || sameFlags(cachedAssembly.onFlags, fixed.card.theaters)) &&
-      sameRows(cachedAssembly.rows, r)
-    ) {
+    if (cachedAssembly && cachedAssembly.prepared === prepared && sameRows(cachedAssembly.rows, r)) {
       cachedAssembly.rows = r
       return cachedAssembly.value
     }
     const value = assemble(prepared, r)
-    cachedAssembly = { prepared, rows: r, onFlags: fixed?.card.theaters?.map((t) => t.on), value }
+    cachedAssembly = { prepared, rows: r, value }
     return value
   }
   const now = () => {

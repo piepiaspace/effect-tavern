@@ -49,6 +49,7 @@ import {
   postAction,
   readStoryEvents,
   sameLocal,
+  syncStoryChoices,
 } from "./story-wire.ts"
 import { fetchExternalMcp } from "./external-mcp.ts"
 import { callStory as call, req, request } from "./route.ts"
@@ -158,7 +159,7 @@ export const fetchPreview = async (
   return req("POST /preview", { payload: body, signal })
 }
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
-const cardOf = async (read: () => Promise<CardView>): Promise<() => void> => {
+const cardOf = async (read: () => Promise<CardView>, story?: StoryId): Promise<() => void> => {
   const request = ++cardRead
   const landed = stage.cardRead()
   const view = await read()
@@ -166,15 +167,16 @@ const cardOf = async (read: () => Promise<CardView>): Promise<() => void> => {
     if (request !== cardRead) return
     registry.set(card, view)
     registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
+    syncStoryChoices(view, story)
     landed()
   }
 }
-const readCardAt = async (read: () => Promise<CardView>, current: () => boolean): Promise<void> => {
-  const land = await cardOf(read)
+const readCardAt = async (read: () => Promise<CardView>, current: () => boolean, story?: StoryId): Promise<void> => {
+  const land = await cardOf(read, story)
   if (current()) land()
 }
 /** A story's card read; the returned call puts it in the view (as `readNodes`). */
-export const readCard = (story: StoryId): Promise<() => void> => cardOf(() => req("GET /card", { story }))
+export const readCard = (story: StoryId): Promise<() => void> => cardOf(() => req("GET /card", { story }), story)
 export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
   readCardAt(() => req("GET /card"), current)
 /** A card's page by id, no story needed: where an empty library lands. */
@@ -297,10 +299,7 @@ export const putPersona = (id: PersonaId, edit: (p: Persona) => Persona): Promis
   )
 export const deletePersona = (id: string): Promise<void> =>
   stage.wrote(
-    (async () => {
-      registry.set(personas, await req("DELETE /personas/:id", { params: { id } }))
-      await fetchStories() // any story played as it is on its card's own again
-    })(),
+    req("DELETE /personas/:id", { params: { id } }).then((list) => (registry.set(personas, list), fetchStories())),
   )
 /** The words the player files a card under. Each edit is made on the last row acknowledged, edits queued in the same
  *  blur or click among them; the view's `local` is replaced in place, and nothing else it says moves. */
@@ -424,7 +423,7 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
           payload: versioned("provider", registry.get(providers), id, body),
         }),
       )
-      await rerun(req("GET /agents"))
+      await Promise.all([rerun(req("GET /agents")), fetchStories()])
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
 export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
@@ -432,10 +431,10 @@ export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider)
     const cur = registry.get(providers).find((p) => p.id === id)
     return cur && fn(cur)
   })
-export const deleteProvider = async (id: string): Promise<void> => (
-  registry.set(providers, await req("DELETE /providers/:id", { params: { id } })),
-  await rerun(req("GET /agents"))
-)
+export const deleteProvider = async (id: string): Promise<void> => {
+  registry.set(providers, await req("DELETE /providers/:id", { params: { id } }))
+  await Promise.all([rerun(req("GET /agents")), fetchStories()])
+}
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
 export const testProvider = (id: ProviderId, model?: ModelId): Promise<Probe[]> =>
@@ -487,10 +486,13 @@ export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   )
 /** Every write still on its way, each settled (a refused one stands refused; the read after it reads what is there). */
 const writesLanded = (): Promise<unknown> => Promise.all(Object.values(writes).map((w) => w.settle()))
-export const deleteHat = async (id: string): Promise<void> => {
-  registry.set(hats, await req("DELETE /hats/:id", { params: { id } }))
-  await fetchAgents() // a role wearing it wears none now
-}
+const syncAll = (...work: Promise<unknown>[]): Promise<void> => stage.wrote(Promise.all(work)).then(() => undefined)
+export const deleteHat = (id: string): Promise<void> =>
+  syncAll(
+    req("DELETE /hats/:id", { params: { id } }).then(
+      (list) => (registry.set(hats, list), Promise.all([fetchAgents(), fetchStories()])),
+    ),
+  )
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
 export const transferPackItems = (
@@ -525,26 +527,20 @@ export const forkPack = async (id: string): Promise<Layer> => {
   return pack
 }
 export const deletePack = (id: string): Promise<void> =>
-  stage.wrote(
-    (async () => {
-      registry.set(packs, await req("DELETE /packs/:id", { params: { id } }))
-      await fetchStories()
-    })(),
-  )
-
+  stage.wrote(req("DELETE /packs/:id", { params: { id } }).then((list) => (registry.set(packs, list), fetchStories())))
 /** An asset put back on the server (a checkpoint's revert): its list read again, the stage told it changed. */
 export async function reloadAsset(kind: CheckpointKind, id: string): Promise<void> {
-  if (kind === "hat") {
-    await fetchHats()
-    writes.hat.reloaded(id)
-    return
-  }
-  await stage.wrote<unknown>(kind === "card" ? fetchCards() : kind === "pack" ? fetchPacks() : fetchPersonas())
+  await (kind === "hat"
+    ? syncAll(fetchHats(), fetchAgents(), fetchStories())
+    : syncAll(kind === "card" ? fetchCards() : kind === "pack" ? fetchPacks() : fetchPersonas()))
   if (kind !== "card") writes[kind].reloaded(id)
 }
-
 export const refreshChange = ({ kind, id }: LibraryChange) =>
-  kind === "agent" ? fetchAgents() : kind === "provider" ? fetchProviders() : reloadAsset(kind, id)
+  kind === "agent"
+    ? syncAll(fetchAgents())
+    : kind === "provider"
+      ? syncAll(fetchProviders(), fetchAgents(), fetchStories())
+      : reloadAsset(kind, id)
 
 export const undoReceipt = async (id: string) => {
   const { receipt } = await req("POST /receipts/:id/undo", { params: { id } })

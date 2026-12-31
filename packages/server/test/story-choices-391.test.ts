@@ -202,15 +202,14 @@ test("1. two stories on the same card & shared pack choose different POV, produc
       assert.ok(!JSON.stringify(storyBPrev.messages).includes("HOST_HAT_MARKER"))
       assert.equal(storyBPrev.connection.modelId, "story-b-model")
 
-      // CardView exposes choices & effective narrator accurately
+      // CardView exposes choices accurately
       const viewA = lib.storyView(storyA)
       const viewB = lib.storyView(storyB)
       assert.equal(viewA.choices.palette.perspective, "pov.first")
-      assert.equal(viewA.narrator?.model?.model, "host-model")
-      assert.equal(viewA.narrator?.hat, "host-hat")
+      assert.equal(viewA.choices.narrator, undefined)
       assert.equal(viewB.choices.palette.perspective, "pov.third")
-      assert.equal(viewB.narrator?.model?.model, "story-b-model")
-      assert.equal(viewB.narrator?.hat, undefined)
+      assert.equal(viewB.choices.narrator?.model?.model, "story-b-model")
+      assert.equal(viewB.choices.narrator?.hat, null)
 
       // Run Story A and Story B concurrently against the same shared Writing Pack!
       requests.length = 0
@@ -709,6 +708,246 @@ test("6. revoking an external MCP tool grant mid-run immediately blocks subseque
     assert.ok(events.every((e) => e.kind !== "error"))
     assert.equal(step1Called, 1, "first tool ran while grant was active")
     assert.equal(step2Called, 0, "second tool MUST be blocked immediately after mid-run grant revocation")
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("7. judge-equipped pack & card theaters work cleanly in manual/off modes and when added to a shared pack on an existing story (P0-1)", async () => {
+  const data = open(":memory:")
+  const theaterCalls: string[] = []
+  let judgeCalls = 0
+  const decisionStub = Bun.serve({
+    port: 0,
+    fetch() {
+      judgeCalls++
+      return Response.json({
+        id: "dec-1",
+        object: "chat.completion",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "YES" },
+            finish_reason: "stop",
+            logprobs: {
+              content: [
+                {
+                  token: "YES",
+                  logprob: -0.05,
+                  top_logprobs: [
+                    { token: "YES", logprob: -0.05 },
+                    { token: "NO", logprob: -3.0 },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      })
+    },
+  })
+  const model = fake((call): FakeReply => {
+    const doc = readStage(call)
+    if (doc.schemas) theaterCalls.push(...Object.keys(doc.schemas))
+    return defaultAnswer(doc, { ...canned, judge_aside: "Pack aside text", card_judge: "Card aside text" })
+  })
+  const lib = library({ data, model: () => model })
+  try {
+    data.secrets.put({ id: SecretId.make("dk"), name: "dk", type: "api_key", value: "sk-dec" })
+    lib.decision.write({
+      enabled: true,
+      driver: "openai",
+      url: `http://127.0.0.1:${decisionStub.port}/v1`,
+      model: ModelId.make("fake-decision"),
+      secret: SecretId.make("dk"),
+    })
+    const card = {
+      ...chat,
+      id: CardId.make("judge-manual-card"),
+      pipeline: { lookup: false, polish: false, record: false, offstage: false, dream: false },
+      theaters: [
+        {
+          id: ProductId.make("card_judge"),
+          on: true,
+          trigger: "turn" as const,
+          judge: "Should the card aside run?",
+          text: "Write a card aside.",
+          schema: { type: "string" },
+        },
+      ],
+    }
+    lib.cards.install(card, { via: "file" })
+    lib.packs.put({ ...makeSharedPack(), default: true })
+
+    // Existing story created before pack gains a judge-equipped auto theater
+    const existingStory = lib.stories.create(card.id)
+    // Add judge-equipped auto theater to shared pack
+    lib.packs.put({
+      ...makeSharedPack(),
+      theaters: [
+        ...(makeSharedPack().theaters ?? []),
+        {
+          id: ProductId.make("judge_aside"),
+          on: true,
+          trigger: "turn",
+          judge: "Is there an unspoken tension?",
+          text: "Write a pack aside.",
+          schema: { type: "string" },
+        },
+      ],
+    })
+
+    // Existing story downgrades newly added judge-equipped auto pack theater to "manual" without throwing
+    const existingView = lib.storyView(existingStory)
+    assert.equal(existingView.layer.theaters.find((t) => t.id === "judge_aside")?.mode, "manual")
+    const existingPrev = lib.preview({ facet: "story", storyId: existingStory })
+    assert.ok(existingPrev.messages.length > 0)
+
+    // Existing story turn does NOT auto-run `judge_aside`, DOES run `card_judge`
+    theaterCalls.length = 0
+    judgeCalls = 0
+    await collect(lib.submit(existingStory, { kind: "advance", input: { text: "First turn" } }))
+    assert.ok(theaterCalls.includes("card_judge"))
+    assert.ok(!theaterCalls.includes("judge_aside"))
+
+    // Demanding `judge_aside` manually runs without invoking judge and returns output
+    const existingHead = lib.session(existingStory).log.head!
+    theaterCalls.length = 0
+    judgeCalls = 0
+    const demanded = await collect(
+      lib.submit(existingStory, {
+        kind: "runStage",
+        node: existingHead,
+        stage: "theater",
+        product: ProductId.make("judge_aside"),
+      }),
+    )
+    assert.ok(demanded.every((e) => e.kind !== "error"))
+    assert.deepEqual(theaterCalls, ["judge_aside"])
+    assert.equal(judgeCalls, 0, "manual demand must bypass judge")
+
+    // Fresh story starts with `judge_aside` as "auto", then player switches pack theater to "manual" and card theater to "off"
+    const freshStory = lib.stories.create(card.id)
+    assert.equal(lib.storyView(freshStory).layer.theaters.find((t) => t.id === "judge_aside")?.mode, "auto")
+    lib.stories.patch(freshStory, {
+      products: {
+        [productChoiceKey("writing", "judge_aside")]: "manual",
+        [productChoiceKey("card", "card_judge")]: "off",
+      },
+    })
+    await withServer(lib, async (base) => {
+      const cardRes = await fetch(`${base}/card`, { headers: { "x-tavern-story": String(freshStory) } })
+      assert.equal(cardRes.status, 200)
+      const prevRes = await fetch(`${base}/preview`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ facet: "story", storyId: freshStory }),
+      })
+      assert.equal(prevRes.status, 200)
+    })
+    theaterCalls.length = 0
+    judgeCalls = 0
+    await collect(lib.submit(freshStory, { kind: "advance", input: { text: "Second story turn" } }))
+    assert.ok(!theaterCalls.includes("judge_aside"))
+    assert.ok(!theaterCalls.includes("card_judge"))
+    assert.equal(judgeCalls, 0)
+
+    const freshHead = lib.session(freshStory).log.head!
+    theaterCalls.length = 0
+    const freshDemand = await collect(
+      lib.submit(freshStory, {
+        kind: "runStage",
+        node: freshHead,
+        stage: "theater",
+        product: ProductId.make("judge_aside"),
+      }),
+    )
+    assert.ok(freshDemand.every((e) => e.kind !== "error"))
+    assert.deepEqual(theaterCalls, ["judge_aside"])
+    assert.equal(judgeCalls, 0)
+  } finally {
+    await Effect.runPromise(lib.close)
+    void decisionStub.stop(true)
+    data.close()
+  }
+})
+
+test("8. Catalog config.apply removing a provider model unbinds story.choices.narrator.model (P0-2)", async () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    data.providers.put({
+      id: ProviderId.make("prov"),
+      name: "Prov",
+      enabled: true,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
+      models: [{ id: ModelId.make("keep") }, { id: ModelId.make("drop") }],
+    })
+    const card = { ...chat, id: CardId.make("catalog-unbind-card") }
+    lib.cards.install(card, { via: "file" })
+    const story = lib.stories.create(card.id, {
+      narrator: { model: { provider: ProviderId.make("prov"), model: ModelId.make("drop") }, hat: null },
+    })
+    assert.equal(lib.storyView(story).choices.narrator?.model?.model, "drop")
+
+    await withServer(lib, async (base) => {
+      const readRes = await fetch(`${base}/capabilities/config.read`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: ["prov"] }),
+      })
+      assert.equal(readRes.status, 200, await readRes.clone().text())
+      const readBody = (await readRes.json()) as { targets: { revision: string; value: { models: unknown[] } }[] }
+      const applyRes = await fetch(`${base}/capabilities/config.apply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          target: { kind: "provider", id: "prov" },
+          revision: readBody.targets[0].revision,
+          changes: [{ path: "/models", from: readBody.targets[0].value.models, to: [{ id: "keep" }] }],
+          summary: "remove drop model",
+        }),
+      })
+      assert.equal(applyRes.status, 200, await applyRes.clone().text())
+    })
+
+    // story.choices.narrator.model was unbound while hat: null remained intact
+    assert.equal(lib.storyView(story).choices.narrator?.model, undefined)
+    assert.equal(lib.storyView(story).choices.narrator?.hat, null)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("9. deleting a writing pack strips its product overrides from story.choices.products while preserving card product overrides (P1-2)", async () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    const card = cardWithInner()
+    lib.cards.install(card, { via: "file" })
+    lib.packs.put({ ...makeSharedPack(), default: true })
+    const story = lib.stories.create(card.id, {
+      pack: PackId.make("writing"),
+      palette: { perspective: "pov.third" },
+      products: {
+        [productChoiceKey("card", "inner")]: "manual",
+        [productChoiceKey("writing", "options")]: "off",
+      },
+    })
+    lib.packs.del(PackId.make("writing"))
+    const after = lib.storyView(story).choices
+    assert.equal(after.pack, null)
+    assert.deepEqual(after.palette, {})
+    assert.deepEqual(after.products, { [productChoiceKey("card", "inner")]: "manual" })
+
+    // Reinstalling a pack with the same slug does NOT resurrect old product overrides
+    lib.packs.put(makeSharedPack())
+    lib.stories.patch(story, { pack: PackId.make("writing") })
+    assert.equal(lib.storyView(story).choices.products[productChoiceKey("writing", "options")], "auto")
+    assert.equal(lib.storyView(story).choices.products[productChoiceKey("card", "inner")], "manual")
   } finally {
     await Effect.runPromise(lib.close)
     data.close()

@@ -1,5 +1,5 @@
 // The pictures that stand in a turn's prose: the card's own, picked by a theater.
-import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { catalogOfTheater, isTheaterEnabled, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { blocks } from "./markdown.ts"
 import {
   presentation,
@@ -133,7 +133,7 @@ export const resolveNodeIllustrations = (
       view?.assets,
     )
     const producer = view?.layer?.theaters?.find((p) => p.id === ill.theaterId)
-    const theaterId = producer && producer.on !== false ? producer.id : undefined
+    const theaterId = producer && isTheaterEnabled(producer) ? producer.id : undefined
     put({
       ...presentation(entry),
       catalog: ill.catalog,

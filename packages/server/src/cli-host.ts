@@ -21,7 +21,7 @@ import {
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
-import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
@@ -89,6 +89,8 @@ export interface CliHost {
   wearName(story: StoryId, user: string): Promise<void>
   /** The writing pack a story uses (`null`: none). */
   setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
+  /** Patch a story's choices (`PATCH /stories/:id`). */
+  patchStory(id: StoryId, change: StoryChoicesDraft): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
   budget(): Promise<WindowBudget>
   /** The install's ceiling (`undefined`: the default), over the budget `rev` names (runtime budget.ts `budgetRevision`). */
@@ -281,9 +283,9 @@ export const host = (wire: Wire): CliHost => {
       (await runApi(api.stories.create({ headers: {}, payload: { card: CardId.make(card) } }))).current!,
     wearName: async (story, name) => {
       const personas = await runApi(api.personas.list())
-      const existing = personas.find((p) => p.name === name && p.text === "")
+      const existing = personas.find((p) => p.id === name || p.name === name)
       const id = existing?.id ?? crypto.randomUUID()
-      if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
+      if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "", default: false } }))
       await runApi(
         api.stories.patch({
           params: { id: String(story) },
@@ -297,6 +299,15 @@ export const host = (wire: Wire): CliHost => {
           api.stories.patch({
             params: { id: String(id) },
             payload: { pack: pack === null ? null : StoredPackId.make(pack) },
+          }),
+        )
+      ).story,
+    patchStory: async (id, change) =>
+      (
+        await runApi(
+          api.stories.patch({
+            params: { id: String(id) },
+            payload: change,
           }),
         )
       ).story,

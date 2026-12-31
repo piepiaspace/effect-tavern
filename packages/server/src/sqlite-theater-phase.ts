@@ -61,18 +61,19 @@ const unpicked = (node: unknown): unknown =>
       : node
 
 /** A pack's theater stands without what it read of a card: a placeholder goes from its words, and a pick is a word of the
- *  model's own. */
-const ofPack = (pack: Asset): Asset | undefined =>
-  pack.theaters?.some(moves)
-    ? {
-        ...pack,
-        theaters: pack.theaters.map(({ when: _when, agentRef: _agentRef, ...t }) => ({
-          ...t,
-          ...(t.text !== undefined && { text: t.text.replace(new RegExp(HOLE, "g"), "") }),
-          ...(t.schema && { schema: unpicked(t.schema) as object }),
-        })),
-      }
-    : undefined
+ *  model's own. A theater left with neither non-empty text nor schema is dropped so checkTheater never fails on it. */
+const ofPack = (pack: Asset): Asset | undefined => {
+  if (!pack.theaters?.some(moves)) return undefined
+  const theaters = pack.theaters
+    .map(({ when: _when, agentRef: _agentRef, ...t }) => ({
+      ...t,
+      ...(t.text !== undefined && { text: t.text.replace(new RegExp(HOLE, "g"), "") }),
+      ...(t.schema && { schema: unpicked(t.schema) as object }),
+    }))
+    .filter((t) => Boolean(t.text?.trim() || t.schema))
+  const { theaters: _old, ...rest } = pack
+  return theaters.length ? { ...rest, theaters } : rest
+}
 
 /** Every body a pack is kept in: its row, and each revision an anchor or a receipt holds. */
 const PACK_BODIES = `

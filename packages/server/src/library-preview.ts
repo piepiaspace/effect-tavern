@@ -10,7 +10,6 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Rows, StoryChoices, StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
-import { withStoryNarrator } from "@effect-tavern/runtime/src/story-agents.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import {
   previewNarrate,
@@ -141,7 +140,7 @@ export const previewer =
               }
             })()
 
-    const agents = withStoryNarrator(conn.agents(), activeChoices?.narrator)
+    const agents = conn.agentsFor(activeChoices?.narrator)
     const own = resolveWork(agents["builtin:narrator"], "narrate").settings
     const pair = pinned ? undefined : own.model
     let entry: ReturnType<typeof routedEntry> | undefined

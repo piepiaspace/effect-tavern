@@ -1451,6 +1451,7 @@ const zh = {
     trigger: "触发",
     judge: "触发判据",
     afterState: "状态结算后",
+    readsState: "自动 · {reasons}",
     onDemand: "按需",
     everyTurn: "每轮",
     manual: "手动",

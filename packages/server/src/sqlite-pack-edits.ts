@@ -114,7 +114,9 @@ export function patchStory(db: Database, id: StoryId, change: StoryPatchChange):
   validateNarrator(change.narrator, hatRows[0], providerRows[0])
 
   const oldPack = current["pack"] == null ? null : PackId.make(current["pack"] as string, { disableChecks: true })
-  const oldChoices = decodeStoredChoices(current["choices"], oldPack)
+  const oldPersona =
+    current["persona"] == null ? null : PersonaId.make(current["persona"] as string, { disableChecks: true })
+  const oldChoices = decodeStoredChoices(current["choices"], oldPack, oldPersona)
   const newPack = requestedPack !== null ? packRow(packRows[0]) : undefined
   const card = current["cardJson"] ? (JSON.parse(current["cardJson"] as string) as Pick<Card, "theaters">) : undefined
   const next = changeChoices(oldChoices, change, card, newPack)

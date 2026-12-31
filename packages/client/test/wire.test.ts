@@ -479,7 +479,19 @@ test("the recent transcript's ceiling is written under the revision it was read 
 // A story's metadata writes go out one after another: the row answered last is the row of the last write, whatever
 // order the answers come back in, and a preview waits for a persona pick still on its way.
 const monk = { kind: "persona", id: PersonaId.make("monk") } as const
-const storyRow = { id: StoryId.make(7), card: "island", title: null, starred: false, pack: null, persona: null }
+const storyRow: {
+  id: StoryId
+  card: string
+  title: string | null
+  starred: boolean
+  choices: { pack: null; persona: { kind: string; id?: string }; names: object; palette: object; products: object }
+} = {
+  id: StoryId.make(7),
+  card: "island",
+  title: null,
+  starred: false,
+  choices: { pack: null, persona: { kind: "none" }, names: {}, palette: {}, products: {} },
+}
 const listed = (row: object) =>
   registry.set(stories, {
     current: StoryId.make(7),
@@ -495,7 +507,12 @@ test("two patches of one story answered newest first end on the later write's ro
   const inFlight: { row: object; gate: ReturnType<typeof Promise.withResolvers<Response>> }[] = []
   nextStream = (url, init) => {
     assert.deepEqual([init?.method, url], ["PATCH", "/api/stories/7"])
-    server = { ...server, ...(JSON.parse(init!.body as string) as object) } // applied as it arrives
+    const body = JSON.parse(init!.body as string) as { persona?: typeof monk; title?: string | null }
+    server = {
+      ...server,
+      ...(body.title !== undefined && { title: body.title }),
+      ...(body.persona !== undefined && { choices: { ...server.choices, persona: body.persona } }),
+    }
     const gate = Promise.withResolvers<Response>()
     inFlight.push({ row: { ...server }, gate })
     return gate.promise
@@ -511,7 +528,7 @@ test("two patches of one story answered newest first end on the later write's ro
   }
   await both
   const row = registry.get(stories)!.stories[0]
-  assert.deepEqual([row.persona, row.title], [monk, "渡口"])
+  assert.deepEqual([row.choices.persona, row.title], [monk, "渡口"])
   nextStream = undefined
 })
 

@@ -1,9 +1,9 @@
 // The agent roles (#380) as the client reads and edits them. A role does several tasks (its `works`), and each has its
 // own model, effort, template and additions; what the role may read and use is the role's. So a setting is read of a
-// role and a task and written as a pure edit (agent-wire.ts `putAgent`), read off the definition so that a card's role is
-// drawn as a built-in one is. Also here: how a task's model answers what it needs, where a template is worn, and whose
-// task each stage of a turn is. The Agent page (agent-settings.tsx), the play sheet, the palette, the reader's failures
-// and the Templates page draw and write; this file only answers.
+// role and a task and written as a pure edit (agent-wire.ts `putAgent`), read off the built-in definition. Also here:
+// how a task's model answers what it needs, where a template is worn, and whose task each stage of a turn is. The Agent
+// page (agent-settings.tsx), the play sheet, the palette, the reader's failures and the Templates page draw and write;
+// this file only answers.
 import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import {

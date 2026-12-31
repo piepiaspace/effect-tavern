@@ -218,14 +218,14 @@ test("Installation-level checkpoints through the wire, without a story header", 
     b = l.stories.create(id)
   for (const story of [a, b]) l.stories.patch(story, { pack: PackId.make("p") })
   const copy = l.packs.fork("p")
-  assert.equal(l.view(id, a).pack, "p")
+  assert.equal(l.view(id, a).choices.pack, "p")
   l.stories.patch(a, { pack: copy.id })
   l.packs.put({ ...copy, entries: [{ id: "line", text: "P2", activation: "always" }] })
   assert.equal(l.checkpoints.get("pack", copy.id).standing.status, "drifted")
   await apply("pack", "p", "revert")
-  assert.equal(l.view(id, b).pack, "p")
+  assert.equal(l.view(id, b).choices.pack, "p")
   l.packs.del("p")
-  assert.equal(l.view(id, b).pack, null)
+  assert.equal(l.view(id, b).choices.pack, null)
   assert.deepEqual(l.locals.read(id), { card: id, name: id, id: "local", tags: ["shelf"] })
   l.hats.put({ id: HatId.make("h"), name: "First" })
   const initial = await get("hat", "h")
@@ -295,7 +295,10 @@ test("the HTTP API over a real listener", () =>
 
     assert.ok(JSON.stringify(about).includes("CARD-BAN")) // a card's lexicon entry goes whole: a ban is a prompt, to a player too
     // The card page receives resolved theater bodies, including the card's own.
-    assert.deepEqual([about["local"], about["pack"]], [{ id: "local", name: chat.id, card: chat.id }, "starter"])
+    assert.deepEqual(
+      [about["local"], (about["choices"] as { pack: string | null }).pack],
+      [{ id: "local", name: chat.id, card: chat.id }, "starter"],
+    )
     const merged = about["layer"] as {
       theaters: { id: string; from: string; text: string }[]
       entries: { from: string; text: string }[]
@@ -677,9 +680,9 @@ test("the HTTP API over a real listener", () =>
       method: "PATCH",
       body: JSON.stringify({ persona: { kind: "persona", id: "nun" } }),
     })) as Row & {
-      persona: unknown
+      choices: { persona: unknown }
     }
-    assert.deepEqual([onNun.persona, onNun.updated], ["nun", acted.updated]) // this story's alone, like a star
+    assert.deepEqual([onNun.choices.persona, onNun.updated], [{ kind: "persona", id: "nun" }, acted.updated]) // this story's alone, like a star
     const search = async (q: string) =>
       (await (await fetch(`${base}/stories/search?q=${encodeURIComponent(q)}`)).json()) as unknown[]
     assert.deepEqual(await search("onward"), [{ id: story, turn: 1, kind: "input", text: "onward", count: 1 }])

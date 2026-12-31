@@ -1,4 +1,4 @@
-import type { CardId, DepotId, HatId, NodeId, PackId, Pair, PersonaId, StoryId } from "./ids.ts"
+import type { CardId, DepotId, NodeId, PersonaId, StoryId } from "./ids.ts"
 import type { Revision } from "./revision.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting } from "./card.ts"
@@ -91,8 +91,6 @@ export interface CardView {
   local: Local
   /** Story choices in force for this view: persisted on a story view, or the initial defaults a new story would start with on a bare card view. */
   choices: StoryChoices
-  pack: PackId | null
-  persona: PersonaId | null
   /** What the card alone brings to a story's choices, whatever they are: the names it binds, its persona's `user` among
    *  them, and its outputs. What other choices come to is read off it with no request (layer.ts `theatersInPlay`). */
   own: {
@@ -100,8 +98,6 @@ export interface CardView {
     theaters: readonly Pick<Theater, "id" | "label" | "surface" | "on" | "trigger">[]
   }
   cardPersonaLabel?: string // the card default's name or opening sentence, including when another persona is picked
-  /** Effective narrator model and hat for this view (`choices.narrator` over host `builtin:narrator.narrate`). */
-  narrator?: { readonly model?: Pair; readonly hat?: HatId }
   layer: ReturnType<typeof shown>
   timelineKey: string // opaque (session.ts `timelineKey`): equal keys, equal `timeline()`; a client compares it with === and nothing else
 }
@@ -115,8 +111,6 @@ export interface StoredStory {
   card: CardId
   title: string | null
   starred: boolean
-  pack: PackId | null
-  persona: PersonaId | null
   choices: StoryChoices
   updated: number
   turns: number

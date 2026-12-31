@@ -123,7 +123,6 @@ export const pipelineFor = (
     emit: Emit,
     nodeId: NodeId,
     draft: Turn,
-    gates: Pick<ExecutionPlan["stages"], "offstage">,
   ): Effect.Effect<readonly KnotId[] | undefined, TurnError> =>
     Effect.gen(function* () {
       const book = scene.card.storybook
@@ -136,9 +135,9 @@ export const pipelineFor = (
       const settledPath = [...parentPath, draft]
       const after = derived.at(settledPath)
       const scope = after.context()
-      // a cue reads what the scene established, never what the player only meant; asking it is offstage work
+      // a cue reads what the scene established, never what the player only meant; in-turn storybook cues do not depend on offstage background jobs
       const est = scene.established(draft)
-      if (!est || !gates.offstage) return undefined
+      if (!est) return undefined
       const { activeKnots, fired } = yield* executeDivert({
         storybook: book,
         activeKnots: beforeIds,
@@ -155,15 +154,10 @@ export const pipelineFor = (
    *  as record left it, so cue diverts advance while the node keeps record failed or skipped. A rerun of record
    *  evaluates afresh from the parent's knots. A Stop writes nothing; a probe that fails leaves the knots where they
    *  stand, as an unsure one does. */
-  const storybookWithoutRecord = (
-    emit: Emit,
-    signal: TurnSignal,
-    nodeId: NodeId,
-    gates: Pick<ExecutionPlan["stages"], "offstage">,
-  ): Effect.Effect<void, TurnError> =>
+  const storybookWithoutRecord = (emit: Emit, signal: TurnSignal, nodeId: NodeId): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (!scene.card.storybook) return
-      const evaluated = yield* untilStop(signal, Effect.result(evaluateStorybook(emit, nodeId, turnOf(nodeId), gates)))
+      const evaluated = yield* untilStop(signal, Effect.result(evaluateStorybook(emit, nodeId, turnOf(nodeId))))
       if (Option.isNone(evaluated) || Result.isFailure(evaluated.value)) return
       const activeKnots = evaluated.value.success
       yield* amended(emit, nodeId, (cur) => {
@@ -208,7 +202,7 @@ export const pipelineFor = (
                   ? yield* record(emit, signal, chain(nodeId), work.context, work.pre, node, gates.record)
                   : EMPTY_RECORD
                 const draft = closeScene(recordedTo(turnOf(nodeId), rec))
-                const activeKnots = yield* evaluateStorybook(emit, nodeId, draft, gates)
+                const activeKnots = yield* evaluateStorybook(emit, nodeId, draft)
                 return { rec, activeKnots }
               }),
             ).pipe(
@@ -220,9 +214,7 @@ export const pipelineFor = (
                   })),
                 ).pipe(
                   Effect.tap((kind) =>
-                    kind === "failed" || kind === "skip"
-                      ? storybookWithoutRecord(emit, signal, nodeId, gates)
-                      : Effect.void,
+                    kind === "failed" || kind === "skip" ? storybookWithoutRecord(emit, signal, nodeId) : Effect.void,
                   ),
                 ),
               ),
@@ -230,7 +222,7 @@ export const pipelineFor = (
           : Effect.gen(function* () {
               const cur = turnOf(nodeId)
               const closed = closeScene(cur)
-              const activeKnots = yield* evaluateStorybook(emit, nodeId, closed, gates)
+              const activeKnots = yield* evaluateStorybook(emit, nodeId, closed)
               if (yield* signal.isStopped) return "stop"
               const next = withActiveKnots(closed, activeKnots)
               if (next !== cur) {
@@ -430,8 +422,7 @@ export const pipelineFor = (
               if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, execution)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
-              if (p.mode === "off" || p.on === false)
-                return yield* new Rejected({ message: `${a.product}: disabled in this story` })
+              if (p.mode === "off") return yield* new Rejected({ message: `${a.product}: disabled in this story` })
               const work = yield* readScene(a.node, () => scene.theaterWork(theaterInputPhase(p), a.node))
               const g = yield* guard(
                 signal,
@@ -479,7 +470,7 @@ export const pipelineFor = (
             })
             if (!c) return yield* new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
             yield* emit({ kind: "change", ...c })
-            if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId, planAt(nodeId))
+            if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId)
           }).pipe(inSession),
         rest(nodeId),
         signal,

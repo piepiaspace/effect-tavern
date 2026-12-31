@@ -159,7 +159,7 @@ export const theatersInPlay = <T extends Pick<Theater, "id" | "surface" | "on" |
     const initial = initialProductMode(t)
     const mode =
       products && Object.hasOwn(products, key) ? products[key] : persisted && initial === "auto" ? "manual" : initial
-    return { ...t, from, mode, on: mode !== "off", trigger: mode === "manual" ? "demand" : "turn" }
+    return { ...t, from, mode }
   }
   const cardIds = new Set(card.theaters?.map((t) => t.id))
   const cardComposer = card.theaters?.some(isComposerTheater)
@@ -243,8 +243,8 @@ export const resolveWithTrace = (
     })
   }
   for (const t of card?.theaters ?? []) validateTheater(t, card?.catalogs)
+  for (const t of pack?.theaters ?? []) checkTheater(t)
   const { slot, theaters: raw } = theatersInPlay<Theater>(card ?? {}, pack, rows.products, rows.persistedProducts)
-  for (const t of raw) if (t.from !== "card") checkTheater(t)
   const asked = raw.map((t) => {
     const text = expand(t.text, names)
     const { judge: rawJudge, ...bare } = t

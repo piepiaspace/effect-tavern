@@ -86,8 +86,6 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
     assets: assetsOf(ferryCard.catalogs),
     local: { id: "local", name: "渡口", card: CardId.make("ferry") },
     origin: { via: "file" },
-    pack: null,
-    persona: null,
     choices: makeChoices(),
     own: { names: {}, theaters: [] },
   }

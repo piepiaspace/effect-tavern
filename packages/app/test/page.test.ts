@@ -953,9 +953,11 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   // warm GET /card: the story, its card's local row and origin, the defaults and the candidates in one crossing
   assert.equal((await api("/card", { headers: story })).status, 200)
   before = bridgeRequests
-  const view = (await (await api("/card", { headers: story })).json()) as { pack: string; persona: string }
+  const view = (await (await api("/card", { headers: story })).json()) as {
+    choices: { pack: string | null; persona: { kind: string; id?: string } }
+  }
   assert.equal(bridgeRequests - before, 1)
-  assert.deepEqual([view.pack, view.persona], ["starter", "wanderer"])
+  assert.deepEqual([view.choices.pack, view.choices.persona], ["starter", { kind: "persona", id: "wanderer" }])
   before = bridgeRequests
   assert.equal((await api("/cards/wuxia")).status, 200)
   assert.equal(bridgeRequests - before, 1)

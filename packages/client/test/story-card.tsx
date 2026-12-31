@@ -75,7 +75,6 @@ let story: StoryRow = makeStoryRow({
   id: StoryId.make(10),
   card: FERRY,
   title: "第一夜",
-  pack: pack.id,
   choices: defaultStoryChoices(asset, pack, null),
   updated: 0,
   turns: 50,

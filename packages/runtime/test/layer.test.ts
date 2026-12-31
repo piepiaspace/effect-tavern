@@ -725,3 +725,65 @@ test("The delivery tool and the wrap on a hat (#220, #221): one stored shape, a 
     },
   )
 })
+
+test("judge-equipped pack and card theaters switch to manual/off or persistedProducts without throwing checkTheater", () => {
+  const packWithJudge = row("p-judge", {
+    theaters: [
+      {
+        id: ProductId.make("aside"),
+        on: true,
+        trigger: "turn",
+        judge: "Is there an unspoken tension?",
+        text: "Write a brief aside.",
+      },
+    ],
+  })
+  const cardWithJudge = {
+    ...chat,
+    theaters: [
+      {
+        id: ProductId.make("card_aside"),
+        on: true,
+        trigger: "turn" as const,
+        judge: "Did the mood shift?",
+        text: "Card aside.",
+      },
+    ],
+  }
+  // Switching a judge-equipped pack/card theater to manual or off preserves static trigger and resolves cleanly
+  const manual = resolveWithTrace(cardWithJudge, {
+    pack: packWithJudge,
+    products: {
+      "p-judge:aside": "manual",
+      "card:card_aside": "off",
+    },
+  }).resolved
+  const aside = manual.theaters.find((t) => t.id === "aside")
+  const cardAside = manual.theaters.find((t) => t.id === "card_aside")
+  assert.equal(aside?.mode, "manual")
+  assert.equal(aside?.trigger, "turn")
+  assert.equal(aside?.judge, "Is there an unspoken tension?")
+  assert.equal(cardAside?.mode, "off")
+  assert.equal(cardAside?.on, true)
+
+  // Persisted story encountering a newly added judge-equipped auto theater on a shared pack downgrades to "manual" cleanly
+  const persisted = resolveWithTrace(chat, {
+    pack: packWithJudge,
+    products: {},
+    persistedProducts: true,
+  }).resolved
+  assert.equal(persisted.theaters.find((t) => t.id === "aside")?.mode, "manual")
+
+  // Invalid authored pack theater (judge + trigger: "demand") still fails static checkTheater
+  const badPack = row("p-bad", {
+    theaters: [
+      {
+        id: ProductId.make("bad"),
+        trigger: "demand",
+        judge: "Should not be allowed",
+        text: "Bad.",
+      },
+    ],
+  })
+  assert.throws(() => resolveWithTrace(chat, { pack: badPack }), /judge applies only to automatic theaters/)
+})

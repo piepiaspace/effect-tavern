@@ -117,7 +117,21 @@ const personaDelRelated = (id: string): Step[] => [
 ]
 const packDelRelated = (id: string): Step[] => [
   run("delete from pack_default where pack=?", id),
-  run("update story set pack=null, choices=json_set(choices,'$.palette',json('{}')) where kind='story' and pack=?", id),
+  run(
+    `update story set
+       pack = null,
+       choices = json_set(
+         choices,
+         '$.palette', json('{}'),
+         '$.products', json(coalesce(
+           (select json_group_object(key, value) from json_each(choices, '$.products')
+             where substr(key, 1, length(?1) + 1) <> (?1 || ':')),
+           '{}'
+         ))
+       )
+     where kind = 'story' and pack = ?1`,
+    id,
+  ),
 ]
 
 const putPackSteps = (pack: Layer, mark?: unknown): Step[] => {

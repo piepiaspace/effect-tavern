@@ -20,7 +20,12 @@ import {
   type PortraitSlot,
 } from "@effect-tavern/runtime/src/media.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import {
+  catalogOfTheater,
+  type Catalog,
+  type ProductRunMode,
+  type Theater,
+} from "@effect-tavern/runtime/src/theater.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { compiledOf, condScope } from "./card-state.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
@@ -121,7 +126,9 @@ export type MediaViewLike = {
   readonly state?: StateSpec
   readonly layer?: {
     readonly names?: unknown
-    readonly theaters?: readonly Pick<Theater, "id" | "on" | "schema" | "surface">[]
+    readonly theaters?: readonly (Pick<Theater, "id" | "on" | "schema" | "surface"> & {
+      readonly mode?: ProductRunMode
+    })[]
   }
 }
 

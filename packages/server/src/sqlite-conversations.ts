@@ -63,7 +63,8 @@ export const storyTableSql = (name: string) => `create table if not exists ${nam
   chat text,
   chat_grant text,
   check (
-    (kind = 'story' and card is not null and choices is not null and chat is null and chat_grant is null) or
+    (kind = 'story' and card is not null and choices is not null and chat is null and chat_grant is null
+      and persona is (case when json_extract(choices, '$.persona.kind') = 'persona' then json_extract(choices, '$.persona.id') else null end)) or
     (kind = 'chat' and card is null and persona is null and pack is null and choices is null and chat is not null)
   )
 )`

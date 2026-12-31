@@ -1,5 +1,23 @@
 #!/usr/bin/env bun
-import { PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  ModelId,
+  PackId,
+  ProviderId,
+  StoryId,
+  StoredHatId,
+  StoredPackId,
+  StoredPersonaId,
+} from "@effect-tavern/runtime/src/ids.ts"
+import {
+  PALETTE_TAGS,
+  normalizeNarratorChoice,
+  type PaletteTag,
+  type ProductRunMode,
+  type StoryChoices,
+  type StoryChoicesDraft,
+} from "@effect-tavern/runtime/src/layer.ts"
+import { USER_NAME } from "@effect-tavern/runtime/src/names.ts"
+import type { StandingPlan } from "@effect-tavern/runtime/src/plan.ts"
 // The `tavern` command: one tree, the compiled binary's entry (package.json `compile`) and `bun run tavern` from
 // source. `tavern` shows help and `tavern start` serves. Settings come from cli/config.ts alone; a command
 // reaches its library by itself (src/reach.ts): the tavern at --server, else the running tavern that announced itself on
@@ -636,9 +654,180 @@ const tree = (world: World) => {
                 ? await host.setPack(story, Option.isSome(pack) ? PackId.make(pack.value) : null)
                 : (await host.list()).find((s) => s.id === story)
             if (!row) throw new Error(`no story ${id}`)
-            out(c.json ? JSON.stringify({ id, pack: row.pack }) : `Story ${id}\t${row.pack ?? "none"}`)
+            out(c.json ? JSON.stringify({ id, pack: row.choices.pack }) : `Story ${id}\t${row.choices.pack ?? "none"}`)
           }),
       ).pipe(Command.withDescription("Show a story's writing pack, change it, or use none (--none)")),
+      Command.make(
+        "choices",
+        {
+          id: storyId,
+          pack: Flag.String("pack").pipe(Flag.withDescription("writing pack id, or none"), Flag.optional),
+          persona: Flag.String("persona").pipe(
+            Flag.withDescription("persona choice: card, none, or a library persona id"),
+            Flag.optional,
+          ),
+          model: Flag.String("model").pipe(
+            Flag.withDescription("narrator model override as provider/model, or host to follow narrator role"),
+            Flag.optional,
+          ),
+          hat: Flag.String("hat").pipe(
+            Flag.withDescription("narrator hat override: hat id, none, or host to follow narrator role"),
+            Flag.optional,
+          ),
+          palette: Flag.String("palette").pipe(
+            Flag.atLeast(0),
+            Flag.withDescription("palette selection as tag=entryId or tag=none (repeatable)"),
+          ),
+          product: Flag.String("product").pipe(
+            Flag.atLeast(0),
+            Flag.withDescription("product run mode as from:id=auto|manual|off (repeatable)"),
+          ),
+          name: Flag.String("name").pipe(
+            Flag.atLeast(0),
+            Flag.withDescription("custom placeholder binding as key=value, or key= to clear (repeatable)"),
+          ),
+        },
+        ({ id, pack, persona, model, hat, palette, product, name }) =>
+          hosted(async (host, c) => {
+            const story = StoryId.make(id)
+            let view = await host.card(story)
+            const patch: {
+              pack?: PackId | null
+              persona?: StoryChoices["persona"]
+              narrator?: StoryChoicesDraft["narrator"]
+              palette?: Record<string, string | null>
+              products?: Record<string, ProductRunMode>
+              names?: Record<string, string>
+            } = {}
+            let dirty = false
+            if (Option.isSome(pack)) {
+              dirty = true
+              patch.pack = pack.value === "none" ? null : StoredPackId.make(pack.value)
+            }
+            if (Option.isSome(persona)) {
+              dirty = true
+              patch.persona =
+                persona.value === "card"
+                  ? { kind: "card" }
+                  : persona.value === "none"
+                    ? { kind: "none" }
+                    : { kind: "persona", id: StoredPersonaId.make(persona.value) }
+            }
+            if (Option.isSome(model) || Option.isSome(hat)) {
+              dirty = true
+              const own = view.choices.narrator ?? {}
+              const nextModel = Option.isSome(model)
+                ? model.value === "host"
+                  ? undefined
+                  : (() => {
+                      const slash = model.value.indexOf("/")
+                      if (slash <= 0 || slash === model.value.length - 1)
+                        throw new InvalidRequest({
+                          message: `--model expects provider/model or host, got ${model.value}`,
+                        })
+                      return {
+                        provider: ProviderId.make(model.value.slice(0, slash)),
+                        model: ModelId.make(model.value.slice(slash + 1)),
+                      }
+                    })()
+                : own.model
+              const nextHat = Option.isSome(hat)
+                ? hat.value === "host"
+                  ? undefined
+                  : hat.value === "none"
+                    ? null
+                    : StoredHatId.make(hat.value)
+                : own.hat
+              patch.narrator =
+                normalizeNarratorChoice({
+                  ...(nextModel !== undefined && { model: nextModel }),
+                  ...(nextHat !== undefined && { hat: nextHat }),
+                }) ?? null
+            }
+            if (palette.length) {
+              dirty = true
+              const next: Record<string, string | null> = {}
+              for (const raw of palette) {
+                const eq = raw.indexOf("=")
+                if (eq <= 0) throw new InvalidRequest({ message: `--palette expects tag=entryId|none, got ${raw}` })
+                const tag = raw.slice(0, eq)
+                if (!(PALETTE_TAGS as readonly string[]).includes(tag))
+                  throw new InvalidRequest({ message: `unknown palette tag ${tag}` })
+                const val = raw.slice(eq + 1)
+                next[tag as PaletteTag] = val === "" || val === "none" ? null : val
+              }
+              patch.palette = next
+            }
+            if (product.length) {
+              dirty = true
+              const next: Record<string, ProductRunMode> = {}
+              for (const raw of product) {
+                const eq = raw.indexOf("=")
+                if (eq <= 0)
+                  throw new InvalidRequest({ message: `--product expects from:id=auto|manual|off, got ${raw}` })
+                const key = raw.slice(0, eq)
+                const mode = raw.slice(eq + 1)
+                if (!key.includes(":"))
+                  throw new InvalidRequest({ message: `--product key must be from:id, got ${key}` })
+                if (mode !== "auto" && mode !== "manual" && mode !== "off")
+                  throw new InvalidRequest({ message: `--product mode must be auto, manual, or off, got ${mode}` })
+                next[key] = mode
+              }
+              patch.products = next
+            }
+            if (name.length) {
+              dirty = true
+              const next: Record<string, string> = { ...view.choices.names }
+              for (const raw of name) {
+                const eq = raw.indexOf("=")
+                if (eq <= 0)
+                  throw new InvalidRequest({ message: `--name expects key=value (or key= to clear), got ${raw}` })
+                const key = raw.slice(0, eq).trim()
+                if (key === USER_NAME) throw new InvalidRequest({ message: "use --persona instead of --name user=..." })
+                const val = raw.slice(eq + 1).trim()
+                if (val) next[key] = val
+                else delete next[key]
+              }
+              patch.names = next
+            }
+            if (dirty) {
+              await host.patchStory(story, patch)
+              view = await host.card(story)
+            }
+            if (c.json) {
+              out(JSON.stringify({ id, choices: view.choices, ...(view.plan && { plan: view.plan }) }))
+              return
+            }
+            const ch = view.choices
+            const personaText = ch.persona.kind === "persona" ? ch.persona.id : ch.persona.kind
+            const modelText = ch.narrator?.model ? `${ch.narrator.model.provider}/${ch.narrator.model.model}` : "host"
+            const hatText =
+              ch.narrator?.hat === undefined ? "host" : ch.narrator.hat === null ? "none" : ch.narrator.hat
+            const formatPlan = (plan: StandingPlan) =>
+              "conflict" in plan
+                ? `conflict: ${JSON.stringify(plan.conflict)}`
+                : Object.entries(plan.stages)
+                    .map(
+                      ([k, v]) =>
+                        `${k}=${typeof v === "boolean" ? (v ? "on" : "off") : typeof v === "string" ? v : JSON.stringify(v)}`,
+                    )
+                    .join(" ")
+            const lines = [
+              `Story ${id}`,
+              `pack\t${ch.pack ?? "none"}`,
+              `persona\t${personaText}`,
+              `narrator.model\t${modelText}`,
+              `narrator.hat\t${hatText}`,
+              ...Object.entries(ch.palette).map(([k, v]) => `palette.${k}\t${v ?? "none"}`),
+              ...Object.entries(ch.products).map(([k, v]) => `product.${k}\t${v}`),
+              ...Object.entries(ch.names).map(([k, v]) => `name.${k}\t${v}`),
+              ...(view.plan ? [`plan\t${formatPlan(view.plan)}`] : []),
+            ]
+            out(lines.join("\n"))
+          }),
+      ).pipe(
+        Command.withDescription("Show or update a story's choices (pack, persona, narrator, palette, products, names)"),
+      ),
       Command.make("window", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
           // the window a line at the head would read, as the story's view carries it (resolved on the server)

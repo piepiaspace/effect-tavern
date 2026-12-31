@@ -178,7 +178,7 @@ test("a draft lets go of what has left the library: the server would refuse the 
   at(SHORE, null)
   await choose({ pack: HARBOUR, palette: { perspective: "far" }, products: { "card:aside": "off" } })
   await choose({ persona: { kind: "persona", id: scout.id } })
-  chooseNarrator({ model: pair("one"), hat: hat.id })
+  await chooseNarrator({ model: pair("one"), hat: hat.id })
   registry.set(packs, [plain])
   registry.set(personas, [])
   registry.set(hats, [])
@@ -186,17 +186,35 @@ test("a draft lets go of what has left the library: the server would refuse the 
   assert.deepEqual(draft(SHORE), { products: { "card:aside": "off" }, narrator: null })
 })
 
-test("the narrator follows its role until the story takes a model or a template, and again after", () => {
+test("the narrator follows its role until the story takes a model or a template, and again after", async () => {
   start()
   at(SHORE, null)
   assert.deepEqual(registry.get(narration).model, pair("role"))
-  chooseNarrator({ model: pair("one") })
-  chooseNarrator({ hat: null })
+  await chooseNarrator({ model: pair("one") })
+  await chooseNarrator({ hat: null })
   assert.deepEqual(registry.get(narration).own, { model: pair("one"), hat: null })
   assert.equal(registry.get(narration).hat, undefined)
-  chooseNarrator({ model: undefined })
+  await chooseNarrator({ model: undefined })
   assert.deepEqual(draft(SHORE), { narrator: { hat: null } })
-  chooseNarrator({ hat: undefined })
+  await chooseNarrator({ hat: undefined })
   assert.deepEqual(registry.get(narration).own, {})
   assert.deepEqual(registry.get(narration).model, pair("role"))
+})
+
+test("chooseNarrator strips deleted hats or removed models before sending PATCH /stories/:id", async () => {
+  start()
+  const staleRow = makeStoryRow({
+    id: StoryId.make(1),
+    card: SHORE,
+    choices: {
+      ...defaultStoryChoices(cardOf(SHORE), harbour, null),
+      narrator: { model: pair("one"), hat: hat.id },
+    },
+  })
+  registry.set(stories, { current: StoryId.make(1), stories: [staleRow, row(2)] })
+  at(SHORE, 1)
+  // Hat is removed from library while the story row hasn't refreshed yet
+  registry.set(hats, [])
+  await chooseNarrator({ model: undefined })
+  assert.deepEqual(sent, [{ path: "/stories/1", change: { narrator: null } }])
 })

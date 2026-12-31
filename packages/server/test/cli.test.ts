@@ -275,6 +275,40 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       layer: { names: { user?: string } }
     }
     assert.equal(named.layer.names.user, "阿青")
+    // tavern story choices reads and updates per-story choices (pack, persona, narrator, names, plan)
+    const initialChoices = JSON.parse(await ok("story", "choices", String(story), "--json")) as {
+      id: number
+      choices: {
+        pack: string | null
+        persona: { kind: string; id?: string }
+        names: Record<string, string>
+        narrator?: { hat?: string | null }
+      }
+      plan: { stages: Record<string, unknown> }
+    }
+    assert.equal(initialChoices.id, story)
+    assert.ok(initialChoices.plan?.stages)
+    const patchedChoices = JSON.parse(
+      await ok(
+        "story",
+        "choices",
+        String(story),
+        "--persona",
+        "none",
+        "--hat",
+        "none",
+        "--name",
+        "rival=林深",
+        "--json",
+      ),
+    ) as typeof initialChoices
+    assert.deepEqual(patchedChoices.choices.persona, { kind: "none" })
+    assert.equal(patchedChoices.choices.narrator?.hat, null)
+    assert.deepEqual(patchedChoices.choices.names, { rival: "林深" })
+    const tsvChoices = await ok("story", "choices", String(story), "--name", "rival=")
+    assert.match(tsvChoices, /persona\tnone/)
+    assert.match(tsvChoices, /narrator\.hat\tnone/)
+    assert.doesNotMatch(tsvChoices, /name\.rival/)
     // Two processes on one directory: serve holds the library and says its address beside the lock; a command finds it
     // there, says it went through it, and its writes are the server's.
     const address = JSON.parse(readFileSync(join(dir, "tavern.db.address"), "utf8")) as { pid: number; url: string }

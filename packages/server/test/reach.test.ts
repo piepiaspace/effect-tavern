@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // One transport (wire.ts) and how a command finds its library (reach.ts, announce.ts). The terminal's operations
 // (cli-host.ts `host`) run against the handler called in-process, with no spawn and no port, and the same calls over a
 // real listener through the node bridge answer the same, refusals included. A turn streams incrementally both ways,
@@ -80,14 +80,19 @@ test("a command reaches its library in process or over a listener", async () => 
       await h.wearName(story, "阿青")
       await h.wearName(story, "阿青")
       assert.equal(lib.personas.list().filter((p) => p.name === "阿青").length, 1)
-      assert.equal(lib.personas.list().find((p) => p.name === "阿青")?.default, true)
+      assert.equal(lib.personas.list().find((p) => p.name === "阿青")?.default, undefined)
       await h.wearName(story, "阿紫")
       assert.equal(lib.personas.list().find((p) => p.name === "阿紫")?.default, undefined)
+      // Matching an existing persona with bio text by name selects it without creating a duplicate
+      lib.personas.put({ id: PersonaId.make("p-scholar"), name: "书生", text: "一介寒窗书生", default: false })
+      await h.wearName(story, "书生")
+      assert.equal(lib.personas.list().filter((p) => p.name === "书生").length, 1)
+      assert.deepEqual((await h.card(story)).choices.persona, { kind: "persona", id: "p-scholar" })
       await h.wearName(story, "阿青")
       assert.equal((await h.card(story)).layer.names.user, "阿青")
       assert.equal((await h.card(other)).layer.names.user, undefined)
       assert.equal((await h.card(story)).choices.names.user, undefined)
-      assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
+      assert.equal((await h.card(story)).choices.pack, lib.packs.list().find((p) => p.default)?.id ?? null)
       const events: CliEvent[] = []
       await h.submit(story, { kind: "advance", input: { text: "hello" } }, (e) => events.push(e))
       assert.ok(events.some((e) => e.kind === "delta"))

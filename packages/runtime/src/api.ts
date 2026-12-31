@@ -175,7 +175,7 @@ export const SecretUpdatePayload = Schema.Struct({
 export const TestProviderPayload = Schema.Struct({ model: Schema.optionalKey(ModelId) })
 export const ProxyPayload = Schema.NullOr(ProxySetting)
 /** A card's shelf tags (`PUT /cards/:id/local`); the server decodes it itself. */
-export const LocalMetadataPayload = Schema.Struct({
+export const LocalMetadataPayload = strictStruct({
   tags: LocalSchema.fields.tags,
 })
 export const ForkPayload = Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) })

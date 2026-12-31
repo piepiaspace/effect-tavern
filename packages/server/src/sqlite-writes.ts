@@ -23,7 +23,7 @@ import type { Schema } from "effect"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
 import { Refused } from "./errors.ts"
-import { agentStep, agentTarget, agentTargets } from "./sqlite-agents.ts"
+import { agentStep, agentTarget, agentTargets, unboundSteps } from "./sqlite-agents.ts"
 import { objects } from "./sqlite-view.ts"
 import { batch, rows, requireRow, run, type Step } from "./sqlite-batch.ts"
 import { gcCollectSteps, gcFinishSteps, draftHashes, type Row } from "./sqlite-queries.ts"
@@ -283,7 +283,14 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
         : (value as Record<string, unknown>)
     const { id: _id, name, ...rest } = whole
     const json = t.kind === "persona" ? JSON.stringify(rest["text"]) : JSON.stringify(rest)
-    return [run(`update ${t.kind} set name=?, json=? where id=?`, name as string, json, t.id)]
+    const extra =
+      t.kind === "provider"
+        ? unboundSteps(
+            t.id,
+            ((whole["models"] as readonly { id: string }[] | undefined) ?? []).map((m) => m.id),
+          )
+        : []
+    return [run(`update ${t.kind} set name=?, json=? where id=?`, name as string, json, t.id), ...extra]
   }
 
   return {

@@ -172,7 +172,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     // what the preview names is what a new story of the card is created with
     const storyPack = () => {
       const id = lib.stories.create(lamp)
-      return lib.stories.list().find((s) => s.id === id)!.pack
+      return lib.stories.list().find((s) => s.id === id)!.choices.pack
     }
     const starter = await preview(lamp)
     assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包" })

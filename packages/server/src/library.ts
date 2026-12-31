@@ -6,8 +6,6 @@ import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
 import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { resolveWork } from "@effect-tavern/runtime/src/agents/index.ts"
-import { withStoryNarrator } from "@effect-tavern/runtime/src/story-agents.ts"
 import { author } from "./author.ts"
 import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
@@ -141,7 +139,7 @@ export const library = ({
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   const decodeShelf = Schema.decodeUnknownSync(LocalMetadataPayload)
   const standingOverrides = (choices: StoryChoices) => {
-    const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
+    const effectiveAgents = conn.agentsFor(choices.narrator)
     return {
       agents: effectiveAgents,
       execution: conn.executionFor(effectiveAgents),
@@ -160,19 +158,10 @@ export const library = ({
     const p = fetchedPicks(r)
     const c = prepared.card
     const local = r.local ?? { id: "local", name: c.id, card: c.id }
-    const { choices, persona, rows } = resolveRows(c, c.id, r.story, p)
+    const { choices, rows } = resolveRows(c, c.id, r.story, p)
     const { meta, ...rest } = cardView(prepared, rows)
     const compiledViewScripts = compileViewScripts(prepared.views)
     const user = personaName(c.persona)
-    const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
-    const narrateSettings = resolveWork(effectiveAgents["builtin:narrator"], "narrate").settings
-    const narrator =
-      narrateSettings.model !== undefined || narrateSettings.hat !== undefined
-        ? {
-            ...(narrateSettings.model !== undefined && { model: narrateSettings.model }),
-            ...(narrateSettings.hat !== undefined && { hat: narrateSettings.hat }),
-          }
-        : undefined
     return {
       ...meta,
       ...rest,
@@ -181,8 +170,6 @@ export const library = ({
       ...(r.assets && { assets: r.assets }),
       local,
       choices,
-      pack: rows.pack?.id ?? null,
-      persona: persona?.id ?? null,
       own: {
         names: { ...namesOf(c.names), ...(user && { [USER_NAME]: user }) },
         theaters: (c.theaters ?? []).map(({ id, label, surface, on, trigger }) => ({
@@ -194,7 +181,6 @@ export const library = ({
         })),
       },
       cardPersonaLabel: personaLabel(c.persona) || undefined,
-      ...(narrator && { narrator }),
       ...(r.story && standing(r.story, rows, choices, r)),
     }
   }
@@ -213,7 +199,7 @@ export const library = ({
     const store = data.store<Logged>(id, logbook.traceLost)
     const upstream = `${epoch}-${id}`
     const readStory = storyRows(cardId, id)
-    const storyAgents = () => withStoryNarrator(conn.agents(), readStory().choices.narrator)
+    const storyAgents = () => conn.agentsFor(readStory().choices.narrator)
     const session = makeSession({
       // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
@@ -236,18 +222,11 @@ export const library = ({
       freezeRun: () => {
         const { rows, choices } = readStory()
         const prepared = cards.prepared(cardId)
-        const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
-        const frozen = conn.freeze(effectiveAgents, upstream)
+        const frozen = conn.freeze(choices.narrator, upstream)
         return {
           prepared,
           rows,
-          agents: frozen.agents,
-          model: frozen.model,
-          route: frozen.route,
-          hat: frozen.hat,
-          decision: frozen.decision,
-          budget: frozen.budget,
-          execution: frozen.execution,
+          ...frozen,
         }
       },
       revision: clocks.of(id),

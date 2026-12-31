@@ -21,12 +21,20 @@ export interface StoryHead {
   title: string | null
   cardTitle: string
 }
-export const decodeStoredChoices = (raw: unknown, pack: PackId | null): StoryChoices => {
+export const decodeStoredChoices = (raw: unknown, pack: PackId | null, personaCol?: PersonaId | null): StoryChoices => {
   const parsed = raw == null ? {} : (JSON.parse(raw as string) as Partial<StoryChoices>)
   const narrator = normalizeNarratorChoice(parsed.narrator)
+  const persona =
+    personaCol !== undefined
+      ? personaCol !== null
+        ? ({ kind: "persona", id: personaCol } as const)
+        : parsed.persona?.kind === "card"
+          ? ({ kind: "card" } as const)
+          : ({ kind: "none" } as const)
+      : (parsed.persona ?? { kind: "none" })
   return {
     pack,
-    persona: parsed.persona ?? { kind: "none" },
+    persona,
     names: parsed.names ?? {},
     palette: parsed.palette ?? {},
     products: parsed.products ?? {},
@@ -35,12 +43,13 @@ export const decodeStoredChoices = (raw: unknown, pack: PackId | null): StoryCho
 }
 export const storyHead = (r: Row): StoryHead => {
   const pack = r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true })
+  const persona = r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true })
   return {
     id: StoryId.make(Number(r["id"])),
     card: CardId.make(r["card"] as string, { disableChecks: true }),
-    persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+    persona,
     pack,
-    choices: decodeStoredChoices(r["choices"], pack),
+    choices: decodeStoredChoices(r["choices"], pack, persona),
     title: (r["title"] as string | null) ?? null,
     cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
   }
@@ -48,15 +57,14 @@ export const storyHead = (r: Row): StoryHead => {
 /** A row of the story listing (sqlite-queries.ts `STORY_LIST`). */
 export const storyRow = (r: Row): StoredStory => {
   const pack = r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true })
+  const persona = r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true })
   return {
     kind: "story",
     id: StoryId.make(Number(r["id"])),
     card: CardId.make(r["card"] as string, { disableChecks: true }),
     title: (r["title"] as string | null) ?? null,
     starred: r["starred"] === 1,
-    persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
-    pack,
-    choices: decodeStoredChoices(r["choices"], pack),
+    choices: decodeStoredChoices(r["choices"], pack, persona),
     updated: r["updated"] as number,
     turns: r["turns"] as number,
     last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
@@ -76,30 +84,26 @@ export const packRow = (r: Row): Layer => ({
 export interface PickRows {
   /** The story asked for; none when none was asked or it is not here. */
   story?: StoryHead
-  /** The player's row on the card as library.ts reads it; none when it has none. */
-  local?: Local
   defaults: { pack: PackId | null; persona: PersonaId | null }
-  /** Every pack and persona the story, the local row or the defaults name. */
+  /** Every pack and persona the story or the defaults name. */
   packs: readonly Layer[]
   personas: readonly Persona[]
 }
 
-/** The pick rows for a card (and optionally a story) in one batch: local row, install defaults, candidate packs and
+/** The pick rows for a card (and optionally a story) in one batch: install defaults, candidate packs and
  *  personas, and the story's head row when `storyId` is given. Read at a top-level boundary only. */
 export function pickRows(
   db: BatchDatabase,
   {
-    cardId,
     storyId,
     packId,
     personaId,
-  }: { cardId: CardId; storyId?: StoryId; packId?: PackId | null; personaId?: PersonaId | null },
+  }: { cardId?: CardId; storyId?: StoryId; packId?: PackId | null; personaId?: PersonaId | null },
 ): PickRows {
   const story = storyId ?? null
   const pack = packId ?? null
   const persona = personaId ?? null
   const steps = [
-    rows("select json as local from local where card=?1", cardId),
     rows(
       "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
     ),
@@ -117,13 +121,11 @@ export function pickRows(
     ),
     ...(storyId !== undefined ? [rows(STORY_ROW, storyId)] : []),
   ]
-  const [localRows, defaultRows, packRows, personaRows, storyRows] = readBatch(db, steps).map(objects)
-  const l = localRows[0]
+  const [defaultRows, packRows, personaRows, storyRows] = readBatch(db, steps).map(objects)
   const d = defaultRows[0]
   const s = storyRows?.[0]
   return {
     ...(s && { story: storyHead(s) }),
-    ...(l?.["local"] != null && { local: JSON.parse(l["local"] as string) as Local }),
     defaults: {
       pack: d["pack"] == null ? null : PackId.make(d["pack"] as string, { disableChecks: true }),
       persona: d["persona"] == null ? null : PersonaId.make(d["persona"] as string, { disableChecks: true }),
@@ -137,6 +139,8 @@ export interface ViewRows extends PickRows {
   /** The card (the story's, else the one asked for); none when it is not on the shelf. `json` only for a card not
    *  among `held`. */
   card?: { id: CardId; origin: Origin; json?: string }
+  /** The player's row on the card as library.ts reads it; none when it has none. */
+  local?: Local
   /** The card's bundle files: bundle path to the host path serving its bytes; none when it has none. */
   assets?: Readonly<Record<string, string>>
   budget: WindowSetting | undefined

@@ -166,33 +166,57 @@ export const narration = Atom.make(
   { equals: sameValue },
 )
 
-/** A card's draft with a change made to it. A palette or a pack's output is picked off the pack in force, so the draft
- *  names that pack from then on; another pack lets go of what was picked off the last. */
-const drafted = (draft: StoryChoicesDraft, change: StoryChoicesDraft, now: StoryChoices): StoryChoicesDraft => {
-  const moved = change.pack !== undefined && change.pack !== now.pack
-  const picked = !!change.palette || Object.keys(change.products ?? {}).some((key) => !isCardChoice(key))
-  const { palette, products, ...rest } = draft
-  const tags = { ...(moved ? undefined : palette), ...change.palette }
-  const kept = Object.entries(products ?? {}).filter(([key]) => !moved || isCardChoice(key))
-  const modes = { ...Object.fromEntries(kept), ...change.products }
+/** Applies `change` to a card's draft through `changeChoices` so draft and story choices share one semantic reducer. */
+const applyDraft = (
+  draft: StoryChoicesDraft,
+  change: StoryChoicesDraft,
+  now: StoryChoices,
+  own: CardView["own"],
+  library: readonly Layer[],
+): StoryChoicesDraft => {
+  const nextPack = change.pack === undefined ? undefined : library.find((p) => p.id === change.pack)
+  const next = changeChoices(now, change, own, nextPack)
+  const moved = next.pack !== now.pack
+  const pinnedPack =
+    draft.pack !== undefined ||
+    change.pack !== undefined ||
+    change.palette !== undefined ||
+    Object.keys(change.products ?? {}).some((key) => !isCardChoice(key))
+  const paletteKeys = new Set([
+    ...(moved ? [] : Object.keys(draft.palette ?? {})),
+    ...Object.keys(change.palette ?? {}),
+  ])
+  const palette = Object.fromEntries(
+    [...paletteKeys]
+      .filter((key) => Object.hasOwn(next.palette, key))
+      .map((key) => [key, next.palette[key as keyof StoryChoices["palette"]]]),
+  )
+  const productKeys = new Set([
+    ...Object.keys(draft.products ?? {}).filter((key) => !moved || isCardChoice(key)),
+    ...Object.keys(change.products ?? {}),
+  ])
+  const products = Object.fromEntries(
+    [...productKeys].filter((key) => Object.hasOwn(next.products, key)).map((key) => [key, next.products[key]]),
+  )
   return {
-    ...rest,
-    ...(picked && { pack: now.pack }),
-    ...change,
-    ...(Object.keys(tags).length && { palette: tags }),
-    ...(Object.keys(modes).length && { products: modes }),
+    ...(pinnedPack && { pack: next.pack }),
+    ...((draft.persona !== undefined || change.persona !== undefined) && { persona: next.persona }),
+    ...((draft.names !== undefined || change.names !== undefined) && { names: next.names }),
+    ...(Object.keys(palette).length && { palette }),
+    ...(Object.keys(products).length && { products }),
+    ...((draft.narrator !== undefined || change.narrator !== undefined) && { narrator: next.narrator ?? null }),
   }
 }
 /** Changes what is played: this story, or this card's next one, and nothing else. */
 export const choose = async (change: StoryChoicesDraft): Promise<void> => {
   const now = registry.get(play)
-  if (!now) return
+  const view = registry.get(card)
+  if (!now || !view || view.id !== now.card) return
   const { story } = now
-  if (story === null)
-    return registry.update(drafts, (all) => ({
-      ...all,
-      [now.card]: drafted(draftOf(now.card) ?? {}, change, now.choices),
-    }))
+  if (story === null) {
+    const next = applyDraft(draftIn(registry.get, now.card) ?? {}, change, now.choices, view.own, registry.get(packs))
+    return registry.update(drafts, (all) => ({ ...all, [now.card]: next }))
+  }
   registry.update(unsaved, (all) => ({ ...all, [story]: [...(all[story] ?? []), change] }))
   const answered = () =>
     registry.update(unsaved, (all) => ({ ...all, [story]: (all[story] ?? []).filter((c) => c !== change) }))
@@ -201,10 +225,11 @@ export const choose = async (change: StoryChoicesDraft): Promise<void> => {
 /** The narrator's model or template, here alone; undefined follows the role again. */
 export const chooseNarrator = (change: {
   readonly [K in keyof StoryNarratorChoice]: StoryNarratorChoice[K] | undefined
-}): void => {
-  const next = { ...registry.get(narration).own, ...change }
+}): Promise<void> => {
+  const own = registry.get(live)({ narrator: registry.get(narration).own }).narrator ?? {}
+  const next = { ...own, ...change }
   const { model, hat } = next
-  void choose({
+  return choose({
     narrator:
       normalizeNarratorChoice({ ...(model !== undefined && { model }), ...(hat !== undefined && { hat }) }) ?? null,
   })

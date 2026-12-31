@@ -484,3 +484,39 @@ test("runtime: declining record, settled or in flight, moves the storybook on th
   assert.notEqual(t2.id, t1)
   assert.deepEqual([t2.stages?.record?.status, t2.record, t2.activeKnots], ["skipped", undefined, ["road"]])
 })
+
+test("runtime: Card.pipeline.offstage: false stops background motifs/dream without blocking in-turn storybook cue diverts (P1-4)", async () => {
+  const asked: string[][] = []
+  let dreamCalls = 0
+  let motifsCalls = 0
+  const s = makeSession({
+    card: { ...chat, lore: [], storybook: validBook, pipeline: { offstage: false } },
+    rows: () => ({}),
+    decision: cueDecision(asked, () => 0.95),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "narrate") return { text: "你收起密信，推开山门步入夜色。" }
+        if (doc.phase === "record") return submit(doc, { state: {}, events: [] })
+        if (doc.phase === "direct") {
+          dreamCalls++
+          motifsCalls++
+        }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = laid(s, { text: "开局。" }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "收下密信离开山门。" } })))
+  const t1 = s.log.head!
+  // In-turn storybook cue still evaluated and advanced opening → road even with offstage: false
+  assert.deepEqual(s.log.nodes.get(t1)?.activeKnots, ["road"])
+  assert.ok(asked.at(-1)!.some((q) => q.includes("主角收下密信并离开山门")))
+  // Background offstage jobs (motifs & dream) remain blocked by offstage: false
+  assert.equal(
+    s.prepareMotifs(t1, () => false),
+    undefined,
+  )
+  assert.equal(s.prepareDream(t1), undefined)
+  assert.equal(motifsCalls, 0)
+  assert.equal(dreamCalls, 0)
+})

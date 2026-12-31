@@ -10,6 +10,7 @@
 // nothing here waits for it.
 import { PALETTE_TAGS, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { HatId, PackId } from "@effect-tavern/runtime/src/ids.ts"
+import { USER_NAME } from "@effect-tavern/runtime/src/names.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { productChoiceKey, type ProductRunMode } from "@effect-tavern/runtime/src/theater.ts"
 import type { JSX } from "@solidjs/web"
@@ -26,7 +27,7 @@ import {
   staleHatOption,
   staleModelOption,
 } from "./connections.ts"
-import { dialogHandle, Drawer, Menu, Segment } from "./controls.tsx"
+import { dialogHandle, Drawer, Menu, Segment, TextInput } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close, Package, Probe, Settings, Stack } from "./icons.tsx"
@@ -49,6 +50,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { Sheet } from "./sheet.tsx"
 import { personaLine } from "./stories.ts"
 import { Tip } from "./tooltip.tsx"
+import { createTyped } from "./typed.ts"
 import { wide } from "./viewport.ts"
 
 interface Handle {
@@ -204,6 +206,68 @@ const PaletteRail = (props: { tag: PaletteTag; entries: readonly { id: string; t
   )
 }
 
+/** One custom placeholder override for this story (blank clears the override). */
+const NameRow = (props: { nameKey: string }) => {
+  const play = read(playAtom)
+  const view = read(cardAtom)
+  const field = createTyped({
+    record: () => `${play()?.card ?? ""}:${play()?.story ?? "draft"}:${props.nameKey}`,
+    saved: () => play()?.choices.names[props.nameKey] ?? "",
+    write: async (text) => {
+      const now = play()
+      if (!now) return
+      const trimmed = text.trim()
+      const { [props.nameKey]: _prev, ...rest } = now.choices.names
+      const next = trimmed ? { ...rest, [props.nameKey]: trimmed } : rest
+      if (!sameValue(next, now.choices.names)) await choose({ names: next })
+    },
+  })
+  return (
+    <Line label={props.nameKey}>
+      <TextInput
+        class="w-full min-w-0"
+        enterkeyhint="done"
+        aria-label={`${t("packs.names")} · ${props.nameKey}`}
+        placeholder={play()?.pack?.names?.[props.nameKey] ?? view()?.own.names[props.nameKey]}
+        value={field.text()}
+        onInput={field.onInput}
+        onChange={field.onChange}
+        onBlur={field.onBlur}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+            e.preventDefault()
+            e.currentTarget.blur()
+          }
+        }}
+      />
+    </Line>
+  )
+}
+
+const NamesSection = () => {
+  const play = read(playAtom)
+  const view = read(cardAtom)
+  const keys = createMemo(
+    () => {
+      const now = play()
+      const v = view()
+      if (!now || !v) return []
+      return [...new Set([...v.layer.holes, ...Object.keys(now.choices.names)])].filter((k) => k !== USER_NAME)
+    },
+    { equals: sameValue },
+  )
+  return (
+    <Show when={keys().length}>
+      <section class={group} aria-label={t("packs.names")}>
+        <h4 class={heading}>{t("packs.names")}</h4>
+        <For each={keys()} keyed={(k) => k}>
+          {(key) => <NameRow nameKey={key()} />}
+        </For>
+      </section>
+    </Show>
+  )
+}
+
 const Outputs = () => {
   const outputs = read(outputsAtom)
   const modes = (): { value: ProductRunMode; label: string }[] => [
@@ -307,6 +371,7 @@ const Body = (props: { leave: (go: () => void) => void }) => {
               </For>
             </section>
           </Show>
+          <NamesSection />
           <Outputs />
         </div>
       )}

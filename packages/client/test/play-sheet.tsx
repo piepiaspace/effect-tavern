@@ -318,6 +318,44 @@ const run = async () => {
   await quiet()
 
   // the outputs: the card's and the pack's
+  check(
+    !sheet()?.querySelector(`section[aria-label="${t("packs.names")}"]`),
+    "cards without custom placeholders show no names section",
+  )
+  // when choices.names or holes carry a custom key, PlaySheet shows an input for it and commits via PATCH /stories/:id
+  const beforeNames = rows
+  rows = rows.map((r) => (r.id === 10 ? { ...r, choices: { ...r.choices, names: { rival: "旧敌" } } } : r))
+  registry.set(stories, listing())
+  await quiet()
+  const rivalInput = sheet()?.querySelector<HTMLInputElement>(`input[aria-label="${t("packs.names")} · rival"]`)
+  check(rivalInput && rivalInput.value === "旧敌", `custom name input shows saved value: ${rivalInput?.value}`)
+  await asks(
+    { names: { rival: "林深" } },
+    () => {
+      if (!rivalInput) return
+      rivalInput.focus()
+      rivalInput.value = "林深"
+      rivalInput.dispatchEvent(new InputEvent("input", { bubbles: true }))
+      rivalInput.dispatchEvent(new Event("change", { bubbles: true }))
+    },
+    "custom name override",
+  )
+  await asks(
+    { names: {} },
+    () => {
+      const inp = sheet()?.querySelector<HTMLInputElement>(`input[aria-label="${t("packs.names")} · rival"]`)
+      if (!inp) return
+      inp.focus()
+      inp.value = ""
+      inp.dispatchEvent(new InputEvent("input", { bubbles: true }))
+      inp.dispatchEvent(new Event("change", { bubbles: true }))
+    },
+    "clearing custom name override",
+  )
+  rows = beforeNames
+  registry.set(stories, listing())
+  await quiet()
+
   await asks({ products: { "card:aside": "manual" } }, () => acts("旁白", "setValue", "manual"), "the card's output")
   await asks({ products: { "harbour:letters": "off" } }, () => acts("来信", "setValue", "off"), "the pack's output")
 

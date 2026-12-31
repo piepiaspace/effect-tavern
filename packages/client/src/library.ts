@@ -14,7 +14,7 @@ import type { CardRow as ShelfCard, DepotRow, Persona, StoryRow } from "@effect-
 import * as Atom from "./atom.ts"
 
 /** The library (GET /stories, /personas, /cards/<id>/local): every card's stories and which is open (a story is one root's tree),
- *  the player's personas, and each card's local row (new-story pack and persona preferences, tags, names). Read at open. */
+ *  the player's personas, and each card's local row (shelf tags). Read at open. */
 /** `current` is none on an empty library: the client is on the first card's page, no story yet. */
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,

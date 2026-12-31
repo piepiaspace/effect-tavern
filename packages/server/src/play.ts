@@ -1,6 +1,6 @@
 import { NodeId, RunId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Schema } from "effect"
-import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
+import { isComposerTheater, isTheaterEnabled } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
 import { decodeCommand, type WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { InvalidRequest } from "./errors.ts"
@@ -96,7 +96,8 @@ export const play = async (
   const [initialTimeline, view] = await Promise.all([host.timeline(story), host.card(story)])
   let head = initialTimeline.head
   // a terminal draws no view: where every composer theater is a view's own, the first is offered all the same
-  const offered = view.layer.composerSlot ?? view.layer.theaters.find((t) => t.on !== false && isComposerTheater(t))?.id
+  const offered =
+    view.layer.composerSlot ?? view.layer.theaters.find((t) => isTheaterEnabled(t) && isComposerTheater(t))?.id
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
     if (options.jsonl) out(JSON.stringify(event))

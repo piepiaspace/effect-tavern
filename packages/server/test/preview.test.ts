@@ -122,17 +122,22 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       narrate: { tail: [{ role: "user", text: "SAVED-HAT-TAIL" }] },
     })
     lib.agents.set("builtin:narrator", { works: { narrate: { model, hat: HatId.make("saved-hat") } } })
-    lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。" })
+    lib.personas.put({ id: PersonaId.make("p-default"), name: "默认角色", text: "你是默认角色。" })
+    lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。", default: false })
     lib.packs.put({
       id: "tone-pack",
       name: "文风包",
       default: true,
       entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
-    lib.locals.write(lifeOfPi.id, { persona: "p-hero" })
+    assert.throws(() => lib.locals.write(lifeOfPi.id, { persona: "p-hero" }))
 
     const withSavedHat = (await (
-      await postPreview({ facet: "card", cardId: lifeOfPi.id })
+      await postPreview({
+        facet: "card",
+        cardId: lifeOfPi.id,
+        choices: { persona: { kind: "persona", id: PersonaId.make("p-hero") } },
+      })
     ).json()) as PreviewNarrateResult
     assert.equal(withSavedHat.connection.routingSource, "default")
     assert.equal(withSavedHat.connection.hatId, "saved-hat")

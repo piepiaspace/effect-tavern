@@ -19,14 +19,3 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
   }
   return true
 }
-
-/** The same rows switched on, read against flags taken earlier: a fixed card is edited in place. */
-export const sameFlags = (
-  a: readonly (boolean | undefined)[] | undefined,
-  b: readonly { on?: boolean }[] | undefined,
-) => {
-  if (!a) return !b
-  if (!b || a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i].on) return false
-  return true
-}

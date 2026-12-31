@@ -62,7 +62,9 @@ test("PATCH /stories/:id writes one story's metadata and choices and answers its
     [
       { pack: "kit" },
       (s: StoryRow) =>
-        s.pack === "kit" && s.choices.palette.perspective === "pov.third" && s.choices.products["kit:aside"] === "auto",
+        s.choices.pack === "kit" &&
+        s.choices.palette.perspective === "pov.third" &&
+        s.choices.products["kit:aside"] === "auto",
     ],
     [{ palette: { perspective: "pov.first" } }, (s: StoryRow) => s.choices.palette.perspective === "pov.first"],
     [{ palette: { perspective: null } }, (s: StoryRow) => s.choices.palette.perspective === null],
@@ -70,10 +72,10 @@ test("PATCH /stories/:id writes one story's metadata and choices and answers its
     [{ names: { char: "船老大" } }, (s: StoryRow) => s.choices.names["char"] === "船老大"],
     [
       { persona: { kind: "persona", id: "monk" } },
-      (s: StoryRow) => s.persona === "monk" && s.choices.persona.kind === "persona",
+      (s: StoryRow) => s.choices.persona.kind === "persona" && s.choices.persona.id === "monk",
     ],
-    [{ persona: { kind: "none" } }, (s: StoryRow) => s.persona === null && s.choices.persona.kind === "none"],
-    [{ persona: { kind: "card" } }, (s: StoryRow) => s.persona === null && s.choices.persona.kind === "card"],
+    [{ persona: { kind: "none" } }, (s: StoryRow) => s.choices.persona.kind === "none"],
+    [{ persona: { kind: "card" } }, (s: StoryRow) => s.choices.persona.kind === "card"],
     [
       { narrator: { model: { provider: "p1", model: "m1" }, hat: "h1" } },
       (s: StoryRow) => s.choices.narrator?.model?.model === "m1" && s.choices.narrator?.hat === "h1",
@@ -83,7 +85,7 @@ test("PATCH /stories/:id writes one story's metadata and choices and answers its
       (s: StoryRow) => s.choices.narrator?.model === undefined && s.choices.narrator?.hat === null,
     ],
     [{ narrator: null }, (s: StoryRow) => s.choices.narrator === undefined],
-    [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.pack === null],
+    [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.choices.pack === null],
   ] as const) {
     listed.length = 0
     const r = await send("PATCH", `/stories/${story}`, body)

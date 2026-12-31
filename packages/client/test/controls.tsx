@@ -238,7 +238,7 @@ registry.set(
   card,
   makeCardView({
     id: CardId.make("fixture"),
-    pack: PackId.make("p"),
+    choices: makeChoices({ pack: PackId.make("p") }),
     layer: {
       snippets: [
         { id: "continue", name: "继续", text: "继续", from: "card" },
@@ -253,7 +253,7 @@ registry.set(stories, {
     makeStoryRow({
       id: StoryId.make(1),
       card: CardId.make("fixture"),
-      pack: PackId.make("p"),
+      choices: makeChoices({ pack: PackId.make("p") }),
       updated: 0,
       turns: 2,
     }),
@@ -1291,8 +1291,6 @@ const run = async () => {
     ...projection,
     local: localRow,
     origin: { via: "file" },
-    pack: null,
-    persona: null,
     choices: makeChoices(),
     own: { names: {}, theaters: [] },
   })

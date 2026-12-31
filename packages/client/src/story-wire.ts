@@ -1,7 +1,7 @@
 import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import type { StorySync } from "@effect-tavern/runtime/src/projection.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
@@ -79,6 +79,24 @@ export const patchStoryStanding = (
     return "patched"
   }
   return "fallback"
+}
+/** Reconciles the open story's cached choices with a fresh story CardView so deleted assets never stay stale. */
+export const syncStoryChoices = (view: CardView, story?: StoryId): void => {
+  if (view.revision === undefined) return
+  const targetStory = story ?? registry.get(stories)?.current
+  if (targetStory == null) return
+  registry.update(stories, (prev) =>
+    prev
+      ? {
+          ...prev,
+          stories: prev.stories.map((s) =>
+            s.id === targetStory && s.card === view.id && !sameValue(s.choices, view.choices)
+              ? { ...s, choices: view.choices }
+              : s,
+          ),
+        }
+      : prev,
+  )
 }
 export const fetchStories = async (): Promise<void> => acceptListing(await req("GET /stories"))
 export const postAction = (action: WireCommand, story?: StoryId, signal?: AbortSignal): Promise<Response> =>

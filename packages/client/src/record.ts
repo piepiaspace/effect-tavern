@@ -20,7 +20,13 @@ import {
   type CompiledState,
   type ResolvedNode,
 } from "@effect-tavern/runtime/src/state.ts"
-import { isComposerTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import {
+  isComposerTheater,
+  isTheaterEnabled,
+  type Catalog,
+  type ProductRunMode,
+  type Theater,
+} from "@effect-tavern/runtime/src/theater.ts"
 import { countEffectiveIllustrations, illustrationTheaterIds } from "./illustrations.ts"
 import type { Media } from "./media.ts"
 import { t } from "./i18n.ts"
@@ -128,7 +134,9 @@ export const fields = (
 export const fieldChanged = (node: Node): boolean => node.changeSummary.patches > 0
 
 /** Theater presentation declarations carried by the card view. */
-export type Declared = Pick<Theater, "id" | "label" | "schema" | "on" | "trigger" | "surface">
+export type Declared = Pick<Theater, "id" | "label" | "schema" | "on" | "trigger" | "surface"> & {
+  readonly mode?: ProductRunMode
+}
 
 /** A card's 小剧场: its theaters drawn on the page, not the ones offered above the input box. */
 export const theater = <P extends Declared>(theaters: readonly P[]): P[] =>
@@ -162,8 +170,8 @@ export const demandable = (
   return layer.theaters
     .filter((p) => {
       if (isComposerTheater(p))
-        return (slot !== undefined && p.id === slot) || (Boolean(consumedIds?.has(p.id)) && p.on !== false)
-      if (p.on === false) return false
+        return (slot !== undefined && p.id === slot) || (Boolean(consumedIds?.has(p.id)) && isTheaterEnabled(p))
+      if (!isTheaterEnabled(p)) return false
       if (illustIds.has(p.id)) {
         return countEffectiveIllustrations(p, { prose: node.prose ?? "", theater: node.theater }, catalogs) === 0
       }

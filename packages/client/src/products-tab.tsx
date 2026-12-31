@@ -50,6 +50,10 @@ interface EditingProduct extends ProductEditDraft {
 }
 
 /** A card's output that reads the state waits for it automatically. */
+const stateReadReasons = (d: EditingProduct) =>
+  theaterStateReads({ ...d.source?.held, text: d.text })
+    .map((r) => (r === "when" || r === "x-catalog" ? r : "{{state.*}}"))
+    .join(" · ")
 const readsState = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text }).length > 0
 const phaseOf = (d: EditingProduct): TheaterInputPhase => (readsState(d) ? "postState" : d.inputPhase)
 
@@ -126,7 +130,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
       mode: productMode(p),
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
-      inputPhase: theaterInputPhase(p),
+      inputPhase: theaterStateReads(p).length > 0 ? "scene" : theaterInputPhase(p),
       on: p.on !== false,
       ...(wiring && { source: { kind: productKind(p), held: wiring } }),
       ...(card &&
@@ -383,6 +387,29 @@ export const ProductsTab = (props: ProductsTabProps) => {
                       value={d().judge ?? ""}
                       onValueChange={(judge) => setEditing({ ...d(), judge })}
                     />
+                  </Field>
+                </Show>
+                <Show when={props.source === "card" && (fields().length > 0 || state() !== undefined)}>
+                  <Field label={t("packs.afterState")}>
+                    <div class="flex items-center gap-2 min-h-control">
+                      <Switch
+                        label={t("packs.afterState")}
+                        on={phaseOf(d()) === "postState"}
+                        disabled={readsState(d())}
+                        onFlip={() =>
+                          setEditing((prev) =>
+                            prev
+                              ? { ...prev, inputPhase: prev.inputPhase === "postState" ? "scene" : "postState" }
+                              : prev,
+                          )
+                        }
+                      />
+                      <Show when={readsState(d())}>
+                        <span class="text-footnote text-ink-2">
+                          {t("packs.readsState", { reasons: stateReadReasons(d()) })}
+                        </span>
+                      </Show>
+                    </div>
                   </Field>
                 </Show>
                 <Field label={t("packs.prompt")} for="product-prompt">

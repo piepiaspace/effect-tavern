@@ -1455,6 +1455,7 @@ const en: Dict = {
     trigger: "Trigger",
     judge: "Trigger criterion",
     afterState: "After state settles",
+    readsState: "Auto · {reasons}",
     onDemand: "On demand",
     everyTurn: "Every turn",
     manual: "Manual",

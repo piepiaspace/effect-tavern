@@ -967,7 +967,22 @@ const run = async () => {
   )
   await rekind("writing.kindComposer")
 
-  // inputPhase is derived automatically on save when the theater reads state
+  // inputPhase is derived automatically on save when the theater reads state, and can be explicitly toggled on a stateful card without a sticky ratchet
+  await openOutput("接下来")
+  // Explicit postState opt-in on a plain-prose theater
+  await act({ ref: t("packs.afterState"), action: "toggle" }, { ref: t("common.save"), action: "press" })
+  await settled()
+  check(
+    made3()?.inputPhase === "postState",
+    `explicit postState toggle saves inputPhase: postState: ${JSON.stringify(made3())}`,
+  )
+  // Explicit opt-out back to scene
+  await openOutput("接下来")
+  await act({ ref: t("packs.afterState"), action: "toggle" }, { ref: t("common.save"), action: "press" })
+  await settled()
+  check(!made3()?.inputPhase, `toggling postState off returns to scene: ${JSON.stringify(made3())}`)
+
+  // Adding a state placeholder automatically locks postState, and removing it returns to scene (no sticky ratchet)
   await openOutput("接下来")
   const prompt = (words: string) => act({ ref: t("packs.prompt"), action: "setValue", args: [words] })
   await prompt("潮位 {{state.warmth}}，给出三条行动。")
@@ -980,6 +995,14 @@ const run = async () => {
   check(
     outputRow(ownId).includes(flat(t("packs.afterState"))),
     `its row says it waits for the state: ${outputRow(ownId)}`,
+  )
+  await openOutput("接下来")
+  await prompt("给出三条行动。")
+  await act({ ref: t("common.save"), action: "press" })
+  await settled()
+  check(
+    !made3()?.inputPhase,
+    `removing the state placeholder releases postState without a sticky ratchet: ${JSON.stringify(made3())}`,
   )
   await openOutput("接下来")
   check(!sources().length, "a plain output shows no source")
