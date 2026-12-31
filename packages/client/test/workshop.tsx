@@ -272,6 +272,14 @@ const run = async () => {
       openingsHost.querySelectorAll('[aria-roledescription="slide"]').length === 2,
     "opening pages use the named ui-sdk carousel",
   )
+  const dots = [...openingsHost.querySelectorAll<HTMLButtonElement>(".carousel-dot")]
+  const dotBoxes = dots.map((dot) => dot.getBoundingClientRect())
+  check(
+    dots.length === 2 &&
+      dotBoxes.every((b) => b.width >= 24 && b.height >= 24) &&
+      dotBoxes[1].left >= dotBoxes[0].right - 0.5,
+    `carousel dots measure >=24x24px without overlap: ${dotBoxes.map((b) => `${b.width}x${b.height}@${b.left}`).join(", ")}`,
+  )
   openingsHost.querySelector<HTMLButtonElement>('[aria-label="下一页"]')?.click()
   check(
     await until(() => openingsHost.querySelector(".workshop-openings-pager span")?.textContent === "2 / 2"),

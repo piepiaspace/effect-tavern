@@ -131,8 +131,6 @@
       }
     }
     .icon.sm {
-      width: 18px;
-      height: 18px;
       flex: none;
       &[hidden] {
         display: none;

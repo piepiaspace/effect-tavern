@@ -206,6 +206,8 @@ const run = async () => {
     const bar = sound.parentElement!.getBoundingClientRect()
     check(bar.height < 26, `the bar around them is as tall as before: ${bar.height}`)
     const reach = coarse ? sound : null
+    check(hit(a.left + 10, a.top - 1) === sound, "1px above the sound toggle meets 24px baseline target")
+    check(hit(a.left + 10, a.bottom + 1) === sound, "1px under the sound toggle meets 24px baseline target")
     check(hit(a.left + 10, a.top - 10) === reach, `10px above the sound toggle: ${named(hit(a.left + 10, a.top - 10))}`)
     check(hit(a.left + 10, a.bottom + 10) === reach, "10px under the sound toggle")
     check(hit(b.right + 10, b.top + 10) === (coarse ? motion : null), "10px right of the motion toggle")
@@ -217,6 +219,9 @@ const run = async () => {
   if (idx) {
     const r = idx.getBoundingClientRect()
     const midX = r.left + r.width / 2
+    const midY = (r.top + r.bottom) / 2
+    check(hitIndex(midX, midY - 11) === idx, "top edge of 24px baseline target hits the index counter")
+    check(hitIndex(midX, midY + 11) === idx, "bottom edge of 24px baseline target hits the index counter")
     check(hitIndex(midX, r.top - 10) === (coarse ? idx : null), "10px above the index counter")
     check(hitIndex(midX, r.bottom + 10) === (coarse ? idx : null), "10px under the index counter")
   } else check(false, "the home mechanism has its index counter")
@@ -312,7 +317,7 @@ const run = async () => {
       check(!there || c.contains(there), `${name}: the left edge of chip ${i} is ${named(there)}`)
     }
     // each × answers a point beside its drawn face, inside its own chip (to its right, above, below), where no
-    // neighbour is; a mouse hits the face alone
+    // neighbour is, on both fine (24px baseline) and coarse pointers
     for (const c of chips) {
       const del = c.querySelector(".del")!
       const d = del.getBoundingClientRect()
@@ -324,7 +329,7 @@ const run = async () => {
         ["below", d.left + d.width / 2, (d.bottom + r.bottom) / 2],
       ] as const)
         check(
-          (owner(x, y) === del) === coarse,
+          owner(x, y) === del,
           `${name}: ${where} the × of "${del.getAttribute("aria-label")}": ${named(owner(x, y))}`,
         )
     }

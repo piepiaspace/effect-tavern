@@ -186,11 +186,11 @@ export const WorkshopOpenings = (props: {
                 </CarouselPrevious>
                 <div class="flex items-center gap-1">
                   <Show when={pages().length <= 7}>
-                    <CarouselIndicatorGroup class="flex items-center gap-1" aria-label={t("workshop.openings")}>
+                    <CarouselIndicatorGroup class="flex items-center" aria-label={t("workshop.openings")}>
                       <For each={pages()} keyed={(n) => n}>
                         {(n) => (
                           <CarouselIndicator
-                            class="page-dot"
+                            class="carousel-dot"
                             page={n() + 1}
                             aria-label={t("writing.pageStatus", { page: n() + 1, total: pages().length })}
                           />

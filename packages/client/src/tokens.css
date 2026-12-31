@@ -202,7 +202,7 @@
   --smooth-card: calc(var(--radius-card) * var(--smooth));
   --smooth-dialog: calc(var(--radius-dialog) * var(--smooth));
 
-  /* controls: one ruler, 24 / 32 / 40 / 48 */
+  /* controls: one ruler, 24 / 32 / 40 / 48; --control-sm is the 24px minimum pointer target floor (WCAG 2.2 SC 2.5.8 / C42) */
   --control: 32px;
   --control-sm: 24px;
   --control-key: 26px; /* a ghost action key: the turn's row, a bubble's keys, the stage keys */

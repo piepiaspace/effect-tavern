@@ -329,6 +329,9 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+:is(.inline-search, .inspect .search) .icon.sm:focus-visible {
+  outline-offset: -2px;
+}
 .field {
   width: 100%;
   padding: var(--space-2) var(--space-3);
@@ -874,17 +877,27 @@ p.warn {
   }
 }
 
-/* A pager's place among its pages: the one shown is drawn out. */
-.page-dot {
-  width: 6px;
-  height: 6px;
+/* A pager's place among its pages: a 24px target around the drawn pill, active one drawn out. */
+.carousel-dot {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-sm);
+  min-height: var(--control-sm);
   padding: 0;
   border-radius: var(--radius-pill);
-  background: var(--alpha-2);
-  transition:
-    width var(--dur-2) var(--ease),
-    background var(--dur-2) var(--ease);
-  &[aria-selected="true"] {
+  corner-shape: round;
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    corner-shape: round;
+    background: var(--alpha-2);
+    transition:
+      width var(--dur-2) var(--ease),
+      background var(--dur-2) var(--ease);
+  }
+  &[aria-selected="true"]::before {
     width: 16px;
     background: var(--primary);
   }
@@ -1164,7 +1177,29 @@ a[download].icon {
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
-/* Coarse-pointer 44px touch rings on ~20px controls (home toggles, tag ×) using z-index -1 within isolated rows (#226). */
+/* Baseline 24px minimum hit areas on compact controls (home toggles, tag ×) using z-index -1 within isolated rows;
+   coarse pointers expand further to 44px below (#226). */
+:is(.home-mech-bar, .workspace-tags, .tagman-chips) {
+  isolation: isolate;
+}
+.chip:has(> .del) {
+  pointer-events: none;
+  > * {
+    pointer-events: auto;
+  }
+}
+:is(.home-mech-index, .home-mech-toggle, .chip > .del) {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: min(0px, 50% - var(--control-sm) / 2);
+  }
+}
+.tagman-chips > .chip > .del::after {
+  inset: min(0px, 50% - var(--control) / 2) calc(-1 * var(--space-1));
+}
 @media (hover: hover) and (pointer: fine) {
   .btn:hover:not(:disabled) {
     background: var(--surface-3);
@@ -1222,29 +1257,14 @@ a[download].icon {
   .btn.sm:not(:has(+ :is(button, a)), :is(button, a) + *)::before {
     inset-inline: calc(-1 * var(--space-1));
   }
-  :is(.home-mech-bar, .workspace-tags, .tagman-chips) {
-    isolation: isolate;
-  }
-  .chip:has(> .del) {
-    pointer-events: none;
-    > * {
-      pointer-events: auto;
-    }
-  }
-  :is(.home-mech-index, .home-mech-toggle, .chip > .del) {
-    position: relative;
-    &::after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: min(0px, 50% - 22px);
-    }
+  :is(.home-mech-index, .home-mech-toggle, .chip > .del)::after {
+    inset: min(0px, 50% - 22px);
   }
   .tagman-chips > .chip > .del::after {
-    inset-block: calc(50% - 16px - var(--space-1));
+    inset: calc(50% - 16px - var(--space-1)) min(0px, 50% - 22px);
   }
   .workspace-tags > .chip > .del::after {
-    inset: calc(50% - 12px) calc(-1 * var(--space-1)) calc(50% - 12px) calc(-1 * var(--space-half));
+    inset: min(0px, 50% - var(--control-sm) / 2);
   }
 }
 

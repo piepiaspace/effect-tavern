@@ -720,5 +720,20 @@ const run = async () => {
     `a query opens the line it is in, not ${picked()}`,
   )
   check(line("lookup")?.querySelector(".hits")?.textContent === "1", "a line sums the matches under it")
+  const clearBtn = $<HTMLButtonElement>(".trace .search .icon.sm")
+  const clearSvg = clearBtn?.querySelector("svg")
+  if (clearBtn && clearSvg) {
+    const btnBox = clearBtn.getBoundingClientRect()
+    const svgBox = clearSvg.getBoundingClientRect()
+    check(
+      Math.abs(btnBox.width - 24) <= 0.5 &&
+        Math.abs(btnBox.height - 24) <= 0.5 &&
+        Math.abs(svgBox.width - 16) <= 0.5 &&
+        Math.abs(svgBox.height - 16) <= 0.5 &&
+        Math.abs((btnBox.left + btnBox.right) / 2 - (svgBox.left + svgBox.right) / 2) <= 1 &&
+        Math.abs((btnBox.top + btnBox.bottom) / 2 - (svgBox.top + svgBox.bottom) / 2) <= 1,
+      `inspector search clear button is 24x24px with centered 16px icon: btn=${btnBox.width}x${btnBox.height}, svg=${svgBox.width}x${svgBox.height}`,
+    )
+  } else check(false, "inspector search clear button is visible when search has a query")
 }
 if (location.hash !== "#look") fixture.run(run)

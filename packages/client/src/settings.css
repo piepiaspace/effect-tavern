@@ -418,8 +418,6 @@
   }
   .icon {
     flex: none;
-    width: 18px;
-    height: 18px;
     margin-inline-end: calc(-1 * var(--space-1));
     border-radius: var(--radius-sm);
     color: var(--ink-3);
