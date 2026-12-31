@@ -4,7 +4,7 @@
 // given up on, and so is a body still arriving after `WHOLE`; a body over the ceiling asked for is not read (`too-large`,
 // 413, for bytes; the caller's code for a card's text). What fails is `Refused` with the caller's code, never a hang.
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
-import { outbound } from "./proxy-host.ts"
+import { assertPublicTarget, outboundPublic } from "./proxy-host.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused } from "./shelf.ts"
 
@@ -12,6 +12,8 @@ import { Refused } from "./shelf.ts"
  *  the second, a host that says nothing is given up on by the first. */
 const ANSWER = 15_000
 const WHOLE = 120_000
+const MAX_REDIRECTS = 5
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308])
 export const remote = (location: string) => /^https:\/\//i.test(location)
 
 export interface HttpsOptions {
@@ -25,7 +27,7 @@ export interface HttpsOptions {
 export const readHttpsBytes = async (
   address: string | URL,
   {
-    fetch: io = outbound,
+    fetch: io = outboundPublic,
     code = "depot-unreadable",
     patience = { answer: ANSWER, whole: WHOLE },
     maxBytes,
@@ -43,16 +45,57 @@ export const readHttpsBytes = async (
     throw refuse(`${String(address)}: not an address`)
   }
   if (url.protocol !== "https:") throw refuse(`${url.href}: not an https address`)
+  try {
+    assertPublicTarget(url)
+  } catch (e) {
+    throw refuse(`${url.href}: ${e instanceof Error ? e.message : "blocked destination"}`)
+  }
   const gone = new AbortController()
   let timer = setTimeout(() => gone.abort(new Error("no answer")), patience.answer)
   try {
-    const res = await io(url, { redirect: "follow", signal: gone.signal })
+    let current = url
+    let res: Response
+    for (let hops = 0; ;) {
+      res = await io(current, { redirect: "manual", signal: gone.signal })
+      if (!REDIRECT_STATUS.has(res.status)) break
+      await res.body?.cancel().catch(() => {})
+      if (hops >= MAX_REDIRECTS) throw refuse(`${url.href}: too many redirects`)
+      const location = res.headers.get("location")
+      if (!location) throw refuse(`${current.href}: redirect without location`)
+      let next: URL
+      try {
+        next = new URL(location, current)
+      } catch {
+        throw refuse(`${current.href}: invalid redirect location`)
+      }
+      if (next.protocol !== "https:") throw refuse(`${url.href}: redirected off https`)
+      try {
+        assertPublicTarget(next)
+      } catch (e) {
+        throw refuse(`${url.href}: ${e instanceof Error ? e.message : "blocked destination"}`)
+      }
+      current = next
+      hops += 1
+    }
     clearTimeout(timer)
     timer = setTimeout(() => gone.abort(new Error("the answer took too long")), patience.whole)
-    if (res.url && !remote(res.url)) throw refuse(`${url.href}: redirected off https`)
-    if (missing && (res.status === 404 || res.status === 410)) throw (absent = missing(url))
-    if (!res.ok) throw refuse(`${url.href}: HTTP ${res.status}`)
-    if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge(url)
+    if (res.url) {
+      let finalUrl: URL
+      try {
+        finalUrl = new URL(res.url)
+      } catch {
+        throw refuse(`${url.href}: redirected off https`)
+      }
+      if (finalUrl.protocol !== "https:") throw refuse(`${url.href}: redirected off https`)
+      try {
+        assertPublicTarget(finalUrl)
+      } catch (e) {
+        throw refuse(`${url.href}: ${e instanceof Error ? e.message : "blocked destination"}`)
+      }
+    }
+    if (missing && (res.status === 404 || res.status === 410)) throw (absent = missing(current))
+    if (!res.ok) throw refuse(`${current.href}: HTTP ${res.status}`)
+    if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge(current)
     if (!res.body) return new Uint8Array(0)
     const reader = res.body.getReader()
     const chunks: Uint8Array[] = []
@@ -63,7 +106,7 @@ export const readHttpsBytes = async (
       size += value.byteLength
       if (size > maxBytes) {
         await reader.cancel().catch(() => {})
-        throw tooLarge(url)
+        throw tooLarge(current)
       }
       chunks.push(value)
     }

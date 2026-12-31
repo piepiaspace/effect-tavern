@@ -1,7 +1,85 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import { BlockList, connect, isIP, type Socket } from "node:net"
+import { lookup as dnsLookup } from "node:dns/promises"
+import { BlockList, connect, isIP, type LookupFunction, type Socket } from "node:net"
 import { Agent, Dispatcher, fetch as routedFetch, ProxyAgent, Socks5ProxyAgent } from "undici/index.js"
 import { lookupSystemProxyAsync } from "./system-proxy.ts"
+
+const blockedIpv4 = new BlockList()
+blockedIpv4.addSubnet("0.0.0.0", 8, "ipv4") // unspecified
+blockedIpv4.addSubnet("10.0.0.0", 8, "ipv4") // private (RFC 1918)
+blockedIpv4.addSubnet("100.64.0.0", 10, "ipv4") // carrier-grade NAT (RFC 6598)
+blockedIpv4.addSubnet("127.0.0.0", 8, "ipv4") // loopback
+blockedIpv4.addSubnet("169.254.0.0", 16, "ipv4") // link-local & cloud metadata
+blockedIpv4.addSubnet("172.16.0.0", 12, "ipv4") // private (RFC 1918)
+blockedIpv4.addSubnet("192.168.0.0", 16, "ipv4") // private (RFC 1918)
+blockedIpv4.addSubnet("224.0.0.0", 4, "ipv4") // multicast
+blockedIpv4.addSubnet("240.0.0.0", 4, "ipv4") // reserved / broadcast
+
+const blockedIpv6 = new BlockList()
+blockedIpv6.addAddress("::", "ipv6") // unspecified
+blockedIpv6.addAddress("::1", "ipv6") // loopback
+blockedIpv6.addSubnet("fc00::", 7, "ipv6") // unique local (RFC 4193)
+blockedIpv6.addSubnet("fe80::", 10, "ipv6") // link-local
+blockedIpv6.addSubnet("ff00::", 8, "ipv6") // multicast
+blockedIpv6.addSubnet("::ffff:0:0", 96, "ipv6") // IPv4-mapped IPv6
+
+function normalizeHost(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "")
+}
+
+function isBlockedAddress(ip: string): boolean {
+  const clean = ip.replace(/%.*$/, "")
+  const family = isIP(clean)
+  if (family === 4) return blockedIpv4.check(clean, "ipv4")
+  if (family === 6) return blockedIpv6.check(clean, "ipv6")
+  return false
+}
+
+export function assertPublicTarget(url: URL): void {
+  if (url.protocol !== "https:") throw new Error("not an https address")
+  if (url.username || url.password) throw new Error("embedded credentials are not allowed")
+  const host = normalizeHost(url.hostname)
+  if (!host || host === "localhost" || host.endsWith(".localhost")) throw new Error("blocked destination host")
+  if (isBlockedAddress(host)) throw new Error("blocked destination address")
+}
+
+async function lookupPublicAddresses(hostname: string) {
+  const host = normalizeHost(hostname)
+  if (!host || host === "localhost" || host.endsWith(".localhost")) throw new Error("blocked destination host")
+  const literalFamily = isIP(host)
+  if (literalFamily) {
+    if (isBlockedAddress(host)) throw new Error("blocked destination address")
+    return [{ address: host, family: literalFamily }]
+  }
+  const records = await dnsLookup(host, { all: true, verbatim: true })
+  if (records.length === 0) throw new Error("no address resolved")
+  if (records.some((r) => isBlockedAddress(r.address))) throw new Error("blocked destination address")
+  return records
+}
+
+const publicLookup: LookupFunction = (hostname, options, callback) => {
+  void lookupPublicAddresses(hostname).then(
+    (records) => {
+      const family = typeof options === "object" ? options.family : options
+      const filtered = family === 4 || family === 6 ? records.filter((r) => r.family === family) : records
+      if (filtered.length === 0) {
+        callback(new Error("no matching public address"), "")
+        return
+      }
+      if (typeof options === "object" && options.all) {
+        callback(null, filtered)
+      } else {
+        callback(null, filtered[0].address, filtered[0].family)
+      }
+    },
+    (err: unknown) => {
+      callback(err instanceof Error ? err : new Error(String(err)), "")
+    },
+  )
+}
 
 export function bypass(url: URL, exceptions: string) {
   const host = url.hostname.replace(/^\[|\]$/g, "")
@@ -98,6 +176,7 @@ const system = createSystemProxyResolver(lookupSystemProxyAsync)
 /** A silent connection is probed this often, so a NAT keeps it open while a model thinks and a dead peer is noticed. */
 const probing = { keepAliveInitialDelay: 30_000 }
 const direct = new Agent({ connect: probing })
+const directPublic = new Agent({ connect: { ...probing, lookup: publicLookup } })
 // Most installations use one HTTP proxy. Keep its connections warm; switching
 // proxies lets in-flight responses on the previous route finish.
 let httpProxy: { href: string; agent: ProxyAgent } | undefined
@@ -191,6 +270,7 @@ class Routes extends Dispatcher {
   constructor(
     readonly route: (target: URL) => Promise<string | false>,
     readonly signal?: AbortSignal | null,
+    readonly publicOnly = false,
   ) {
     super()
   }
@@ -199,9 +279,18 @@ class Routes extends Dispatcher {
     // caller's signal ends a request here, nothing else
     const options = { ...asked, headersTimeout: 0, bodyTimeout: 0 }
     const send = async () => {
-      const proxy = await this.route(new URL(options.path, options.origin))
+      const target = new URL(options.path, options.origin)
+      if (this.publicOnly) assertPublicTarget(target)
+      const proxy = await this.route(target)
       this.signal?.throwIfAborted()
-      if (!proxy) return direct.dispatch(options, handler)
+      if (!proxy) {
+        if (this.publicOnly) {
+          await lookupPublicAddresses(target.hostname)
+          this.signal?.throwIfAborted()
+          return directPublic.dispatch(options, handler)
+        }
+        return direct.dispatch(options, handler)
+      }
       const url = new URL(proxy.replace(/^socks(?:5h)?:\/\//i, "socks5://"))
       if (url.protocol !== "socks5:") return httpAgent(url).dispatch(options, handler)
       const entry = socksAgent(url)
@@ -223,9 +312,10 @@ export async function fetchVia(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   route: (url: URL) => Promise<string | false>,
+  publicOnly = false,
 ): Promise<Response> {
   const req = input instanceof Request ? input : undefined
-  const dispatcher = new Routes(route, init?.signal ?? req?.signal)
+  const dispatcher = new Routes(route, init?.signal ?? req?.signal, publicOnly)
   try {
     const res = await routedFetch(input instanceof Request ? input.url : input, {
       method: init?.method ?? req?.method,
@@ -249,3 +339,6 @@ export async function fetchVia(
 
 export const outbound = (input: RequestInfo | URL, init?: RequestInit, option?: string | false) =>
   fetchVia(input, init, option === undefined || option === "system" ? system : async () => option)
+
+export const outboundPublic = (input: RequestInfo | URL, init?: RequestInit, option?: string | false) =>
+  fetchVia(input, init, option === undefined || option === "system" ? system : async () => option, true)

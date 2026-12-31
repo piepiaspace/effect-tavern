@@ -275,3 +275,55 @@ test("a depot is read, checked and installed from", async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("a remote depot refuses loopback, metadata, private hosts, and unsafe redirects", async () => {
+  const seen: string[] = []
+  const spy = (async (input: string | URL | Request) => {
+    const target = String(input instanceof Request ? input.url : input)
+    seen.push(target)
+    const parsed = new URL(target)
+    if (parsed.pathname === "/redirect-http.json") {
+      return new Response("moved", { status: 302, headers: { location: "http://127.0.0.1/downgrade.json" } })
+    }
+    if (parsed.pathname === "/redirect-loopback.json") {
+      return new Response("moved", { status: 302, headers: { location: "https://127.0.0.1/secret.json" } })
+    }
+    if (parsed.pathname === "/redirect-ok.json") {
+      return new Response("moved", { status: 302, headers: { location: "https://cdn.example/final/index.json" } })
+    }
+    if (parsed.hostname === "cdn.example" && parsed.pathname === "/final/index.json") {
+      return new Response(JSON.stringify(index()))
+    }
+    return new Response("no", { status: 404 })
+  }) as typeof fetch
+
+  for (const blocked of [
+    "https://127.0.0.1/lib/index.json",
+    "https://[::1]/lib/index.json",
+    "https://localhost/lib/index.json",
+    "https://169.254.169.254/latest/meta-data/",
+  ]) {
+    seen.length = 0
+    await assert.rejects(depot(blocked, { fetch: spy }).index(), refused("depot-unreadable"), blocked)
+    assert.deepEqual(seen, [], blocked)
+  }
+
+  seen.length = 0
+  await assert.rejects(
+    depot("https://cards.example/redirect-http.json", { fetch: spy }).index(),
+    (e: unknown) => e instanceof Refused && e.code === "depot-unreadable" && /redirected off https/.test(e.message),
+  )
+  assert.deepEqual(seen, ["https://cards.example/redirect-http.json"])
+
+  seen.length = 0
+  await assert.rejects(
+    depot("https://cards.example/redirect-loopback.json", { fetch: spy }).index(),
+    refused("depot-unreadable"),
+  )
+  assert.deepEqual(seen, ["https://cards.example/redirect-loopback.json"])
+
+  seen.length = 0
+  const ok = await depot("https://cards.example/redirect-ok.json", { fetch: spy }).index()
+  assert.equal(ok.name, "样例卡库")
+  assert.deepEqual(seen, ["https://cards.example/redirect-ok.json", "https://cdn.example/final/index.json"])
+})
