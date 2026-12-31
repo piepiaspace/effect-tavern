@@ -39,9 +39,11 @@ To connect external tools, add a server under **Settings → MCP tools**, then s
 
 ## The decision model
 
-`DecisionModel` calls a dedicated probability-judgment API (`google` Gemini Decisions, `openai` Decisions, or `typesafe` Jev). It sends a state document and typed questions, and receives probabilities without generating prose.
+`DecisionModel` calls a dedicated probability-judgment API (OpenRouter, System One for Clef and Jev, Google Gemini, or OpenAI Decisions). It sends a state document and typed questions, and receives probabilities without generating prose.
 
-Open **Decision model** under **Settings → Providers** to enable it, choose its service, and enter the model ID. Select a vault key and set a custom address or proxy when needed. The connection test sends a real judgment request. This connection has its own settings alongside the language-model providers.
+Under **Settings → Providers**, switch to **Decision models** and add a provider: choose its protocol, then enter an API key and a model ID. You can add several providers with several models each. Click a model to make it the active one; the switch at the top turns its provider off without losing the choice. Testing a model sends a real judgment request. A turn already running finishes on the model it started with.
+
+Requests normally go to the protocol's own path under the API address. For a service with a complete address of its own, enter that address and turn on **Exact endpoint URL**. For Clef on Cloudflare, choose the System One protocol, enter `https://api.cloudflare.com/client/v4/accounts/<account ID>/ai/run/@cf/cloudflare/clef`, and use `clef` as the model ID.
 
 Lookup can use it to select entries, sections, and dormant notes without a language-model lookup call. Each entry keeps its title and summary alongside the relevance question or custom `judge`. The most recent scene supplies background for understanding the current input. Uncertain answers, request limits, blocks, cooldowns, or errors hand the same accessible candidates to the lookup language model. Automatic theaters and semantic polish also use author-defined criteria. Storybooks evaluate semantic `cue` diverts after a turn, keeping the active knot when no clear positive verdict is available.
 

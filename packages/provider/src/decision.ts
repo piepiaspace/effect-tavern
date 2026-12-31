@@ -16,7 +16,7 @@ export const DECISION_FORMATS = {
     url: "https://api.typesafe.ai/v1",
     path: "/systemone",
     // oxlint-disable-next-line tavern/no-id-assertion -- built-in upstream model names accept any string.
-    model: "cloudflare/clef" as ModelId,
+    model: "jev-latest" as ModelId,
   },
   google: {
     name: "Google Gemini Decisions",
@@ -84,7 +84,8 @@ export const decisionConnectionOf = (p: DecisionProvider, model: ModelId): Decis
   ...(p.headers !== undefined && { headers: p.headers }),
 })
 
-/** The resolved target URL for a decision provider or connection: verbatim when `exact` is set with a custom URL. */
+/** Where a decision connection's requests go: a custom address verbatim when `exact`, else the format's path on the base,
+ *  ahead of the base's own query. */
 export const decisionUrl = (c: {
   readonly format: DecisionFormat
   readonly url?: string
@@ -92,7 +93,9 @@ export const decisionUrl = (c: {
 }): string => {
   const custom = c.url?.trim()
   if (c.exact && custom) return custom
-  return `${(custom || DECISION_FORMATS[c.format].url).replace(/\/+$/, "")}${DECISION_FORMATS[c.format].path}`
+  const base = custom || DECISION_FORMATS[c.format].url
+  const query = base.includes("?") ? base.slice(base.indexOf("?")) : ""
+  return `${base.slice(0, base.length - query.length).replace(/\/+$/, "")}${DECISION_FORMATS[c.format].path}${query}`
 }
 
 export type DecisionProbe = import("./providers.ts").Probe & { model: string }

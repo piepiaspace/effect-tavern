@@ -95,7 +95,7 @@ function checkV52(db: Database, modes: string[]) {
   db.query("insert into decision(id,json) values (1,?)").run(
     JSON.stringify({ enabled: true, driver: "typesafe", model: "jev-latest", secret: "k1" }),
   )
-  db.exec("pragma user_version = 50")
+  db.exec("insert into secret values ('k1', 'K', '{}'); pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
   assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED])

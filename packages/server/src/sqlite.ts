@@ -167,6 +167,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
               id,
               JSON.stringify(rest.models),
             ),
+            // a write that crossed its key's deletion names a key no longer there
+            run(
+              "update decision_provider set json = json_remove(json, '$.secret') where id = ? and json_extract(json, '$.secret') not in (select id from secret)",
+              id,
+            ),
           ])
           bumpConfig()
         },

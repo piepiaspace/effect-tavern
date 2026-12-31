@@ -13,13 +13,19 @@ import { registry } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { ask, copyKey, Drawer, InlineSearch, Name, SecretInput, Switch, ToList } from "./controls.tsx"
 import { AddDecisionModelDialog, DecisionRequestDrawer, UrlInput, withoutKey } from "./decision-dialogs.tsx"
-import { deleteDecisionProvider, patchDecisionProvider, setDecisionActive, testDecisionModel } from "./decision-wire.ts"
+import {
+  decisionSaved,
+  deleteDecisionProvider,
+  patchDecisionProvider,
+  setDecisionActive,
+  testDecisionModel,
+} from "./decision-wire.ts"
 import { t } from "./i18n.ts"
 import { Check, Copy, Eye, EyeOff, Fold, Key, Minus, Play, Plus, Settings as Gear, Stop, Trash } from "./icons.tsx"
 import { decision, defaultProxy, nameTable, secrets } from "./library.ts"
 import { ModelFace, ModelGroups } from "./model-groups.tsx"
 import { groupedModels } from "./model-name.ts"
-import { clear, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
+import { createTests, IDLE, refused, result, type Slot } from "./probe.ts"
 import { ProbeButton, ProbeError } from "./probe-view.tsx"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
@@ -33,57 +39,21 @@ const hit = (id: string, q: string) =>
   `${id} ${identify(read(nameTable)().names, id).displayName}`.toLowerCase().includes(q.toLowerCase())
 const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
 
-const WORKERS = 3
+/** The models' tests, cleared when what they answered for changes: the connection, its key, or the default proxy it
+ *  goes through. */
 const createDecisionProbing = (opts: {
+  id: Accessor<ProviderId>
   provider: Accessor<DecisionProvider | undefined>
   vault: Accessor<readonly SecretView[]>
   defaultProxy: Accessor<string | false | null>
   ready: () => Promise<void>
 }) => {
-  const [tests, setTests] = createSignal<Record<string, Slot<DecisionProbe>>>({})
-  const [batch, setBatch] = createSignal(false)
-  let batchRun = 0
-  let batching = false
-  const stop = () => {
-    batchRun++
-    batching = false
-    setBatch(false)
-  }
-  const clearAll = () => {
-    stop()
-    setTests((cur) => Object.fromEntries(Object.entries(cur).map(([id, s]) => [id, clear(s)])))
-  }
-  const test = async (model: ModelId) => {
-    const id = untrack(opts.provider)?.id
-    if (id === undefined) return
-    await opts.ready()
-    let run = 0
-    setTests((cur) => {
-      const s = start(cur[model])
-      run = s.run
-      return { ...cur, [model]: s }
-    })
-    const got = await testDecisionModel(id, model).catch((e: unknown) => ({ ...refused(e), model }))
-    setTests((cur) => {
-      const s = land(cur[model], run, got)
-      return s ? { ...cur, [model]: s } : cur
-    })
-  }
-  const testAll = async (models: readonly ModelId[]) => {
-    if (batching) return
-    const mine = ++batchRun
-    batching = true
-    setBatch(true)
-    await opts.ready()
-    const queue = [...models]
-    const worker = async () => {
-      for (let m = queue.shift(); m !== undefined && batchRun === mine; m = queue.shift()) await test(m)
-    }
-    await Promise.all(Array.from({ length: WORKERS }, worker))
-    if (batchRun === mine) stop()
-  }
+  const probing = createTests<DecisionProbe>({
+    ready: opts.ready,
+    run: (model) => testDecisionModel(untrack(opts.id), model).catch((e: unknown) => ({ ...refused(e), model })),
+  })
   createEffect(opts.defaultProxy, (value, prev) => {
-    if (prev !== undefined && prev !== value && untrack(opts.provider)?.proxy === undefined) clearAll()
+    if (prev !== undefined && prev !== value && untrack(opts.provider)?.proxy === undefined) probing.clear()
   })
   createEffect(
     () => {
@@ -91,7 +61,7 @@ const createDecisionProbing = (opts: {
       return p && JSON.stringify([p.format, p.url, p.exact, p.secret, p.proxy, p.headers])
     },
     (fp, prev) => {
-      if (prev !== undefined && fp !== undefined && fp !== prev) clearAll()
+      if (prev !== undefined && fp !== undefined && fp !== prev) probing.clear()
     },
   )
   createEffect(
@@ -100,10 +70,10 @@ const createDecisionProbing = (opts: {
       return id ? opts.vault().find((s) => s.id === id) : undefined
     },
     (sec, prev) => {
-      if (prev !== undefined && sec !== prev) clearAll()
+      if (prev !== undefined && sec !== prev) probing.clear()
     },
   )
-  return { tests, batch, test, testAll, stop, clearAll }
+  return probing
 }
 
 const removeDecisionModels = (p: DecisionProvider, ids: readonly string[]) =>
@@ -167,7 +137,7 @@ export const DecisionProviderDetail = (props: {
   const storeKey = (): Promise<void> => {
     const run = writeKey()
       .then((how) => {
-        if (how === "rekeyed") probing.clearAll()
+        if (how === "rekeyed") probing.clear()
       }, saveFail)
       .finally(() => savingKey === run && (savingKey = undefined))
     return (savingKey = run)
@@ -181,15 +151,18 @@ export const DecisionProviderDetail = (props: {
     if (x && !typed() && secretOf(x)) setPlain({ id: x.secret!, value: await secretValue(x.secret!) })
   }
   const stored = (x: DecisionProvider) => (secretOf(x) ? secretValue(x.secret!) : "")
-  const flushKey = () => {
+  /** What a probe waits for: a key still being typed goes up first, and an address just left is saved. */
+  const ready = async () => {
     if (typed().trim()) void storeKey()
-    return keySaved()
+    await keySaved()
+    await decisionSaved()
   }
   const probing = createDecisionProbing({
+    id: () => props.id,
     provider: p,
     vault,
     defaultProxy: read(defaultProxy),
-    ready: flushKey,
+    ready,
   })
   const slotOf = (id: string): Slot<DecisionProbe> => probing.tests()[id] ?? IDLE
   const failed = (s: Slot<DecisionProbe>) => (result(s)?.ok === false ? result(s) : undefined)

@@ -70,6 +70,7 @@ import {
   deleteProvider,
   listModels,
   patchProvider,
+  providersSaved,
   putProvider,
   secretValue,
   setSecret,
@@ -351,7 +352,9 @@ export const Providers = (props: Pane) => {
       .ask(p.id, next, () => patchDecisionProvider(p.id, (cur) => ({ ...cur, enabled: next })))
       .then((ok) => !ok && saveFail())
   }
-  const [tab, setTab] = createSignal<"llm" | "decision">(() => (isDecisionPick(props.picked) ? "decision" : "llm"))
+  // the tab follows a pick that changes; the same record picked again (the vault key below) leaves it where it is
+  const picked = createMemo(() => props.picked)
+  const [tab, setTab] = createSignal<"llm" | "decision">(() => (isDecisionPick(picked()) ? "decision" : "llm"))
   const [search, setSearch] = createSignal("")
   const switchTab = (next: "llm" | "decision") => {
     setTab(next)
@@ -593,13 +596,14 @@ const ProviderDetail = (props: {
     if (x && !typed() && secretOf(x)) setPlain({ id: x.secret!, value: await secretValue(x.secret!) })
   }
   const stored = (x: Provider) => (secretOf(x) ? secretValue(x.secret!) : "")
-  /** The key field's part of a probe: a key still being typed goes up first, or the probe would go out without it. */
-  const flushKey = () => {
+  /** What a probe waits for: a key still being typed goes up first, and an address just left is saved. */
+  const ready = async () => {
     if (typed().trim()) void storeKey()
-    return keySaved()
+    await keySaved()
+    await providersSaved()
   }
   // the probes, this detail's (it remounts per provider): the connectivity's, and one per model tested
-  const probing = createProbing({ provider: p, defaultProxy: read(defaultProxy), ready: flushKey, run: testProvider })
+  const probing = createProbing({ provider: p, defaultProxy: read(defaultProxy), ready, run: testProvider })
   const reach = () => probing.probes().reach
   const test = (id: string): Slot<Probe> => probing.probes().tests[id] ?? IDLE
   const failed = (s: Slot<Probe>) => (result(s)?.ok === false ? result(s) : undefined)

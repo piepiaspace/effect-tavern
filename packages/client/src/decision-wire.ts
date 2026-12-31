@@ -33,7 +33,8 @@ export const setDecisionActive = (target: DecisionTarget | null): Promise<void> 
     registry.set(decision, await req("PUT /decision/active", { payload: target }))
   })
 
-export const testDecisionModel = async (id: ProviderId, model: ModelId): Promise<DecisionProbe> => {
-  await decisionWrites.settle()
-  return req("POST /decision/providers/:id/test", { params: { id }, payload: { model } })
-}
+/** Once every decision write asked for so far has landed or failed. */
+export const decisionSaved = decisionWrites.settle
+
+export const testDecisionModel = (id: ProviderId, model: ModelId): Promise<DecisionProbe> =>
+  req("POST /decision/providers/:id/test", { params: { id }, payload: { model } })

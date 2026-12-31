@@ -6,7 +6,7 @@ import { experimental_decide, Experimental_DecisionRefusalError, type Experiment
 import { Effect, Schema } from "effect"
 import { observedError } from "./call.ts"
 import { providerFetch, type CompileOptions, type Fetch } from "./connection.ts"
-import { DECISION_FORMATS, type DecisionConnection, type DecisionFormat } from "./decision.ts"
+import { decisionUrl, type DecisionConnection, type DecisionFormat } from "./decision.ts"
 import { causes, modelError, readFault, type ModelError, type Usage } from "./fault.ts"
 import { observe } from "./exchange.ts"
 import { ConnectionError, type Secret } from "./providers.ts"
@@ -77,31 +77,65 @@ const FACTORY = {
   systemone: createTypeSafeAi,
 } as const
 
-const routeFetch = (inner: Fetch, exactUrl: string | undefined): Fetch =>
-  exactUrl
-    ? (input, init) => (input instanceof Request ? inner(new Request(exactUrl, input), init) : inner(exactUrl, init))
-    : inner
+/** Every format's request goes to `decisionUrl`: the address the settings page shows is the one asked, whatever path
+ *  its SDK would have built. */
+const routeFetch =
+  (inner: Fetch, url: string): Fetch =>
+  (input, init) =>
+    input instanceof Request ? inner(new Request(url, input), init) : inner(url, init)
+
+/** Cloudflare serves Clef at its own REST address (`/ai/run/@cf/cloudflare/clef`), which answers every model in the API's
+ *  envelope, `{result, success, errors, messages}`: the System One answer is its `result`. */
+const unwrapResult =
+  (inner: Fetch): Fetch =>
+  async (input, init) => {
+    const response = await inner(input, init)
+    if (!response.ok) return response
+    const body: unknown = await response
+      .clone()
+      .json()
+      .catch(() => undefined)
+    const inside = field(body, "result")
+    return field(body, "answers") === undefined && field(inside, "answers") !== undefined
+      ? Response.json(inside, { status: response.status })
+      : response
+  }
+
+type DecideOptions = Parameters<Extract<Experimental_DecisionModel, { doDecide: unknown }>["doDecide"]>[0]
+
+/** The state as System One documents it: text or bare JSON. The AI SDK hands every state over as typed parts, which this
+ *  gateway's driver would put on the wire as they are. */
+const bareState = (parts: DecideOptions["state"]) => {
+  const [first] = parts
+  if (parts.length === 1 && first?.type === "json" && typeof first.value === "object" && first.value !== null)
+    return first.value
+  return parts
+    .map((part) => (part.type === "text" ? part.text : JSON.stringify(part.type === "json" ? part.value : part)))
+    .join("\n")
+}
+
+/** A boolean described on one side only, which OpenRouter's driver refuses: the description goes with the question. */
+const bothSides = (q: Question): Question => {
+  if (q.type !== "boolean" || !q.criteria) return q
+  const { true: yes, false: no } = q.criteria
+  if ((yes === undefined) === (no === undefined)) return q
+  const side = yes === undefined ? `Criteria for false:\n${no}` : `Criteria for true:\n${yes}`
+  return { type: "boolean", instructions: `${q.instructions}\n\n${side}` }
+}
 
 const nativeModel = (c: DecisionConnection, s: Pick<Secret, "value">, fetch: Fetch): Experimental_DecisionModel => {
   const modelId = c.model.trim()
-  const headers = c.headers ? { ...c.headers } : undefined
-  if (c.format === "openrouter") {
-    const base = (c.url?.trim() || DECISION_FORMATS.openrouter.url).replace(/\/+$/, "")
-    // OpenRouter's EvaluationModelV4 types predate file parts in DecisionModelV4State; our state is text/json only.
-    return createOpenRouter({
-      apiKey: s.value,
-      baseURL: base,
-      decisionsBaseURL: base,
-      ...(headers && { headers }),
-      fetch,
-    }).evaluationModel(modelId) as unknown as Experimental_DecisionModel
+  const options = { apiKey: s.value, ...(c.headers && { headers: { ...c.headers } }), fetch }
+  if (c.format !== "openrouter") return FACTORY[c.format](options).decisionModel(modelId)
+  const model = createOpenRouter(options).evaluationModel(modelId)
+  return {
+    specificationVersion: "v4",
+    provider: model.provider,
+    modelId,
+    supportedQuestionTypes: ["choice", "score", "boolean"],
+    doDecide: ({ state, questions, ...rest }) =>
+      model.doEvaluate({ ...rest, state: bareState(state), questions } as Parameters<typeof model.doEvaluate>[0]),
   }
-  return FACTORY[c.format]({
-    apiKey: s.value,
-    ...(c.url?.trim() && { baseURL: c.url.trim() }),
-    ...(headers && { headers }),
-    fetch,
-  }).decisionModel(modelId)
 }
 
 /** Why the service refused to judge this text, when that is what the failure was (fault.ts `blocked`): its block code,
@@ -155,7 +189,7 @@ const validCriteria = {
 }
 
 /** Protocol field names stay inside the adapter. Caller keys may contain any text, including "__proto__". */
-function wireQuestions<Q extends Questions>(qs: Q) {
+function wireQuestions<Q extends Questions>(qs: Q, shape: (q: Question) => Question = (q) => q) {
   const entries = Object.entries(qs).map(([key, question], i) => {
     if (!validCriteria[question.type](question.criteria))
       throw new Error(`Invalid ${question.type} criteria for ${key}`)
@@ -163,7 +197,7 @@ function wireQuestions<Q extends Questions>(qs: Q) {
   })
   if (entries.length === 0) throw new Error("Decision requires at least one question")
   return {
-    questions: Object.fromEntries(entries.map(({ wire, question }) => [wire, question])),
+    questions: Object.fromEntries(entries.map(({ wire, question }) => [wire, shape(question)])),
     decode: (raw: ScriptedAnswers) =>
       answersOf(qs, Object.fromEntries(entries.map(({ wire, key }) => [key, raw[wire]]))),
   }
@@ -198,7 +232,7 @@ export const compileNativeDecision = (
   const fixed = [s.value, ...headerSecrets(headers)]
   const secrets = o.secrets ? () => [...fixed, ...o.secrets!()] : () => fixed
   const fetch = providerFetch({ proxy: c.proxy, headers }, { ...o, secrets })
-  const exactUrl = c.exact && c.url?.trim() ? c.url.trim() : undefined
+  const url = decisionUrl(c)
   return {
     modelId: c.model.trim(),
     decide: (state, questions, options) =>
@@ -206,9 +240,9 @@ export const compileNativeDecision = (
         const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, headers, o.secrets, c.format)
         return Effect.tryPromise({
           try: async (abortSignal) => {
-            const wire = wireQuestions(questions)
-            const transport = routeFetch(exchange ? exchange.wrap(fetch) : fetch, exactUrl)
-            const model = nativeModel(c, s, transport)
+            const wire = wireQuestions(questions, c.format === "openrouter" ? bothSides : undefined)
+            const sent = routeFetch(exchange ? exchange.wrap(fetch) : fetch, url)
+            const model = nativeModel(c, s, c.format === "systemone" ? unwrapResult(sent) : sent)
             const r = await experimental_decide({ model, state, questions: wire.questions, abortSignal, ...options })
             exchange?.finish(JSON.stringify(r.answers, null, 2))
             const raw = Object.fromEntries(

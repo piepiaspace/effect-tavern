@@ -425,6 +425,8 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
       )
       await Promise.all([rerun(req("GET /agents")), fetchStories()])
     }))
+/** Once every provider write asked for so far has landed or failed. */
+export const providersSaved = (): Promise<void> => providerWrite.catch(() => {})
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
 export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
   writeProvider(() => {

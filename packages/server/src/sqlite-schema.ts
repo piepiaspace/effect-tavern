@@ -85,6 +85,9 @@ interface UpgradeStep {
   readonly run: (db: Database) => void
   readonly rebuilds?: true
 }
+/** v53's reading of the old decision row's model. SQLite's own `trim` takes spaces alone. */
+const DECISION_MODEL = `trim(coalesce(json_extract(json, '$.model'), ''), char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))`
+
 // Step i upgrades a library from `baseline + i` to `baseline + i + 1` in one transaction.
 const steps: readonly UpgradeStep[] = [
   // v32 -> v33 (#348): causal node facts, told search, stage policy, and token window budget
@@ -235,7 +238,8 @@ const steps: readonly UpgradeStep[] = [
   // onto `story.choices`, dropping `story.yields`, `story.policy`, `local.names` and `local.persona`.
   { run: migrateTheaterPhase, rebuilds: true },
   // v52 -> v53: multi-provider decision services (`decision_provider` + `decision_active`), migrating any legacy
-  // singleton `decision` row (`typesafe` -> `systemone`, preserving key/url/proxy/headers/enabled and model).
+  // singleton `decision` row (`typesafe` -> `systemone`, preserving url/proxy/headers/enabled, the model trimmed as
+  // JavaScript trims it, and the key unless the vault no longer has it).
   {
     run: (db) =>
       db.exec(`
@@ -262,18 +266,17 @@ const steps: readonly UpgradeStep[] = [
             else 'google'
           end,
           '$.models',
-          case when trim(coalesce(json_extract(json, '$.model'), '')) <> ''
-            then json_array(trim(json_extract(json, '$.model')))
-            else json('[]')
-          end
+          case when ${DECISION_MODEL} <> '' then json_array(${DECISION_MODEL}) else json('[]') end
         )
       from decision
       where id = 1 and json_valid(json) and json_type(json) = 'object';
       insert into decision_active (id, provider, model)
-      select 1, 'decision-default', trim(json_extract(json, '$.model'))
+      select 1, 'decision-default', ${DECISION_MODEL}
       from decision
       where id = 1 and json_valid(json) and json_type(json) = 'object'
-        and trim(coalesce(json_extract(json, '$.model'), '')) <> '';
+        and ${DECISION_MODEL} <> '';
+      update decision_provider set json = json_remove(json, '$.secret')
+      where json_extract(json, '$.secret') not in (select id from secret);
       drop table if exists decision;`),
   },
 ]

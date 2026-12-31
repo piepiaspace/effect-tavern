@@ -194,3 +194,43 @@ test("restart (a key replaced in place): all idle and the address asked again", 
   await settle()
   assert.equal(reach().state, "done")
 })
+
+test("a save the probes wait for clears what was there before it, never the runs begun after it", async () => {
+  const asked: string[] = []
+  const page = createRoot(() => {
+    const [prov, setProv] = createSignal<Provider | undefined>(provider())
+    let key = 0
+    const probing = createProbing({
+      provider: prov,
+      defaultProxy: () => null,
+      // the key field, typed in and not yet saved: every wait lands another key
+      ready: async () => {
+        await settle()
+        setProv((p) => p && { ...p, secret: SecretId.make(`k${++key}`) })
+      },
+      run: async (_id, model) => {
+        if (model) asked.push(model)
+        return [probe(true)]
+      },
+    })
+    return { ...probing, prov }
+  })
+  flush()
+  const done = () =>
+    Object.entries(page.probes().tests)
+      .filter(([, s]) => result(s)?.ok)
+      .map(([id]) => id)
+  const models = ["m1", "m2", "m3", "m4"].map((id) => ModelId.make(id))
+  await page.testAll(models)
+  flush()
+  assert.deepEqual(asked, models)
+  assert.deepEqual(done(), models)
+  assert.equal(page.batch(), false)
+
+  // stopped while it waits, it asks nothing
+  asked.length = 0
+  const stopped = page.testAll(models)
+  page.stop()
+  await stopped
+  assert.deepEqual(asked, [])
+})

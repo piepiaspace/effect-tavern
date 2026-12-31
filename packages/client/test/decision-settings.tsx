@@ -32,6 +32,9 @@ const writes: Array<{ method: string; path: string; body?: unknown }> = []
 let pendingProbe: Promise<void> | undefined
 let probing = false
 let probeOk = true
+/** Where each probe went, and what the page's writes wait for before they land. */
+const probed: string[] = []
+let slowWrites: Promise<void> | undefined
 
 globalThis.fetch = tracked(async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
@@ -53,6 +56,7 @@ globalThis.fetch = tracked(async (input, init) => {
       p?.exact && p.url?.trim()
         ? p.url.trim()
         : `${(p?.url?.trim() || DECISION_FORMATS[p?.format ?? "openrouter"].url).replace(/\/+$/, "")}${DECISION_FORMATS[p?.format ?? "openrouter"].path}`
+    probed.push(targetUrl)
     return Response.json(
       probeOk
         ? { model, ok: true, ms: 27, url: targetUrl, method: "POST", status: 200, formats: [] }
@@ -62,6 +66,7 @@ globalThis.fetch = tracked(async (input, init) => {
 
   const putMatch = path.match(/^\/api\/decision\/providers\/([^/]+)$/)
   if (putMatch && method === "PUT") {
+    await slowWrites
     const id = ProviderId.make(decodeURIComponent(putMatch[1]))
     const next: DecisionProvider = { id, ...(body as Omit<DecisionProvider, "id">) }
     writes.push({ method, path, body: next })
@@ -97,6 +102,13 @@ globalThis.fetch = tracked(async (input, init) => {
     }
     storedSecrets = [...storedSecrets, created]
     return Response.json(created)
+  }
+  const keyMatch = path.match(/^\/api\/secrets\/([^/]+)$/)
+  if (keyMatch && method === "PUT") {
+    await slowWrites
+    writes.push({ method, path, body })
+    storedSecrets = storedSecrets.map((s) => (s.id === keyMatch[1] ? { ...s, hint: "sk-re****0000" } : s))
+    return Response.json(storedSecrets)
   }
   if (path === "/api/secrets" && method === "GET") return Response.json(storedSecrets)
   if (path.match(/^\/api\/secrets\/[^/]+\/value$/)) return Response.json({ value: "sk-secret-value-1234567890" })
@@ -323,6 +335,57 @@ async function run() {
       (el) => el.textContent?.trim() === t("providers.decisionTab") && el.getAttribute("aria-checked") === "true",
     ) || !wide(),
     "Deep linking to DECISION opens Decision tab",
+  )
+
+  // 8. A probe pressed right after an edit goes out on what was typed, and its result stays: the edit's own save clears
+  //    only what came before it.
+  const edited = "https://relay.example/v2/clef"
+  const heldUrl = Promise.withResolvers<void>()
+  slowWrites = heldUrl.promise
+  probed.length = 0
+  enter(visible<HTMLInputElement>(`.detail-card input[aria-label="${t("providers.apiUrl")}"]`)[0], edited)
+  visible<HTMLButtonElement>(".m-probe")[0].click()
+  heldUrl.resolve()
+  check(await until(() => document.querySelector(".m-probe.ok")), "A probe pressed on an unsaved address answers")
+  await quiet()
+  check(document.querySelectorAll(".m-probe.ok").length === 1, "The address's save leaves the probe that waited for it")
+  check(probed.length === 1 && probed[0] === edited, `The probe went to the address typed: ${probed.join(" ")}`)
+
+  const heldKey = Promise.withResolvers<void>()
+  slowWrites = heldKey.promise
+  probed.length = 0
+  const keyField = visible<HTMLInputElement>(`.detail-card input[aria-label="${t("providers.apiKey")}"]`)[0]
+  keyField.value = "sk-or-rotated-0123456789"
+  keyField.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  await until(() => true)
+  visible<HTMLButtonElement>(".block-title .btn.sm")
+    .find((el) => el.textContent?.trim() === t("providers.probeAll"))!
+    .click()
+  await until(() => true)
+  check(probed.join() === "", "Testing every model waits for the key")
+  heldKey.resolve()
+  slowWrites = undefined
+  check(
+    await until(() => document.querySelectorAll(".m-probe.ok").length === 2),
+    "Testing every model right after typing a key tests them all",
+  )
+  await quiet()
+  check(probed.length === 2 && document.querySelectorAll(".m-probe.ok").length === 2, "Each once, and the results stay")
+
+  // 9. The vault key under the list opens the vault on the tab it was pressed on, whatever is picked on the other.
+  const relay = ProviderId.make("llm-relay")
+  registry.set(providers, [
+    { id: relay, name: "Relay", enabled: true, defaultFormat: "gemini", endpoints: {}, models: [] },
+  ])
+  openSettings("providers", relay)
+  await quiet()
+  if (!wide()) await click(`.detail-header button[aria-label="${t("controls.backToList")}"]`)
+  await click("[data-slot=segmented-control-item]", t("providers.decisionTab"))
+  await click(`.master-foot button[aria-label="${t("common.vault")}"]`)
+  const rows = [...document.querySelectorAll(".master-list .p-name")].map((el) => el.textContent)
+  check(
+    rows.includes("OpenRouter Main") && !rows.includes("Relay"),
+    `The vault key keeps the Decision tab: ${rows.join(", ")}`,
   )
 }
 
