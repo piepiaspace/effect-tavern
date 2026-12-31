@@ -65,7 +65,7 @@ ${
 }page as materialized (
   select o.*
   from ordered o
-  where (?6 is null or o.step <= (select step from ordered where id = ?6))
+  where o.id >= ?6
     and o.id not in (select value from json_each(?7))
     and not exists (
     select 1 from json_each(?3) t
@@ -119,12 +119,13 @@ const MAX_FTS_PHRASES = 8
 const BRANCH_WINDOW_SQL = `with recursive
 ${BRANCH_CTE},
 target as (
-  select step from ordered where id = ?3
+  select step from ordered where id = ?3 and id >= ?6
 ),
 windowed as (
   select o.id, o.step, o.turn, o.text, o.note, o.prose
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
+  where o.id >= ?6
 )
 select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
   json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
@@ -155,7 +156,16 @@ type WindowRow = {
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
   readNoteBodies: (hashes) => namedBodies(db, "story", storyId, hashes),
 
-  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes, fromNodeId, excludeNodeIds, excludePlayerNotes }) => {
+  searchHistory: ({
+    anchorNodeId,
+    fromNodeId = 0,
+    excludeNodeIds = [],
+    excludePlayerNotes,
+    query,
+    limit,
+    cursor,
+    maxBytes,
+  }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
     const terms = searchTerms(query)
@@ -171,8 +181,8 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
       JSON.stringify(terms),
       cappedLimit + 1,
       offset,
-      fromNodeId ?? null,
-      JSON.stringify(excludeNodeIds ?? []),
+      fromNodeId,
+      JSON.stringify(excludeNodeIds),
       excludePlayerNotes ? 1 : 0,
     ] as const
     const rows = (
@@ -201,14 +211,14 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
     }
   },
 
-  readHistoryWindow: ({ anchorNodeId, aroundNodeId, before, after, maxBytes }) => {
+  readHistoryWindow: ({ anchorNodeId, fromNodeId = 0, aroundNodeId, before, after, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, aroundNodeId, turns: [], truncated: false }
     const beforeCount = clampRadius(before)
     const afterCount = clampRadius(after)
 
     const rows = db
       .query(BRANCH_WINDOW_SQL)
-      .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount) as WindowRow[]
+      .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount, fromNodeId) as WindowRow[]
 
     const slice: HistoryWindowTurn[] = rows.map((r) => {
       const told = toldLines({

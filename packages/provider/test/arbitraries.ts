@@ -4,6 +4,9 @@ import { Arbitrary, Schema } from "effect"
 /** How many values each property is checked on; a failure prints its shrunk value and a replay token. */
 export const runs = { arbitrary: { runs: 500 } }
 
+/** What a generator makes. */
+export type Made<T> = T extends Arbitrary.Arbitrary<infer A> ? A : never
+
 /** Whole numbers from 0 to `maximum`. */
 export const upTo = (maximum: number) => Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })))
 

@@ -1,4 +1,5 @@
-// Runs every TLA+ spec under `packages/*/spec/*.tla` through `everystate` (and asserts its `*Broken.cfg` mutation fails).
+// Runs every TLA+ spec under `packages/*/spec/*.tla` through `everystate` (and asserts that each of its `*Broken.cfg`
+// mutations fails).
 // Usage: `vp run verify:spec` (pass `--optional` to skip cleanly when `everystate` is not installed).
 import { existsSync, readdirSync } from "node:fs"
 import { basename, dirname, join, relative } from "node:path"
@@ -37,8 +38,7 @@ if (!specs.length) {
 interface EverystateJson {
   status?: string
   name?: string
-  states?: { distinct?: number; generated?: number }
-  distinctStates?: number
+  distinct?: number
 }
 
 const runSpec = (tla: string, cfg?: string) => {
@@ -54,6 +54,19 @@ const runSpec = (tla: string, cfg?: string) => {
   return { code: proc.exitCode, timedOut: proc.exitCode === null, parsed, stdout, stderr }
 }
 
+/** Every `<Spec>*Broken.cfg` beside a spec, one guard dropped in each; a longer spec's name takes its own. */
+const mutationsOf = (tla: string): string[] => {
+  const dir = dirname(tla)
+  const owner = (cfg: string) =>
+    specs
+      .filter((s) => dirname(s) === dir && cfg.startsWith(basename(s, ".tla")))
+      .sort((a, b) => b.length - a.length)[0]
+  return readdirSync(dir)
+    .filter((f) => f.endsWith("Broken.cfg") && owner(f) === tla)
+    .sort()
+    .map((f) => join(dir, f))
+}
+
 let failed = false
 for (const tla of specs) {
   const rel = relative(root, tla)
@@ -65,11 +78,10 @@ for (const tla of specs) {
     if (res.stderr) console.error(res.stderr)
     continue
   }
-  const distinct = res.parsed?.states?.distinct ?? res.parsed?.distinctStates
+  const distinct = res.parsed?.distinct
   console.log(`PASS ${rel}${distinct !== undefined ? ` (${distinct} distinct states)` : ""}`)
 
-  const brokenCfg = join(dirname(tla), `${basename(tla, ".tla")}Broken.cfg`)
-  if (existsSync(brokenCfg)) {
+  for (const brokenCfg of mutationsOf(tla)) {
     const mut = runSpec(tla, brokenCfg)
     const brokenRel = relative(root, brokenCfg)
     // Expect a genuine model-checking violation (11 deadlock, 12 safety/invariant, 13 liveness), never 0 or parse error.
@@ -80,9 +92,7 @@ for (const tla of specs) {
       if (mut.stderr) console.error(mut.stderr)
       continue
     }
-    console.log(
-      `PASS mutation ${brokenRel} (caught ${mut.parsed?.status ?? `exit ${mut.code}`}${mut.parsed?.name ? `: ${mut.parsed.name}` : ""})`,
-    )
+    console.log(`PASS mutation ${brokenRel} (caught exit ${mut.code}${mut.parsed?.name ? `: ${mut.parsed.name}` : ""})`)
   }
 }
 

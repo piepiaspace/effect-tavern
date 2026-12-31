@@ -34,7 +34,7 @@ interface ChronicleCandidate extends RetiredSummaryItem {
 }
 
 /** Estimated token cost of the `<chronicle>` wrapper tag and reference comment. */
-const CHRONICLE_WRAPPER_TOKENS = tokens(
+export const CHRONICLE_WRAPPER_TOKENS = tokens(
   "<chronicle>\n<!-- Earlier story chronicle before the recent transcript below. Reference only — not a new player line; do not answer it directly. -->\n\n</chronicle>",
 )
 
@@ -70,8 +70,7 @@ export const projectChronicle = (
       candidates.push({ entry, nodeIds: entry.turnRefs, tokens: chronicleEntryTokens(entry, withRefs) })
     }
   }
-  const entryBudget = maxTokens > CHRONICLE_WRAPPER_TOKENS ? maxTokens - CHRONICLE_WRAPPER_TOKENS : maxTokens
-  const selection = selectRetiredSummaries(candidates, retired, entryBudget)
+  const selection = selectRetiredSummaries(candidates, retired, Math.max(0, maxTokens - CHRONICLE_WRAPPER_TOKENS))
   let undreamtTurns = 0
   for (const node of retired.nodes) {
     if (undreamtIds.has(node.id)) undreamtTurns++

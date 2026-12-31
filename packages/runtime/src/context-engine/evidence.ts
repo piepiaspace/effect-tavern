@@ -13,6 +13,9 @@ export const MAX_WINDOW_RADIUS = 10
 export interface HistorySearchRequest {
   /** Explicit branch anchor node; searches strictly along ancestors(anchorNodeId), never story.head. */
   readonly anchorNodeId: NodeId | null
+  /** The oldest turn that may be read (ids grow along a branch), none: the branch's first. What stands before it is
+   *  passed over before anything is matched, counted or cut to `maxBytes`, so the answer never tells it was there. */
+  readonly fromNodeId?: NodeId
   /** Whitespace-separated terms (a "quoted phrase" is one term); a node matches when it holds every term. */
   readonly query: string
   readonly limit?: number
@@ -20,8 +23,6 @@ export interface HistorySearchRequest {
   readonly cursor?: string
   /** Optional byte budget, clamped to <= MAX_EVIDENCE_BYTES. */
   readonly maxBytes?: number
-  /** Earliest readable ancestor nodeId (inclusive); older ancestors are excluded before matching and paging. */
-  readonly fromNodeId?: NodeId
   /** Ancestor nodeIds to exclude before matching and paging (e.g. active window turns when `outsideWindowOnly`). */
   readonly excludeNodeIds?: readonly NodeId[]
   /** Exclude off-stage player notes (`note`) from matching and hits (e.g. Dream). */
@@ -47,6 +48,8 @@ export interface HistorySearchResult {
 export interface HistoryWindowRequest {
   /** Explicit branch anchor node; `aroundNodeId` must lie on ancestors(anchorNodeId). */
   readonly anchorNodeId: NodeId | null
+  /** The oldest turn that may be read, as a search's. */
+  readonly fromNodeId?: NodeId
   readonly aroundNodeId: NodeId
   readonly before?: number
   readonly after?: number

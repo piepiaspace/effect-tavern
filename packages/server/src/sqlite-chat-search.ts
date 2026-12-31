@@ -352,7 +352,8 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
       const turns: ConversationTurnRaw[] = rows.map((r) => {
         const cut = Boolean(r.user_cut || r.prose_cut)
         if (cut) anyCut = true
-        const messages = interleavedMessages(r.node_json)
+        // read on past a cut, a turn is the rest of its two fields: whole again beside them, it would never end
+        const messages = charOffset && Number(r.id) === around ? undefined : interleavedMessages(r.node_json)
         return {
           node: NodeId.make(Number(r.id)),
           turn: Number(r.turn),
