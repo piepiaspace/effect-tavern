@@ -181,11 +181,11 @@ export const stageView = (opts: StageViewOptions) => {
   }
 
   const ids = new Set(transcript.map((t) => t.id))
+  const fromNodeId = transcript[0]?.id
   const window = (aroundNodeId: NodeId, options: { before?: number; after?: number; maxBytes?: number } = {}) => {
     if (!ids.has(aroundNodeId)) throw new RangeError(`node #${aroundNodeId} is not on this branch`)
-    const read = evidence!.readHistoryWindow({ ...options, anchorNodeId, aroundNodeId })
-    const turns = read.turns.filter((t) => ids.has(t.nodeId))
-    return { ...read, turns: opts.withoutPlayerNotes ? turns.map(({ note: _note, ...t }) => t) : turns }
+    const read = evidence!.readHistoryWindow({ ...options, anchorNodeId, fromNodeId, aroundNodeId })
+    return opts.withoutPlayerNotes ? { ...read, turns: read.turns.map(({ note: _note, ...t }) => t) } : read
   }
   return {
     anchorNodeId,
@@ -205,15 +205,12 @@ export const stageView = (opts: StageViewOptions) => {
               query: string,
               options: { limit?: number; cursor?: string; maxBytes?: number; outsideWindowOnly?: boolean } = {},
             ) => {
-              const { nextCursor, ...result } = evidence.searchHistory({ ...options, query, anchorNodeId })
-              // hits come newest first: past the oldest readable turn there is nothing more to page to
-              const over = result.hits.some((h) => !ids.has(h.nodeId))
+              if (fromNodeId === undefined) return { anchorNodeId, hits: [], truncated: false }
+              const result = evidence.searchHistory({ ...options, query, anchorNodeId, fromNodeId })
               return {
                 ...result,
-                ...(over ? { truncated: false } : nextCursor !== undefined && { nextCursor }),
                 hits: result.hits.filter(
                   (h) =>
-                    ids.has(h.nodeId) &&
                     !(opts.withoutPlayerNotes && h.kind === "note") &&
                     !(options.outsideWindowOnly && activeWindowIds?.has(h.nodeId)),
                 ),

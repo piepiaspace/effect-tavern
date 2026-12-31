@@ -58,7 +58,7 @@ ${
   select nt.node as id
   from node_fts
   join node_text nt on nt.id = node_fts.rowid
-  where nt.story = ?1 and node_fts match ?6
+  where nt.story = ?1 and node_fts match ?7
 ),
 `
     : ""
@@ -71,7 +71,7 @@ ${
       and instr(lower(o.note), t.value) = 0
       and instr(lower(o.prose), t.value) = 0
       and instr(lower(o.told), t.value) = 0
-  )${fts ? " and o.id in (select id from fts_hits)" : ""}
+  ) and o.id >= ?6${fts ? " and o.id in (select id from fts_hits)" : ""}
   order by o.step
   limit ?4 offset ?5
 ),
@@ -117,12 +117,13 @@ const MAX_FTS_PHRASES = 8
 const BRANCH_WINDOW_SQL = `with recursive
 ${BRANCH_CTE},
 target as (
-  select step from ordered where id = ?3
+  select step from ordered where id = ?3 and id >= ?6
 ),
 windowed as (
   select o.id, o.step, o.turn, o.text, o.note, o.prose
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
+  where o.id >= ?6
 )
 select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
   json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
@@ -153,7 +154,7 @@ type WindowRow = {
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
   readNoteBodies: (hashes) => namedBodies(db, "story", storyId, hashes),
 
-  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
+  searchHistory: ({ anchorNodeId, fromNodeId = 0, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
     const terms = searchTerms(query)
@@ -163,7 +164,7 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
     const cappedBytes = clampMaxBytes(maxBytes)
     const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
     // Fetch limit + 1 bounded SQL snippets so pagination never hauls the whole branch across /__db.
-    const params = [storyId, anchorNodeId, JSON.stringify(terms), cappedLimit + 1, offset] as const
+    const params = [storyId, anchorNodeId, JSON.stringify(terms), cappedLimit + 1, offset, fromNodeId] as const
     const rows = (
       phrases.length
         ? db.query(BRANCH_FTS_SEARCH_SQL).all(...params, phrases.join(" AND "))
@@ -190,14 +191,14 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
     }
   },
 
-  readHistoryWindow: ({ anchorNodeId, aroundNodeId, before, after, maxBytes }) => {
+  readHistoryWindow: ({ anchorNodeId, fromNodeId = 0, aroundNodeId, before, after, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, aroundNodeId, turns: [], truncated: false }
     const beforeCount = clampRadius(before)
     const afterCount = clampRadius(after)
 
     const rows = db
       .query(BRANCH_WINDOW_SQL)
-      .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount) as WindowRow[]
+      .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount, fromNodeId) as WindowRow[]
 
     const slice: HistoryWindowTurn[] = rows.map((r) => {
       const told = toldLines({

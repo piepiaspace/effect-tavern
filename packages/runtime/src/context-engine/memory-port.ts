@@ -1,5 +1,6 @@
 // Pure in-memory StoryContextPort backed by Log.chain for runtime tests and offline `tavern card test`.
 import { historyOf } from "../history.ts"
+import { NodeId } from "../ids.ts"
 import { isTurnInput, type Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import { attachmentHashes } from "../prompt-input.ts"
@@ -20,8 +21,11 @@ import {
 } from "./evidence.ts"
 import { turnNoteHashes } from "./notes.ts"
 
+/** Before any turn. */
+const FIRST = NodeId.make(0)
+
 export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvidencePort => ({
-  searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
+  searchHistory: ({ anchorNodeId, fromNodeId = FIRST, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
     const terms = searchTerms(query)
@@ -41,6 +45,7 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     // Newest-first along the ancestor chain (matches SQLite adapter ordering)
     for (let i = numbered.length - 1; i >= 0; i--) {
       const { node, turn: turnNo } = numbered[i]
+      if (node.id < fromNodeId) break
       const h = historyOf(node)
       const hit = matchTerms(
         [
@@ -57,14 +62,14 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     return packSearchHits(anchorNodeId, allHits, offset, clampLimit(limit), clampMaxBytes(maxBytes))
   },
 
-  readHistoryWindow: ({ anchorNodeId, aroundNodeId, before, after, maxBytes }) => {
+  readHistoryWindow: ({ anchorNodeId, fromNodeId = FIRST, aroundNodeId, before, after, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, aroundNodeId, turns: [], truncated: false }
     const log = getLog()
     if (!log.nodes.has(anchorNodeId)) return { anchorNodeId, aroundNodeId, turns: [], truncated: false }
 
     const path = Log.chain(log, anchorNodeId)
     const aroundIdx = path.findIndex((n) => n.id === aroundNodeId)
-    if (aroundIdx < 0) return { anchorNodeId, aroundNodeId, turns: [], truncated: false }
+    if (aroundIdx < 0 || aroundNodeId < fromNodeId) return { anchorNodeId, aroundNodeId, turns: [], truncated: false }
 
     const beforeCount = clampRadius(before)
     const afterCount = clampRadius(after)
@@ -76,7 +81,7 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     for (let i = 0; i <= end; i++) {
       const node = path[i]
       if (isTurnInput(node.input)) turn++
-      if (i >= start) {
+      if (i >= start && node.id >= fromNodeId) {
         const { input, note, told, prose } = historyOf(node)
         slice.push({
           nodeId: node.id,
