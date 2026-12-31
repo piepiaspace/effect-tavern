@@ -39,6 +39,7 @@ export const ServerCode = Schema.Literals([
   "download-failed",
   "no-space",
   "unsupported-device",
+  "update-verification-failed",
   "update-bad-binary",
   "update-not-replaced",
   "update-from-source",

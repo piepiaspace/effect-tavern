@@ -261,6 +261,12 @@ export const en: Table = {
     next: "Compile it again, or install the release with the install script.",
     kept: "The version you have is untouched and works as before.",
   }),
+  "update-verification-failed": () => ({
+    what: "The downloaded update failed verification",
+    why: "Its signature or checksum is missing, invalid, or does not match.",
+    next: "Check your network or mirror, then run tavern update again.",
+    kept: "The old version is still there, unchanged.",
+  }),
   "update-bad-binary": () => ({
     what: "The downloaded version does not run",
     why: "The file may be incomplete, or not built for this device.",

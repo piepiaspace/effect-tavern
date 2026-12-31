@@ -24,7 +24,7 @@ import { mb } from "../term/codes.ts"
 import { thisProgram, type Config, type World } from "./config.ts"
 import { noDevice } from "./device.ts"
 import { errno, Failed } from "./failed.ts"
-import { releaseAt, newerVersion, versionOf, type Latest } from "./release.ts"
+import { releaseAt, newerVersion, verifyAsset, versionOf, type Latest } from "./release.ts"
 import { labelled, screenOf, step, write } from "./say.ts"
 import { words } from "./words.ts"
 
@@ -40,7 +40,7 @@ export const needFor = (binary: number) => 2 * binary
  * hand the child a copy of that descriptor (#260). Streamed chunk by chunk: a release binary is ~50 MB packed.
  */
 const unpack = async (gz: string, part: string) => {
-  const fd = openSync(part, "w", 0o755)
+  const fd = openSync(part, "w", 0o600)
   try {
     for await (const chunk of Bun.file(gz).stream().pipeThrough(new DecompressionStream("gzip"))) {
       for (let at = 0; at < chunk.length;) at += writeSync(fd, chunk, at)
@@ -152,6 +152,15 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
     await release.download(asset, gz, progress(screen, w.downloading))
     if (screen.live) screen.write("\r\x1b[K")
     say([`  ${w.downloaded(mb(statSync(gz).size))}`])
+    const { manifest, signature } = await release.checksums()
+    await verifyAsset({
+      manifest,
+      signature,
+      asset,
+      file: gz,
+      publicKey: world.releasePublicKey,
+      host: release.where,
+    })
     try {
       await unpack(gz, part)
     } catch (e) {

@@ -6,6 +6,7 @@ import { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // one JSON line, and the exit-code table. test/update.test.ts compiles two real binaries and updates one into the other.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { createHash, generateKeyPairSync, sign } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:net"
 import { join } from "node:path"
@@ -109,6 +110,9 @@ const MB = 1024 * 1024
 
 test("start, status, stop, update and doctor, as a terminal shows them", () =>
   withTempDir("tl-", async (root) => {
+    const releaseKey = generateKeyPairSync("ed25519")
+    const releasePubDer = releaseKey.publicKey.export({ format: "der", type: "spki" })
+    const releasePublicKey = releasePubDer.subarray(releasePubDer.length - 32).toString("base64")
     const tavern = async (argv: string[], fake: Fake = {}, lang: Lang = "zh"): Promise<Ran> => {
       let out = ""
       let err = ""
@@ -116,6 +120,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
         home: root,
         cwd: root,
         device: fakeDevice([]),
+        releasePublicKey,
         ...fake,
         env: {
           COLUMNS: "48",
@@ -138,14 +143,22 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       })
       return { code, out, err, shown: rows(err) }
     }
-    const mirror = (name: string, o: { tag?: string; answers?: string; asset?: boolean } = {}) => {
+    const mirror = (name: string, o: { tag?: string; answers?: string; asset?: boolean; badSig?: boolean } = {}) => {
       const dir = join(root, "mirrors", name)
       mkdirSync(dir, { recursive: true })
       writeFileSync(
         join(dir, "release.txt"),
         `${o.tag ?? "v0.9.2"}\n- 卡片导入更快\n- Fixes the wake lock on Android 15\n`,
       )
-      if (o.asset !== false) writeFileSync(join(dir, "tavern-android.gz"), gzipSync(stub(o.answers ?? "0.9.2")))
+      if (o.asset !== false) {
+        const gz = gzipSync(stub(o.answers ?? "0.9.2"))
+        writeFileSync(join(dir, "tavern-android.gz"), gz)
+        const manifest = Buffer.from(`${createHash("sha256").update(gz).digest("hex")}  tavern-android.gz\n`, "utf8")
+        const sig = Buffer.from(sign(null, manifest, releaseKey.privateKey))
+        if (o.badSig) sig[0] ^= 0xff
+        writeFileSync(join(dir, "SHA256SUMS"), manifest)
+        writeFileSync(join(dir, "SHA256SUMS.sig"), sig)
+      }
       return dir
     }
     /** A stand-in for the installed binary: a shell script answering `--version`, at a temporary path. */
@@ -420,6 +433,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       const failing: [string, Parameters<typeof updating>[2], Self?][] = [
         ["download failed", { release: directory(mirror("no-asset", { asset: false })) }],
         ["not enough space", { free: 15 * MB }, selfAt(`space-${lang}`, "0.9.1", 10 * MB)],
+        ["verification failed", { release: directory(mirror("bad-sig", { badSig: true })) }],
         ["the new file fails its --version", { release: directory(mirror("bad", { answers: "9.9.9" })) }],
       ]
       for (const [name, o, self] of failing) {
@@ -699,37 +713,47 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
     }
     {
       const gz = gzipSync(stub("0.9.2"))
+      const manifest = Buffer.from(`${createHash("sha256").update(gz).digest("hex")}  tavern-android.gz\n`, "utf8")
+      const sig = sign(null, manifest, releaseKey.privateKey)
       const asked: string[] = []
-      const site = Bun.serve({
-        port: 0,
-        hostname: "127.0.0.1",
-        fetch: (r) => {
-          const path = new URL(r.url).pathname
-          asked.push(path)
-          if (path === "/m/release.txt") return new Response("v0.9.2\n- one\n")
-          if (path === "/m/tavern-android.gz") return new Response(gz)
-          return new Response("no", { status: 404 })
-        },
-      })
-      try {
-        const at = `http://127.0.0.1:${site.port}/m`
-        const r = https(at)
-        assert.deepEqual(await r.latest(), { tag: "v0.9.2", notes: ["- one"] })
-        const to = join(root, "fetched.gz")
-        const seen: number[] = []
-        await r.download("tavern-android", to, (got) => seen.push(got))
-        assert.deepEqual(readFileSync(to), gz)
-        assert.equal(seen.at(-1), gz.byteLength)
-        await assert.rejects(
-          r.download("tavern-other", to, () => {}),
-          { code: "download-failed", status: 404 },
-        )
-        await assert.rejects(https(`${at}/x`).latest(), { code: "release-unreachable", status: 404 })
-        assert.deepEqual(asked, ["/m/release.txt", "/m/tavern-android.gz", "/m/tavern-other.gz", "/m/x/release.txt"])
-      } finally {
-        void site.stop(true)
+      const fakeFetch = async (url: string) => {
+        const path = new URL(url).pathname
+        asked.push(path)
+        if (path === "/m/release.txt") return new Response("v0.9.2\n- one\n")
+        if (path === "/m/tavern-android.gz") return new Response(gz)
+        if (path === "/m/SHA256SUMS") return new Response(manifest)
+        if (path === "/m/SHA256SUMS.sig") return new Response(sig)
+        return new Response("no", { status: 404 })
       }
-      await assert.rejects(https("http://127.0.0.1:9").latest(), { code: "release-unreachable" })
+      const at = "https://m.example/m"
+      const r = https(at, { fetch: fakeFetch })
+      assert.deepEqual(await r.latest(), { tag: "v0.9.2", notes: ["- one"] })
+      const to = join(root, "fetched.gz")
+      const seen: number[] = []
+      await r.download("tavern-android", to, (got) => seen.push(got))
+      assert.deepEqual(readFileSync(to), gz)
+      assert.equal(seen.at(-1), gz.byteLength)
+      const sums = await r.checksums()
+      assert.deepEqual(Buffer.from(sums.manifest), manifest)
+      assert.deepEqual(Buffer.from(sums.signature), sig)
+      await assert.rejects(
+        r.download("tavern-other", to, () => {}),
+        { code: "download-failed", status: 404 },
+      )
+      await assert.rejects(https(`${at}/x`, { fetch: fakeFetch }).latest(), {
+        code: "release-unreachable",
+        status: 404,
+      })
+      assert.deepEqual(asked, [
+        "/m/release.txt",
+        "/m/tavern-android.gz",
+        "/m/SHA256SUMS",
+        "/m/SHA256SUMS.sig",
+        "/m/tavern-other.gz",
+        "/m/x/release.txt",
+      ])
+      assert.throws(() => https("http://127.0.0.1:9"), { code: "release-unreachable" })
+      assert.throws(() => releaseAt("http://127.0.0.1:9", root), { code: "release-unreachable" })
       assert.equal(releaseAt(undefined, root).where, "github.com")
       assert.equal(releaseAt("mirror", root).where, join(root, "mirror"))
       assert.equal(releaseAt("https://m.example/d", root).where, "m.example")

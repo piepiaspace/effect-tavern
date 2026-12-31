@@ -2,6 +2,7 @@
 // it. The release workflow reads it (`matrix`) and builds every row at once (`compile <asset>...`), each binary stamped
 // with its own asset name so `tavern update` asks for the build it is; `brew` writes the formula. install.sh and
 // install.ps1 pick among the same names by what the machine can run; test/release/targets.test.ts holds them together.
+import { createPrivateKey, sign } from "node:crypto"
 import { join } from "node:path"
 
 export interface Target {
@@ -47,6 +48,36 @@ const matrix = () => {
 const root = join(import.meta.dirname, "..")
 const dist = join(root, "packages/server/dist")
 const sha256 = async (file: string) => Bun.CryptoHasher.hash("sha256", await Bun.file(file).bytes(), "hex")
+const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex")
+
+const parsePrivateKey = (raw: string) => {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith("-----BEGIN")) return createPrivateKey(trimmed)
+  const decoded = Buffer.from(trimmed, "base64")
+  if (decoded.length !== 32 && decoded.length !== 64)
+    throw new Error(`expected PEM or 32/64-byte base64 Ed25519 private key, got ${decoded.length} bytes`)
+  return createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8_PREFIX, decoded.subarray(0, 32)]),
+    format: "der",
+    type: "pkcs8",
+  })
+}
+
+/** Writes `SHA256SUMS` for every CLI `<asset>.gz` in `dir` and signs it with Ed25519 to `SHA256SUMS.sig`. */
+export const createChecksums = async (dir: string, privateKey: string) => {
+  const lines: string[] = []
+  for (const t of [...TARGETS].sort((a, b) => a.asset.localeCompare(b.asset))) {
+    const name = `${t.asset}.gz`
+    const file = join(dir, name)
+    if (!(await Bun.file(file).exists())) throw new Error(`missing CLI release asset: ${name}`)
+    lines.push(`${await sha256(file)}  ${name}`)
+  }
+  const manifest = Buffer.from(`${lines.join("\n")}\n`, "utf8")
+  const signature = sign(null, manifest, parsePrivateKey(privateKey))
+  await Bun.write(join(dir, "SHA256SUMS"), manifest)
+  await Bun.write(join(dir, "SHA256SUMS.sig"), signature)
+  return { manifest, signature }
+}
 
 export interface HostPlatform {
   readonly platform: NodeJS.Platform
@@ -134,8 +165,14 @@ if (import.meta.main) {
   else if (command === "compile" && targets.length && targets.every((t) => t !== undefined))
     for (const t of targets) await compile(t)
   else if (command === "brew" && a && b) process.stdout.write(await brew(a, b))
-  else {
-    console.error("usage: bun release/targets.ts matrix | compile <asset>... | brew <tag> <dir of .gz>")
+  else if (command === "checksums" && a) {
+    const key = Bun.env["MYGO_UPDATER_PRIVATE_KEY"]
+    if (!key) throw new Error("MYGO_UPDATER_PRIVATE_KEY is required")
+    await createChecksums(a, key)
+  } else {
+    console.error(
+      "usage: bun release/targets.ts matrix | compile <asset>... | brew <tag> <dir of .gz> | checksums <dir of .gz>",
+    )
     process.exit(2)
   }
 }

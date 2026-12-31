@@ -1,9 +1,11 @@
 // The release's names held together: every asset in release/targets.ts is one the installers or the formula ask for.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { generateKeyPairSync, verify } from "node:crypto"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
-import { isNativeTarget, TARGETS } from "../../release/targets.ts"
+import { createChecksums, isNativeTarget, TARGETS } from "../../release/targets.ts"
 
 const root = join(import.meta.dirname, "../..")
 const asked = ["install.sh", "install.ps1"].map((f) => readFileSync(join(root, "site/public", f), "utf8")).join("\n")
@@ -38,4 +40,29 @@ test("AOT is enabled only for targets matching the host platform, arch, and libc
   assert.deepEqual(nativeFor("linux", "arm64", true), ["tavern-linux-arm64-musl"])
   assert.deepEqual(nativeFor("win32", "x64"), ["tavern-windows-x64.exe"])
   assert.deepEqual(nativeFor("android", "arm64"), ["tavern-android"])
+})
+
+test("createChecksums writes SHA256SUMS for every CLI asset and signs it with Ed25519", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-checksums-"))
+  try {
+    for (const t of TARGETS) writeFileSync(join(dir, `${t.asset}.gz`), `payload-${t.asset}`)
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+    const privDer = privateKey.export({ format: "der", type: "pkcs8" })
+    const pubDer = publicKey.export({ format: "der", type: "spki" })
+    const rawGoKey = Buffer.concat([privDer.subarray(privDer.length - 32), pubDer.subarray(pubDer.length - 32)])
+
+    await createChecksums(dir, rawGoKey.toString("base64"))
+    const manifest = readFileSync(join(dir, "SHA256SUMS"))
+    const signature = readFileSync(join(dir, "SHA256SUMS.sig"))
+    assert.equal(verify(null, manifest, publicKey, signature), true)
+    const lines = manifest.toString("utf8").trim().split("\n")
+    assert.equal(lines.length, TARGETS.length)
+    for (const t of TARGETS)
+      assert.ok(
+        lines.some((l) => l.endsWith(`  ${t.asset}.gz`)),
+        t.asset,
+      )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

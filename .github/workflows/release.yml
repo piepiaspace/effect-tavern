@@ -285,6 +285,9 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -295,6 +298,10 @@ jobs:
         run: |
           { echo "$GITHUB_REF_NAME"; sh release/notes.sh "$GITHUB_SHA"; } > dist/release.txt
           cat dist/release.txt
+      - name: Checksums and signature
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: bun release/targets.ts checksums dist
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

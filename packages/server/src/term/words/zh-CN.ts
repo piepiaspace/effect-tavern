@@ -232,6 +232,12 @@ export const zh: Table = {
     next: "重新编译它，或用安装脚本装上发布版。",
     kept: "现在的版本不受影响，照常能用。",
   }),
+  "update-verification-failed": () => ({
+    what: "新版本校验没有通过",
+    why: "签名无效、缺少校验文件，或下载的文件被改动。",
+    next: "检查网络或镜像来源，再输入 tavern update。",
+    kept: "旧版本还在，没有被改动。",
+  }),
   "update-bad-binary": () => ({
     what: "下载的新版本运行不起来",
     why: "文件可能不完整，或不是这台设备用的。",

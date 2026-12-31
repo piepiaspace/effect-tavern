@@ -27,6 +27,8 @@ export interface World {
   readonly device?: Device
   /** Where `tavern update` and `tavern doctor` read releases; absent, from the configured mirror or GitHub. */
   readonly release?: Release
+  /** Ed25519 public key used to verify `SHA256SUMS.sig` in tests; absent, the compiled-in release key. */
+  readonly releasePublicKey?: string
   /** The running program itself. */
   readonly self?: Self
   /** Which of stdin and stderr is a terminal a person sits at. */

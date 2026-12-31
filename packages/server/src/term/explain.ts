@@ -68,6 +68,9 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "update-by-channel":
       parts.push(f.channel)
       break
+    case "update-verification-failed":
+      parts.push(f.host, f.message)
+      break
     case "update-bad-binary":
       parts.push(f.latest && `want=tavern ${f.latest}`, `got=${JSON.stringify((f.answered ?? "").slice(0, 60))}`)
       break
