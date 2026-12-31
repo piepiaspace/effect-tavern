@@ -111,14 +111,14 @@ export const makeRecalled =
   (snapshots: readonly NoteRecallSnapshot[], preloaded?: ReadonlyMap<ObjectId, string>): Recalled => {
     if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
     const bodies = new Map<ObjectId, string>()
-    const missing: ObjectId[] = []
+    const missing = new Set<ObjectId>()
     for (const n of snapshots) {
       const hit = preloaded?.get(n.bodyHash)
       if (hit !== undefined) bodies.set(n.bodyHash, hit)
-      else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
+      else if (!bodies.has(n.bodyHash)) missing.add(n.bodyHash)
     }
-    if (missing.length) {
-      for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
+    if (missing.size) {
+      for (const [hash, body] of evidence.readNoteBodies([...missing])) bodies.set(hash, body)
     }
     const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
     return { recalledNotes: kept, recalledBodies: bodies }

@@ -284,7 +284,7 @@ export interface PrepareTurnResult {
 }
 
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, evidence } = deps
+  const { compiledState } = deps
   const runStage = dataStageFor(deps)
   const bindRecalled = makeRecalled(deps)
 
@@ -325,10 +325,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const reading = readingOf(compiledState, { ...args, history: hasHistoryCap })
       const { lookup, notes: recallNotes, standing } = reading
       const needsHistoryLookup = reading.retired.size > 0
-      const noteList = [...recallNotes.values()]
-      // Snapshot the recallable notes' bodies from CAS before any async LLM call so a concurrent background dream
-      // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
-      const noteBodies = noteList.length ? evidence.readNoteBodies(noteList.map((n) => n.bodyHash)) : undefined
 
       const snapshotNotes = (keys: readonly string[]): NoteRecallSnapshot[] => {
         const out: NoteRecallSnapshot[] = []
@@ -364,7 +360,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             looked.push(...lookup.disclosures)
           }
           const gate = runGate(looked)
-          const bound = bindRecalled(snapshotNotes(selection.noteKeys), noteBodies)
+          const bound = bindRecalled(snapshotNotes(selection.noteKeys))
           return {
             deliveries: applyOffers(deliveries, gate.offered),
             recalledNotes: bound.recalledNotes,
@@ -377,6 +373,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         })
 
       if (reading.skipped !== undefined) return yield* commitValidatedOnce(EMPTY_SELECTION)
+
+      const noteList = [...recallNotes.values()]
 
       let decider: Decided | undefined
       let decisionFailed = false

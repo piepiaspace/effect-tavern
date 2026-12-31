@@ -9,8 +9,9 @@ import type { Card } from "../src/card.ts"
 import { cardConds, cardTextSlots } from "../src/card-slots.ts"
 import { dreamReference } from "../src/context-engine/dream.ts"
 import { DREAM } from "../src/context-engine/prompts.ts"
-import { noteDirectory } from "../src/context-engine/notes-host.ts"
-import { makeNoteFold, type NoteDeltaOp } from "../src/context-engine/notes.ts"
+import { makeRecalled, noteDirectory } from "../src/context-engine/notes-host.ts"
+import { MAX_NOTE_BODY_BYTES, makeNoteFold, type NoteDeltaOp } from "../src/context-engine/notes.ts"
+import { TOP } from "../src/decision.ts"
 import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { CardId, NodeId } from "../src/ids.ts"
 import { requestDetailed } from "../src/request.ts"
@@ -490,4 +491,139 @@ test("Seam 5: closing the live card's pipeline.dream while prepareDream is in fl
   await drain(evs)
   assert.equal(s.log.nodes.get(root)!.dreamt, undefined, "a live card's dream: false must abort commit")
   assert.equal(s.log.nodes.get(root)!.noteOps, undefined)
+})
+
+test("Seam 4: dormant note reads are deferred until recall selection, deduplicated, capped at TOP, and drop vanishing blobs", async () => {
+  let cardDoc: Card = { ...chat, lore: [], state: undefined, pipeline: { lookup: false } }
+  let prepared = prepareCard(cardDoc, 1)
+  const setLookup = (lookup: boolean, version: number) => {
+    cardDoc = { ...cardDoc, pipeline: { lookup } }
+    prepared = prepareCard(cardDoc, version)
+  }
+
+  const bodies = new Map<ObjectId, string>()
+  const encoder = new TextEncoder()
+  const reads: { readonly hashes: readonly ObjectId[]; readonly bytes: number }[] = []
+
+  const resetReads = () => {
+    reads.length = 0
+  }
+
+  let onLookup: ((doc: ReturnType<typeof readStage>) => FakeReply) | undefined
+
+  const s = makeSession({
+    card: () => prepared,
+    rows: () => ({}),
+    evidence: {
+      searchHistory: () => ({ anchorNodeId: null, hits: [], truncated: false }),
+      readHistoryWindow: () => ({ anchorNodeId: null, aroundNodeId: NodeId.make(0), turns: [], truncated: false }),
+      readNoteBodies: (hashes) => {
+        const out = new Map<ObjectId, string>()
+        let bytes = 0
+        for (const h of hashes) {
+          const hit = bodies.get(h)
+          if (hit !== undefined) {
+            out.set(h, hit)
+            bytes += encoder.encode(hit).byteLength
+          }
+        }
+        reads.push({ hashes: [...hashes], bytes })
+        return out
+      },
+    },
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "lookup" && onLookup) return onLookup(doc)
+        if (doc.phase === "narrate") return { text: "ok" }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+
+  // Seed 200 dormant notes (4 KiB..16 KiB each), with notes 0 and 1 sharing the exact same body hash.
+  const root = laid(s, { text: "开局。" }).node!.id
+  const sharedBody = "S".repeat(8 * 1024)
+  const noteHashes = new Map<string, ObjectId>()
+  for (let i = 0; i < 200; i++) {
+    const key = `笔记/${i}`
+    const size = 4 * 1024 + ((i * 61) % (12 * 1024 + 1))
+    const body = i <= 1 ? sharedBody : `${i}:`.padEnd(size, "x")
+    const hash = hashUtf8(body)
+    bodies.set(hash, body)
+    noteHashes.set(key, hash)
+    committed(s.perform({ kind: "setNote", node: root, key, summary: `摘要${i}`, body }))
+  }
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: "chapter" }).node!.id
+
+  // 1. Skipped turn (pipeline.lookup = false -> reading.skipped): 0 readNoteBodies calls, 0 bytes fetched
+  resetReads()
+  onLookup = undefined
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "跳过回忆。" } })))
+  assert.equal(reads.length, 0, "skipped turn must not read dormant note bodies")
+
+  // Enable lookup for remaining turns
+  setLookup(true, 2)
+
+  // 2. Empty-selection turn: 0 readNoteBodies calls, 0 bytes fetched
+  resetReads()
+  onLookup = (doc) => submit(doc, { deliver: [], recallNotes: [] })
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "随便聊聊。" } })))
+  assert.equal(reads.length, 0, "empty recall selection must not read dormant note bodies")
+
+  // 3. Recall turn selecting TOP notes including 2 notes sharing a bodyHash: 1 call, <= TOP unique hashes, bounded bytes
+  resetReads()
+  const requested = Array.from({ length: TOP }, (_, i) => `笔记/${i}`)
+  onLookup = (doc) => submit(doc, { deliver: [], recallNotes: requested })
+  const tRecall = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "回想旧事。" } })))
+  ).id
+  assert.equal(reads.length, 1, "recall turn should read note bodies once at commit")
+  const [recallRead] = reads
+  assert.equal(recallRead.hashes.length, new Set(recallRead.hashes).size, "readNoteBodies hashes must be deduplicated")
+  assert.equal(recallRead.hashes.length, TOP - 1, "2 of the TOP selected notes share one bodyHash")
+  assert.ok(recallRead.hashes.length <= TOP)
+  assert.ok(recallRead.bytes <= recallRead.hashes.length * MAX_NOTE_BODY_BYTES)
+  assert.equal(s.log.nodes.get(tRecall)!.recalledNotes?.length, TOP, "all TOP snapshots are kept")
+
+  // 4. Blob disappears during lookup before commitValidatedOnce: dropped cleanly from recalledNotes and recalledBodies
+  resetReads()
+  const vanishedKey = "笔记/10"
+  const keptKey = "笔记/11"
+  onLookup = (doc) => {
+    bodies.delete(noteHashes.get(vanishedKey)!)
+    return submit(doc, { deliver: [], recallNotes: [keptKey, vanishedKey] })
+  }
+  const tVanished = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查消失的笔记。" } })))
+  ).id
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].hashes.length, 2)
+  assert.deepEqual(
+    s.log.nodes.get(tVanished)!.recalledNotes?.map((n) => n.key),
+    [keptKey],
+  )
+
+  // Verify makeRecalled directly drops vanished blobs from both recalledNotes and recalledBodies
+  const direct = makeRecalled({
+    evidence: {
+      searchHistory: () => ({ anchorNodeId: null, hits: [], truncated: false }),
+      readHistoryWindow: () => ({ anchorNodeId: null, aroundNodeId: NodeId.make(0), turns: [], truncated: false }),
+      readNoteBodies: (hashes) => {
+        const out = new Map<ObjectId, string>()
+        for (const h of hashes) {
+          const hit = bodies.get(h)
+          if (hit !== undefined) out.set(h, hit)
+        }
+        return out
+      },
+    },
+  })([
+    { key: keptKey, summary: "kept", bodyHash: noteHashes.get(keptKey)!, turnRefs: [root] },
+    { key: vanishedKey, summary: "gone", bodyHash: noteHashes.get(vanishedKey)!, turnRefs: [root] },
+  ])
+  assert.deepEqual(
+    direct.recalledNotes.map((n) => n.key),
+    [keptKey],
+  )
+  assert.deepEqual([...direct.recalledBodies.keys()], [noteHashes.get(keptKey)!])
 })
