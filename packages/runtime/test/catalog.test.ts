@@ -29,7 +29,6 @@ import {
   mcpTool,
   opsFor,
   toolInputSchema,
-  webMcpTool,
 } from "../src/catalog/surfaces.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 
@@ -127,7 +126,6 @@ describe("the surfaces", () => {
     const tool = mcpTool(ops["docs.search"])
     expect(tool).toMatchObject({ name: "docs.search", title: "Search the manual" })
     expect(tool.inputSchema).toMatchObject({ type: "object", required: ["query"] })
-    expect(webMcpTool(ops["docs.search"]).annotations).toEqual({ readOnlyHint: true })
   })
 
   it("frames an outcome as an MCP result: structured content with its text, or a tool error the model reads", () => {
@@ -151,7 +149,6 @@ describe("the surfaces", () => {
       for (const op of world) {
         const { jsonSchema } = tools[wireToolName(op.name)].inputSchema as { jsonSchema?: unknown }
         expect(jsonSchema).toEqual(mcpTool(op).inputSchema)
-        expect(jsonSchema).toEqual(webMcpTool(op).inputSchema)
         const text = JSON.stringify(jsonSchema)
         expect(text).not.toMatch(/Infinity|NaN|9007199254740991|"additionalProperties":true/)
         expect(text).toContain("A StateSpec")

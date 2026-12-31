@@ -1,7 +1,7 @@
 // The catalog's surfaces, each derived purely from the one list of operations (registry.ts) and nothing else: an MCP
-// tool and its call result, a tool for the conversation's tool loop, the bridge calls behind Code Mode's `host.*`, a
-// WebMCP descriptor. What a model reads of an operation before calling it is declarations.ts. A surface frames; the call
-// itself is execute.ts, the same guard and the same schemas everywhere.
+// tool and its call result, a tool for the conversation's tool loop, and the bridge calls behind Code Mode's `host.*`.
+// What a model reads of an operation before calling it is declarations.ts. A surface frames; the call itself is
+// execute.ts, the same guard and the same schemas everywhere.
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema } from "effect"
@@ -203,14 +203,3 @@ export const codeModeTools = <R>(
       ]),
     ),
   )
-
-// ── WebMCP ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** An operation as a page registers it with `document.modelContext.registerTool` (M5): its execute is the page's own,
- *  calling the host, so the descriptor carries no function. */
-export const webMcpTool = (op: AnyOp) => ({
-  name: op.name,
-  description: op.description,
-  inputSchema: toolInputSchema(op),
-  annotations: { readOnlyHint: mcpAnnotations(op).readOnlyHint },
-})
