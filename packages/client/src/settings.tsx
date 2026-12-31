@@ -78,6 +78,7 @@ const walkList = (e: KeyboardEvent) => {
 export const Settings = () => {
   const at = read(section)
   const picked = read(pickedAtom)
+  const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const paneOf = (s: Section): Pane => ({
     get picked() {
       return picked()[s]
@@ -88,7 +89,6 @@ export const Settings = () => {
       return followed() ? t("common.back") : undefined
     },
   })
-  const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const backToNav = () => activePane() !== "nav" && fromNav()
   return (
     <div
@@ -106,9 +106,9 @@ export const Settings = () => {
         onBack={() => stepOut() || close()}
       />
       <Show when={wide() || activePane() !== "nav"}>
-        <Show when={at() === "providers"} fallback={null}>
-          <Providers {...paneOf("providers")} />
-        </Show>
+        {at() === "providers" && (
+          <Providers {...paneOf("providers")} detailShown={wide() || activePane() === "detail"} />
+        )}
         {at() === "agents" && <Agents {...paneOf("agents")} />}
         {at() === "templates" && <Templates {...paneOf("templates")} />}
         {at() === "mcp" && <ExternalMcp {...paneOf("mcp")} />}

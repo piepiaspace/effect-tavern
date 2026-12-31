@@ -181,6 +181,8 @@ export interface Pane {
   onBack: () => void
   /** What the way back is called where it does not lead to the list. */
   readonly backLabel?: string | undefined
+  /** False while the phone stands on the list: the detail is off screen and need not mount. */
+  readonly detailShown?: boolean | undefined
 }
 
 // ───────── Shells ─────────

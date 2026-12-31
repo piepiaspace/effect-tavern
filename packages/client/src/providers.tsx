@@ -456,57 +456,61 @@ export const Providers = (props: Pane) => {
       </aside>
       <section class="detail-card" aria-label={t("providers.providerDetail")}>
         {/* keyed by id: another provider is a fresh detail (key, probe, search, drawer start over), a save is not */}
-        <Show
-          when={tab() === "llm"}
-          fallback={
-            <Show
-              when={currentDecision()?.id}
-              keyed
-              fallback={
-                <>
-                  <Show when={!wide()}>
-                    <header class="detail-header">
-                      <ToList label={props.backLabel} onBack={props.onBack} />
-                      <h2>{t("decision.title")}</h2>
-                    </header>
-                  </Show>
-                  <div class="empty flex flex-col items-center gap-3">
-                    <span>{t("decision.none")}</span>
-                    <button type="button" class="btn sm" onClick={() => openAddDecision()}>
-                      <Plus /> <span>{t("providers.addProvider")}</span>
-                    </button>
-                  </div>
-                </>
-              }
-            >
+        <Show when={props.detailShown ?? true}>
+          <Show
+            when={tab() === "llm"}
+            fallback={
+              <Show
+                when={currentDecision()?.id}
+                keyed
+                fallback={
+                  <>
+                    <Show when={!wide()}>
+                      <header class="detail-header">
+                        <ToList label={props.backLabel} onBack={props.onBack} />
+                        <h2>{t("decision.title")}</h2>
+                      </header>
+                    </Show>
+                    <div class="empty flex flex-col items-center gap-3">
+                      <span>{t("decision.none")}</span>
+                      <button type="button" class="btn sm" onClick={() => openAddDecision()}>
+                        <Plus /> <span>{t("providers.addProvider")}</span>
+                      </button>
+                    </div>
+                  </>
+                }
+              >
+                {(id) => (
+                  <DecisionProviderDetail
+                    id={id}
+                    backLabel={props.backLabel}
+                    onBack={props.onBack}
+                    onPin={() =>
+                      currentDecision()?.id === id &&
+                      props.picked !== decisionPick(id) &&
+                      props.onPick(decisionPick(id))
+                    }
+                    onVault={() => openVault("decision", id)}
+                    isEnabled={isDecisionEnabled}
+                    onFlipEnabled={flipDecisionEnabled}
+                  />
+                )}
+              </Show>
+            }
+          >
+            <Show when={currentLlm()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
               {(id) => (
-                <DecisionProviderDetail
+                <ProviderDetail
                   id={id}
                   backLabel={props.backLabel}
                   onBack={props.onBack}
-                  onPin={() =>
-                    currentDecision()?.id === id && props.picked !== decisionPick(id) && props.onPick(decisionPick(id))
-                  }
-                  onVault={() => openVault("decision", id)}
-                  isEnabled={isDecisionEnabled}
-                  onFlipEnabled={flipDecisionEnabled}
+                  onPin={() => currentLlm()?.id === id && props.picked !== id && props.onPick(id)}
+                  onVault={() => openVault("llm", id)}
+                  isEnabled={isEnabled}
+                  onFlipEnabled={flipEnabled}
                 />
               )}
             </Show>
-          }
-        >
-          <Show when={currentLlm()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
-            {(id) => (
-              <ProviderDetail
-                id={id}
-                backLabel={props.backLabel}
-                onBack={props.onBack}
-                onPin={() => currentLlm()?.id === id && props.picked !== id && props.onPick(id)}
-                onVault={() => openVault("llm", id)}
-                isEnabled={isEnabled}
-                onFlipEnabled={flipEnabled}
-              />
-            )}
           </Show>
         </Show>
         <Drawer open={vaultOpen()} label={t("common.vault")} onClose={() => setVaultOpen(false)}>
