@@ -316,8 +316,10 @@ runBrowserFixture(async ({ check, post }) => {
   const pending = openChat(id)
   check(await until(() => document.querySelector(".chat-flow[aria-busy=true]")), "loading an existing chat")
   check(
-    !document.querySelector(".chat-composer") && document.querySelector(".chat-head h1")?.textContent !== t("chat.new"),
-    "no draft while loading",
+    document.querySelector(".chat-composer[data-disabled]") &&
+      document.querySelector(".chat-flow [role=status]") &&
+      document.querySelector(".chat-head h1")?.textContent !== t("chat.new"),
+    "disabled composer and loading state while loading",
   )
   holdRead = ""
   delayedRead.resolve(Response.json({ message: "failed" }, { status: 503 }))

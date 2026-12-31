@@ -92,7 +92,20 @@ export const open = (p: Page): void => {
   if (kindOf(at) === kindOf(p)) return edit({ page: p })
   captureReturnFocus(tab().id)
   edit({ page: p, under: at === "reader" || at === "chat" ? under : [...under, at] })
-  void loads[kindOf(p)]?.()
+  const load = loads[kindOf(p)]
+  if (load) {
+    const first = Promise.resolve(load())
+    first.catch(() => {})
+    let tried = false
+    void navigate(async () => {
+      if (!tried) {
+        tried = true
+        await first
+      } else {
+        await load()
+      }
+    })
+  }
 }
 /** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
 export const openSource = (p: "manuscript" | "settings" | "timeline" | { inspect: NodeId }): void => {

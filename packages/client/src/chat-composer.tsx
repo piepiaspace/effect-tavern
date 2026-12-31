@@ -33,6 +33,7 @@ const wordsOf = (d: ChatDraft): string =>
 export const ChatComposer = (props: {
   class?: string
   placeholder: string
+  disabled?: boolean
   boxRef?: (el: HTMLTextAreaElement) => void
   onFocus?: (on: boolean) => void
   onTyped?: () => void
@@ -92,10 +93,11 @@ export const ChatComposer = (props: {
         onTexts={(attachments) => editBox({ attachments })}
         label={props.placeholder}
         placeholder={props.placeholder}
-        ready={hasLine() && (!going() || room())}
+        disabled={props.disabled}
+        ready={!props.disabled && hasLine() && (!going() || room())}
         busy={going()}
         waits={waits()}
-        submit={sendBox}
+        submit={() => !props.disabled && sendBox()}
         stop={() => void stop()}
         recall={recallLast}
         files={files}
@@ -170,7 +172,7 @@ export const ChatComposer = (props: {
             settings={settings()}
             inherited={inherited()}
             patch={patch}
-            locked={locked()}
+            locked={locked() || !!props.disabled}
             pickMode={pickMode}
             busy={going()}
             upload={() => files.open()}

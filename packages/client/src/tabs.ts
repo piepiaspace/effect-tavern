@@ -42,6 +42,8 @@ import { ensureExternalMcp } from "./external-mcp.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
+import { notify } from "./toast.ts"
+import { t } from "./i18n.ts"
 import * as wire from "./wire.ts"
 
 export const CAP = 8
@@ -102,6 +104,10 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }
+/** Whether any queued navigation is currently in flight. */
+export const navigating = Atom.make(false).pipe(Atom.keepAlive)
+const NAV_ERROR_ID = "navigation:error"
+let inFlight = 0
 let last: Promise<void> = Promise.resolve()
 let navigation = 0
 /** Pages and tab switches share this queue. A later destination invalidates late view/page commits, even A → B → A. */
@@ -109,10 +115,24 @@ export const navigate = (work: (current: () => boolean) => Promise<void>): Promi
   const mine = ++navigation
   const id = now().active
   const current = () => navigation === mine && now().active === id
+  if (++inFlight === 1) registry.set(navigating, true)
   return (last = last
     .catch(() => {})
     .then(async () => {
-      if (current()) await work(current)
+      if (!current()) return
+      try {
+        await work(current)
+        if (current()) notify.dismiss(NAV_ERROR_ID)
+      } catch {
+        if (!current()) return
+        notify.error(t("common.navigationFailed"), {
+          id: NAV_ERROR_ID,
+          action: { label: t("common.retry"), onAction: () => void navigate(work) },
+        })
+      }
+    })
+    .finally(() => {
+      if (--inFlight === 0) registry.set(navigating, false)
     }))
 }
 /** Whether no navigation has begun since this call: what waits on one (`reached`, pages.ts) asks it at the end. */

@@ -425,6 +425,7 @@ const zh = {
     view: "视图",
     loading: "加载中…",
     loadFailed: "加载失败。",
+    navigationFailed: "切换失败。",
     retry: "重试",
     notices: "通知",
     saveFailed: "保存失败。",

@@ -426,6 +426,7 @@ const en: Dict = {
     view: "View",
     loading: "Loading…",
     loadFailed: "Failed to load.",
+    navigationFailed: "Failed to switch view.",
     retry: "Retry",
     notices: "Notices",
     saveFailed: "Failed to save.",

@@ -82,10 +82,15 @@ export const ChatTools = (props: {
     pairLabel(ps(), pair ?? undefined, names().names) ?? t("settings.unset")
   const activeModel = () => props.settings.model ?? props.inherited.model
   // Agent may run on the author's own model for its chat; Playground has only the one picked here
-  const modelRows = createMemo<Option<string>[]>(() => [
-    ...(agent() ? [{ value: AUTHORS, label: t("chat.authorModel", { model: nameOf(props.inherited.model) }) }] : []),
-    ...modelOptions(ps(), names().names),
-  ])
+  const modelRows = createMemo<Option<string>[]>(
+    () => [
+      ...(agent() ? [{ value: AUTHORS, label: t("chat.authorModel", { model: nameOf(props.inherited.model) }) }] : []),
+      ...modelOptions(ps(), names().names),
+    ],
+    {
+      equals: (a, b) => a.length === b.length && a.every((x, i) => x.value === b[i]?.value && x.label === b[i]?.label),
+    },
+  )
   const effortName = () => {
     const known = !agent() && EFFORTS.find(([level]) => level === props.settings.effort)
     return known && t(known[1])

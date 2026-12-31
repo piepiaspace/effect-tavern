@@ -365,6 +365,9 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             aria-label={t("side.stage")}
             style={{ "--companion": `min(${companionWidth()}px, 52%)` }}
           >
+            <Show when={props.loading}>
+              <div class="stage-progress" aria-hidden="true" />
+            </Show>
             <Show
               when={wide()}
               fallback={

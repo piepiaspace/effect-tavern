@@ -28,6 +28,7 @@ import {
   workshopVisits,
 } from "./pages.ts"
 import { PageBack } from "./page-back.tsx"
+import { LoadingState } from "./loading-state.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { awaitsGate } from "./pack.ts"
 import { ProductsTab } from "./products-tab.tsx"
@@ -168,10 +169,9 @@ export const ManuscriptPage = () => {
           })
         },
         () => {
-          if (active === owner) {
-            setReloading(false)
-            setOpened({ id, desk: null, card: null })
-          }
+          if (active !== owner) return
+          setReloading(false)
+          setOpened({ id, desk: null, card: null })
         },
       )
       return () => {
@@ -406,14 +406,16 @@ export const ManuscriptPage = () => {
           </button>
         </span>
       </header>
-      <Show when={here()?.desk === null}>
+      <Show when={here() === null ? at() !== null : here()?.desk === null}>
         <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
-          <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
-            <p class="m-0">{t("workshop.unreadable")}</p>
-            <button type="button" class="btn sm" onClick={reread}>
-              {t("workshop.retry")}
-            </button>
-          </div>
+          <Show when={here()?.desk === null} fallback={<LoadingState class="min-h-[60%]" />}>
+            <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
+              <p class="m-0">{t("workshop.unreadable")}</p>
+              <button type="button" class="btn sm" onClick={reread}>
+                {t("workshop.retry")}
+              </button>
+            </div>
+          </Show>
         </div>
       </Show>
       <Show when={here()?.desk}>
@@ -513,9 +515,7 @@ export const ManuscriptPage = () => {
         notice={notice()}
         onRetry={() => void here()?.desk?.save()}
         onReread={reread}
-        onClose={() => {
-          if (unsaved(said)) sayUnsaved(said)
-        }}
+        onClose={() => (unsaved(said) ? sayUnsaved(said) : undefined)}
       />
     </Tabs>
   )

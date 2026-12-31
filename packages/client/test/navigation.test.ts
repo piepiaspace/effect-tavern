@@ -19,8 +19,10 @@ import { log } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { add, select } from "../src/tabs.ts"
+import { add, navigating, select } from "../src/tabs.ts"
 import { fetchCardOf } from "../src/wire.ts"
+import { notify, toaster } from "../src/toast.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 
 const rows = [1, 2, 3].map((id) => ({ id: StoryId.make(id), card: CardId.make(`c${id}`), busy: null }) as StoryRow)
 const gates = new Map<string, { started: () => void; wait: Promise<void> }>()
@@ -41,6 +43,7 @@ const greeted: number[] = [] // the story each opening was sent to
 const empty = new Set<number>() // the stories with nothing in them yet
 let greetings: unknown[] = []
 let refuse = false // the next opening fails
+const failPaths = new Map<string, number>() // path -> remaining 500 responses
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   const path = String(url)
   asked.push(`${init?.method ?? "GET"} ${path}`)
@@ -52,6 +55,12 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     gates.delete(path)
     gate.started()
     await gate.wait
+  }
+  const failCount = failPaths.get(path) ?? 0
+  if (failCount > 0) {
+    if (failCount === 1) failPaths.delete(path)
+    else failPaths.set(path, failCount - 1)
+    return Response.json({ message: "boom" }, { status: 500 })
   }
   if (path === "/api") {
     if (refuse) return Response.json({ message: "no opening" }, { status: 500 })
@@ -221,6 +230,78 @@ test("A card request already in flight is discarded when another card is picked"
   gate.release()
   assert.deepEqual([await passed, await latest, at().story], [false, true, 1])
   await assert.rejects(reached(() => Promise.reject(new Error("read failed"))))
+})
+
+test("navigating tracks in-flight work, surfaces deduplicated retry toasts on failure, and suppresses stale errors", async () => {
+  notify.dismiss()
+  chooseLocale("en")
+  assert.equal(registry.get(navigating), false)
+  const retry = async () => {
+    const errToast = toaster.toasts().find((x) => x.id === "navigation:error")
+    assert.ok(errToast?.action?.onAction)
+    await (errToast.action.onAction as () => void | Promise<void>)()
+    await select(at().id)
+  }
+
+  // 1. navigating stays true while work is in flight and returns to false once settled
+  gate = hold("/api/stories/2")
+  const moving = openStory(StoryId.make(2))
+  assert.equal(registry.get(navigating), true)
+  await gate.seen
+  assert.equal(registry.get(navigating), true)
+  gate.release()
+  await moving
+  assert.equal(registry.get(navigating), false)
+
+  // 2. reading.activate() failure shows one deduplicated localized error toast with a working Retry action
+  failPaths.set("/api/stories/1", 1)
+  await openStory(StoryId.make(1))
+  assert.equal(registry.get(navigating), false)
+  let errToasts = toaster.toasts().filter((x) => x.id === "navigation:error")
+  assert.equal(errToasts.length, 1)
+  assert.equal(errToasts[0]?.type, "error")
+  assert.equal(errToasts[0]?.description, t("common.navigationFailed"))
+  assert.equal(errToasts[0]?.action?.label, t("common.retry"))
+  // Retry succeeds and dismisses the error toast
+  await retry()
+  assert.equal(at().story, 1)
+  assert.equal(toaster.toasts().filter((x) => x.id === "navigation:error").length, 0)
+
+  // 3. wire.fetchTabCard() failure surfaces localized toast in zh-CN and retries cleanly
+  chooseLocale("zh-CN")
+  failPaths.set("/api/cards/c2", 1)
+  await showCard(CardId.make("c2"))
+  errToasts = toaster.toasts().filter((x) => x.id === "navigation:error")
+  assert.equal(errToasts.length, 1)
+  assert.equal(errToasts[0]?.description, t("common.navigationFailed"))
+  assert.equal(errToasts[0]?.action?.label, t("common.retry"))
+  await retry()
+  assert.equal(registry.get(card)?.id, "c2")
+  assert.equal(toaster.toasts().filter((x) => x.id === "navigation:error").length, 0)
+
+  // 4. wire.fetchSettings() failure surfaces the same deduplicated error toast with retry
+  chooseLocale("en")
+  failPaths.set("/api/providers", 1)
+  open("settings")
+  await select(at().id)
+  errToasts = toaster.toasts().filter((x) => x.id === "navigation:error")
+  assert.equal(errToasts.length, 1)
+  assert.equal(errToasts[0]?.description, t("common.navigationFailed"))
+  await retry()
+  assert.equal(toaster.toasts().filter((x) => x.id === "navigation:error").length, 0)
+
+  // 5. Superseding a slow navigation before it rejects suppresses the stale error toast
+  gate = hold("/api/stories/2")
+  failPaths.set("/api/stories/2", 1)
+  const slowFail = openStory(StoryId.make(2))
+  await gate.seen
+  const newer = openStory(StoryId.make(1))
+  gate.release()
+  await Promise.all([slowFail, newer])
+  assert.equal(at().story, 1)
+  assert.equal(registry.get(navigating), false)
+  assert.equal(toaster.toasts().filter((x) => x.id === "navigation:error").length, 0)
+  notify.dismiss()
 })
 
 // Begin moves the page once: the card's page stays until the opening is there, then the reader, its card read once.

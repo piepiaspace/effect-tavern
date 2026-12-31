@@ -49,12 +49,13 @@ import { ChatAttachmentsKey } from "./session-attachments.tsx"
 import { activeOf, conversationOf, draftKeyOf, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
+import { LoadingState } from "./loading-state.tsx"
 import { t } from "./i18n.ts"
 
-const Composer = (props: { under: (box: HTMLElement) => () => void }) => {
+const Composer = (props: { under: (box: HTMLElement) => () => void; disabled?: boolean }) => {
   let area!: HTMLTextAreaElement
   onSettled(() => props.under(area.closest<HTMLElement>(".box")!))
-  return <ChatComposer placeholder={t("chat.message")} boxRef={(el) => (area = el)} />
+  return <ChatComposer placeholder={t("chat.message")} boxRef={(el) => (area = el)} disabled={props.disabled} />
 }
 
 /** What went wrong with the run as this reader followed it: its failure (dismissed), or its stream lost (picked up). */
@@ -255,7 +256,7 @@ export const ChatPage = () => {
               <Show
                 when={ready()}
                 fallback={
-                  <Show when={failed()}>
+                  <Show when={failed()} fallback={<LoadingState />}>
                     <div class="error" role="alert">
                       <span class="body">{t("common.loadFailed")}</span>
                       <button
@@ -327,7 +328,9 @@ export const ChatPage = () => {
             <For each={asks()} keyed={(a) => a.ask}>
               {(a) => <ChatChoiceCard ask={a()} under={scroll.under} />}
             </For>
-            <Composer under={scroll.under} />
+          </Show>
+          <Show when={ready() || !failed()}>
+            <Composer under={scroll.under} disabled={!ready()} />
           </Show>
         </div>
         <Show when={ready()}>

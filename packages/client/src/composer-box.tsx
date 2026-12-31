@@ -73,6 +73,7 @@ export const ComposerBox = (props: {
   onTexts: (texts: readonly TextAttachment[]) => void
   label: string
   placeholder: string
+  disabled?: boolean
   /** What is in the box may be sent now, or may wait for the run going on. */
   ready: boolean
   /** A run is going on: Stop stands at the end. */
@@ -151,6 +152,7 @@ export const ComposerBox = (props: {
       value={props.text}
       placeholder={props.placeholder}
       aria-label={props.label}
+      disabled={props.disabled}
       enterkeyhint="enter"
       onInput={(e) => {
         texts.typed()
@@ -184,7 +186,7 @@ export const ComposerBox = (props: {
           shortcut="mod+enter"
           type="submit"
           class="send"
-          disabled={!props.ready}
+          disabled={props.disabled || !props.ready}
           onPointerDown={keepFocus}
         >
           <Send />
@@ -205,9 +207,11 @@ export const ComposerBox = (props: {
   return (
     <form
       class={["composer", { compact: !!props.compact }, props.class]}
+      data-disabled={props.disabled ? "" : undefined}
+      inert={props.disabled || undefined}
       onSubmit={(e) => {
         e.preventDefault()
-        props.submit()
+        if (!props.disabled) props.submit()
       }}
     >
       <FileInput

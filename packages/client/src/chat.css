@@ -335,6 +335,9 @@ main.chat-flow {
   flex-direction: column;
   gap: var(--gap-turn);
 }
+.chat-composer[data-disabled] {
+  opacity: 0.6;
+}
 .chat-turn {
   display: flex;
   flex-direction: column;

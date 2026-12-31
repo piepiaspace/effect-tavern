@@ -49,6 +49,8 @@ import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
 import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
+import { navigating } from "./tabs.ts"
+import { LoadingState } from "./loading-state.tsx"
 import {
   CardPage,
   ChatCalls,
@@ -387,7 +389,7 @@ const Reader = (props: { covered?: boolean }) => {
 
 const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
   <Errored
-    fallback={(err, reset) => (
+    fallback={(_err, reset) => (
       <div class={{ "status-page": true, "settings-fallback": !!props.settings }}>
         <header>
           <PageBack />
@@ -397,7 +399,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
             <div role="alert" class="error">
               <Warning aria-hidden="true" />
               <div class="body">
-                <p>{String(err())}</p>
+                <p>{t("common.loadFailed")}</p>
               </div>
               <button type="button" class="btn sm" onClick={reset}>
                 {t("common.retry")}
@@ -408,7 +410,20 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
       </div>
     )}
   >
-    <Loading>{props.children}</Loading>
+    <Loading
+      fallback={
+        <div class={{ "status-page": true, "settings-fallback": !!props.settings }}>
+          <header>
+            <PageBack />
+          </header>
+          <div class="status-body">
+            <LoadingState />
+          </div>
+        </div>
+      }
+    >
+      {props.children}
+    </Loading>
   </Errored>
 )
 
@@ -417,6 +432,7 @@ export const App = () => {
   onSettled(watchRunning)
   const pg = drawnPage(read(page))
   const strip = read(tabs)
+  const moving = read(navigating)
   const covered = createMemo(() => pg() !== "reader")
   // one Escape rule for every page over the reader, and the system's back one step out of what is on top (back.ts)
   onSettled(() => {
@@ -432,7 +448,7 @@ export const App = () => {
       <Show when={outsideEnabled()}>
         <OutsideLive />
       </Show>
-      <Shell loading={isPending(() => pg())}>
+      <Shell loading={isPending(() => pg()) || moving()}>
         <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}
         <Show when={pg() === "home"}>
