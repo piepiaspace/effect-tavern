@@ -576,6 +576,7 @@ const en: Dict = {
     motifsCount: "{n|motif|motifs}",
     dream: "Notes",
     recalledNotes: "Recalled notes",
+    recalledHistory: "Recalled passages",
     externalEvidence: "External results",
     record: "State record",
     scene: "With the prose",

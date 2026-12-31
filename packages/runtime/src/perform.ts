@@ -160,6 +160,7 @@ export const performer = ({ now, openRun, story, act, setNote, forgetNote }: Wri
         stageRevision: _rev,
         motifs: _motifs,
         noteOps: _noteOps,
+        chronicle: _chronicle,
         dreamt: _dreamt,
         amendments: _amendments,
         record: _record,

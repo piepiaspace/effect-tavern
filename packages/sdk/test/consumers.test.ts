@@ -728,6 +728,7 @@ test("documented SDK recipes: L2 retrieve+compile with card.logic and view host 
     interlude: step.narrative,
     told: found.deliveries,
     recalledNotes: found.recalledNotes,
+    recalledHistory: found.recalledHistory,
     events: step.events,
     input: { text: "在渡口扎营。" },
     wire: { format: "anthropic" },

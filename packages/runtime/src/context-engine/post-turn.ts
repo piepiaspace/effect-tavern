@@ -165,6 +165,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           anchorNodeId: node.id,
           anchorPath: path,
           transcript: memoryEpoch(path),
+          withoutPlayerNotes: true,
           notes: deps.sources?.notes === false ? undefined : notes,
           state: deps.sources?.state === false ? undefined : state,
           compiled: compiledState,

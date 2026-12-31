@@ -6,6 +6,7 @@ import { Rejected, toRejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
 import type { Boundary } from "../../card.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
+import { recalledTurns } from "../../context-engine/recalled-history.ts"
 import { Cause, Effect, Exit, Result, type Schema } from "effect"
 import { lookupAt } from "../../capabilities/lookup.ts"
 import { executeNarrate } from "../../capabilities/narrate.ts"
@@ -83,7 +84,7 @@ export interface Frozen {
   readonly stages: ExecutionPlan["stages"]
 }
 
-/** A lookup that settled with nothing to report: its snapshot (deliveries, disclosures, recalled notes) is on the node. */
+/** A lookup that settled with nothing to report: its snapshot (deliveries, disclosures, what it recalled) is on the node. */
 const LOOKED: StageRecord = { status: "committed" }
 
 const SIBLING = { lookup: "swipe", narrate: "reword", record: "edit" } as const
@@ -205,6 +206,7 @@ export const narrationFor = (
         deliveries: [...opened.deliveries],
         ...(reused && base!.recalledNotes?.length && { recalledNotes: base!.recalledNotes }),
         ...(reused && base!.externalEvidence?.length && { externalEvidence: base!.externalEvidence }),
+        ...(reused && base!.recalledHistory?.length && { recalledHistory: base!.recalledHistory }),
         ...(reused && { stages: { lookup: base!.stages?.lookup ?? LOOKED } }),
         reply: supplied?.reply ?? [],
         ...(sibling && { sibling }),
@@ -263,6 +265,7 @@ export const narrationFor = (
           recalledNotes: kept,
           recalledBodies: contextEngine.recalled(kept).recalledBodies,
           externalEvidence: cur.externalEvidence ?? [],
+          recalledHistory: cur.recalledHistory ?? [],
         }
       }
       // the lookup capability, on the story's handles
@@ -290,8 +293,8 @@ export const narrationFor = (
         bound(calls, emit, signal, { scene: { node: id, path }, ...(stages.lookup === "off" && { closed: "lookup" }) }),
       )
       if (!prepared) return undefined
-      const { deliveries, recalledNotes, recalledBodies, externalEvidence, disclosures } = prepared
-      const { recalledNotes: _notes, externalEvidence: _outside, ...rest } = turnOf(id)
+      const { deliveries, recalledNotes, recalledBodies, externalEvidence, recalledHistory, disclosures } = prepared
+      const { recalledNotes: _notes, externalEvidence: _outside, recalledHistory: _past, ...rest } = turnOf(id)
       const landed = setStage(
         {
           ...rest,
@@ -299,12 +302,13 @@ export const narrationFor = (
           deliveries,
           ...(recalledNotes.length && { recalledNotes }),
           ...(externalEvidence.length && { externalEvidence }),
+          ...(recalledHistory.length && { recalledHistory }),
         },
         "lookup",
         prepared.stages.lookup ?? LOOKED,
       )
       yield* write(emit, landed, recalledBodies.size ? recalledBodies : undefined)
-      return { deliveries, recalledNotes, recalledBodies, externalEvidence }
+      return { deliveries, recalledNotes, recalledBodies, externalEvidence, recalledHistory }
     })
 
   /** The written node's lookup and, when its prose is pending, its narration, each written onto the node in place.
@@ -319,6 +323,7 @@ export const narrationFor = (
       const looked = yield* lookedUp(emit, signal, f)
       if (!looked) return undefined
       const { deliveries, recalledNotes, recalledBodies, externalEvidence } = looked
+      const recalledHistory = recalledTurns(path, looked.recalledHistory)
       const frame: Frame = { from: f.from, input, pre }
       const landed: Landed = { id, frame, stages }
       if (turnOf(id).proseStatus !== "pending") return landed
@@ -345,6 +350,7 @@ export const narrationFor = (
         told: latest([...here.resident(boundary), ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
         ...(externalEvidence.length && { externalEvidence }),
+        ...(recalledHistory.length && { recalledHistory }),
         ...(activeStorybook.length && { storybook: activeStorybook }),
         stateText: compiledState.newsStateText(openState),
         ...(activeMotifs && { motifs: activeMotifs }),

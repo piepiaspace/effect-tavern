@@ -1,6 +1,7 @@
 // High-cohesion Context Engine deep module facade (Stage A).
 import { makePostTurn } from "./post-turn.ts"
-import { makePrepareTurn, makeRecalled } from "./pre-turn.ts"
+import { makeRecalled } from "./notes-host.ts"
+import { makePrepareTurn } from "./pre-turn.ts"
 import type { ContextEngineDeps } from "./shared.ts"
 
 export * from "./dream.ts"

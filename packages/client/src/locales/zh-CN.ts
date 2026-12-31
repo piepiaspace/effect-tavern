@@ -575,6 +575,7 @@ const zh = {
     motifsCount: "{n} 条意象",
     dream: "笔记",
     recalledNotes: "召回笔记",
+    recalledHistory: "召回原文",
     externalEvidence: "外部结果",
     record: "状态记录",
     scene: "与正文同时",

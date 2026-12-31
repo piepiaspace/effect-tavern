@@ -83,7 +83,7 @@ export interface StoryContextPort extends StoryEvidencePort {
 
 export { utf8Bytes }
 
-const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value))
+export const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value))
 
 const utf8Cost = (cp: number): number => (cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4)
 /** A code point's bytes inside a JSON string: the short escapes cost 2, other controls and lone surrogates 6. */
@@ -245,21 +245,47 @@ export const packSearchHits = (
   }
 }
 
-/** A turn too large for `maxBytes` on its own, cut to fit: the note keeps at most a quarter of the room, then the input
- *  and the prose share the rest evenly, each taking what the other leaves. */
-const clipTurn = (raw: HistoryWindowTurn, maxBytes: number): HistoryWindowTurn => {
-  const { note } = raw
+/** The lines that fit `maxBytes` as JSON, the one that crosses it cut. */
+const clipLines = (lines: readonly string[], maxBytes: number): string[] => {
+  const kept: string[] = []
+  let room = maxBytes
+  for (const line of lines) {
+    const own = room - 3 // its quotes and comma
+    const cut = truncateUtf8(line, own, "json")
+    if (own > 0 && cut.text) kept.push(cut.text)
+    if (cut.truncated) break
+    room -= jsonBytes(line) + 1
+  }
+  return kept
+}
+
+/** A turn too large for `maxBytes` on its own, cut to fit: the note keeps at most a quarter of the room, what the world
+ *  told a third of the rest (or what the others leave), then the input and the prose share what remains evenly, each
+ *  taking what the other leaves. */
+export const clipTurn = (raw: HistoryWindowTurn, maxBytes: number): HistoryWindowTurn => {
+  const { note, told = [] } = raw
   const size = (text: string) => jsonBytes(text) - 2
   const clip = (text: string, bytes: number) => truncateUtf8(text, bytes, "json").text
-  const shell = { ...raw, input: "", ...(note !== undefined && { note: "" }), prose: "", truncated: true }
+  const shell = {
+    ...raw,
+    input: "",
+    ...(note !== undefined && { note: "" }),
+    ...(told.length && { told: [] }),
+    prose: "",
+    truncated: true,
+  }
   const room = Math.max(0, maxBytes - jsonBytes(shell) - 1)
   const noteRoom = note === undefined ? 0 : Math.min(size(note), Math.floor(room / 4))
-  const rest = room - noteRoom
+  const unnoted = room - noteRoom
+  const toldSize = told.length ? jsonBytes(told) : 0
+  const toldRoom = Math.min(toldSize, Math.max(Math.floor(unnoted / 3), unnoted - size(raw.input) - size(raw.prose)))
+  const rest = unnoted - toldRoom
   const inputRoom = Math.min(size(raw.input), Math.max(Math.floor(rest / 2), rest - size(raw.prose)))
   return {
     ...shell,
     input: clip(raw.input, inputRoom),
     ...(note !== undefined && { note: clip(note, noteRoom) }),
+    ...(told.length && { told: clipLines(told, toldRoom) }),
     prose: clip(raw.prose, rest - inputRoom),
   }
 }
