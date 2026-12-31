@@ -185,8 +185,7 @@ func serveDB(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, err error) {
 		w.WriteHeader(status)
 		body := map[string]string{"error": err.Error()}
-		var missing requiredRow
-		if errors.As(err, &missing) {
+		if _, ok := errors.AsType[requiredRow](err); ok {
 			body["code"] = "required-row"
 		}
 		json.NewEncoder(w).Encode(body)
