@@ -36,7 +36,7 @@ runBrowserFixture(async ({ check }) => {
       if (held?.fail) return Response.json({ message: "refused" }, { status: 500 })
       install = budget
     }
-    return Response.json(windowBudget({ install, defaultCeiling: 64_000 }))
+    return Response.json(windowBudget({ install, defaultCeiling: 128_000 }))
   }
   globalThis.fetch = tracked(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString()
@@ -91,7 +91,7 @@ runBrowserFixture(async ({ check }) => {
     holds.push({ gate: d.promise, fail })
     return d
   }
-  check(await reads("64000"), `untouched, the box holds the app's default bare: ${box().value}`)
+  check(await reads("128000"), `untouched, the box holds the app's default bare: ${box().value}`)
   type("200000")
   await quiet()
   check(!sent.length, "typing writes nothing")

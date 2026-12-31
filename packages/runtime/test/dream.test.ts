@@ -824,8 +824,8 @@ test("a dream over more notes than it can be shown can commit on step one withou
   assert.deepEqual(out.budget, {
     maxSteps: 8,
     maxTotalOutputTokens: 24576,
-    maxStepInputTokens: 131072,
-    maxTotalInputTokens: 524288,
+    maxStepInputTokens: 262144,
+    maxTotalInputTokens: 1048576,
   })
   assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "code_run"))
   assert.deepEqual(

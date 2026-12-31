@@ -5,7 +5,7 @@ import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import { transformForTargetModel, withModelOrigin } from "@effect-tavern/provider/src/transform.ts"
-import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
+import { CHAT_WINDOW_STRIDE_TOKENS, effectiveWindowStride, type WindowView } from "./budget.ts"
 import { type ChatInput, type ChatRunSnapshot, type ChatToolCallFact, type ChatTurn } from "./chat.ts"
 import { READ_OUTPUT, resultOfFact } from "./chat-fold.ts"
 import { hatToolName, staged, type Hat } from "./fragment.ts"
@@ -213,10 +213,11 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
     assistant: [],
     tokens: turnTokens(t),
   }))
-  const cut = resolveDeterministicWindow(entries, { ceiling, stride: WINDOW_STRIDE_TOKENS })
+  const stride = effectiveWindowStride(ceiling, CHAT_WINDOW_STRIDE_TOKENS)
+  const cut = resolveDeterministicWindow(entries, { ceiling, stride })
   const kept = path.slice(path.length - cut.entries.length)
   const window: WindowView = {
-    budget: { ceiling, from: "conversation", stride: WINDOW_STRIDE_TOKENS },
+    budget: { ceiling, from: "conversation", stride },
     cut: {
       tokens: cut.tokens,
       outside: path.length - kept.length,

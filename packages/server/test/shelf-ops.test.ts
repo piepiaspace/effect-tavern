@@ -232,7 +232,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
 
     // the size in the harness's tokens; the ceiling bounds the recent transcript alone, which holds no opening here
     assert.ok(picked.size.tokens > 0)
-    assert.deepEqual(picked.size.transcript, { tokens: 0, ceiling: 64_000 })
+    assert.deepEqual(picked.size.transcript, { tokens: 0, ceiling: 128_000 })
     const pi = await preview(lifeOfPi.id)
     assert.ok(pi.size.transcript.tokens > 0 && pi.size.transcript.tokens < pi.size.tokens)
   })

@@ -17,18 +17,60 @@ const Tokens = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const WindowSetting = Schema.Struct({ ceiling: Schema.NullOr(Bound) })
 export type WindowSetting = typeof WindowSetting.Type
 
-/** The least the transcript grows between two moves of the cut, in tokens: the cut rests on marks this far apart along
- *  the path, whatever the budget, so the turns after a move append under an unchanged prefix. */
-export const WINDOW_STRIDE_TOKENS = 8_192
+/** The least a story's transcript grows between two moves of the cut, in tokens: the cut rests on marks this far apart
+ *  along the path, so turns after a move append under an unchanged prefix. Decoupled from free chat's stride. */
+export const STORY_WINDOW_STRIDE_TOKENS = 32_768
+/** The least a free chat's transcript grows between two moves of the cut, in tokens. */
+export const CHAT_WINDOW_STRIDE_TOKENS = 8_192
 /** The app's ceiling when the install keeps none (the server and the client), chosen for the writing and the player's to
  *  change; the runtime and the SDK default to none. */
-export const APP_DEFAULT_RECENT_TOKENS = 64_000
+export const APP_DEFAULT_RECENT_TOKENS = 128_000
+
+/** Fixed token reserve for retired-window summaries: Story `<chronicle>` and Chat `<observations>`.
+ *  The verbatim transcript cut never subtracts the current turn's rendered summary size, preventing cut oscillation
+ *  ("longer summary -> cuts more verbatim -> longer summary"). */
+export const CHRONICLE_BUDGET_TOKENS = 8_192
+export const OBSERVATION_BUDGET_TOKENS = 4_096
+
+/** Effective stride for a given ceiling: never exceeds half the ceiling, so resting marks stay inside
+ *  `resolveDeterministicWindow`'s half-window guard instead of degenerating to per-turn exact cuts on small ceilings. */
+export const effectiveWindowStride = (ceiling: number | null, stride: number): number => {
+  const base = Math.max(1, Math.floor(stride))
+  if (ceiling === null || !Number.isFinite(ceiling)) return base
+  return Math.max(1, Math.min(base, Math.floor(Math.max(0, ceiling) / 2)))
+}
+
+/** Available input token budget for a single model call when the model declares its context window, leaving room for
+ *  `maxOutputTokens` when declared. Returns `undefined` when `contextWindow` is unknown. */
+export const availableInputTokens = (
+  model: { readonly contextWindow?: number; readonly maxOutputTokens?: number } | undefined,
+): number | undefined => {
+  if (model?.contextWindow === undefined || !Number.isFinite(model.contextWindow) || model.contextWindow < 1)
+    return undefined
+  const total = Math.floor(model.contextWindow)
+  const output =
+    model.maxOutputTokens !== undefined && Number.isFinite(model.maxOutputTokens) && model.maxOutputTokens > 0
+      ? Math.floor(model.maxOutputTokens)
+      : 0
+  return Math.max(1, total - output)
+}
+
+/** Respect a model's declared context window when tighter than a loop's default per-step input cap. */
+export const boundStepInput = <B extends { readonly maxStepInputTokens?: number }>(
+  budget: B,
+  model: { readonly contextWindow?: number; readonly maxOutputTokens?: number } | undefined,
+): B => {
+  const available = availableInputTokens(model)
+  if (available === undefined || budget.maxStepInputTokens === undefined || available >= budget.maxStepInputTokens)
+    return budget
+  return { ...budget, maxStepInputTokens: available }
+}
 
 /** A ceiling a window is cut to, over entries of any measure: what `resolveDeterministicWindow` reads. */
 export interface WindowBudgetPolicy {
   /** The most the entries kept hold, in tokens; null: no bound, the whole epoch is kept. */
   readonly ceiling: number | null
-  /** The distance between the cut's resting marks (`WINDOW_STRIDE_TOKENS`). */
+  /** The distance between the cut's resting marks (`STORY_WINDOW_STRIDE_TOKENS` / `CHAT_WINDOW_STRIDE_TOKENS`). */
   readonly stride: number
 }
 
@@ -51,10 +93,11 @@ const declared = (n: number | null | undefined) =>
  *  (`APP_DEFAULT_RECENT_TOKENS`) and the runtime leaves at none. */
 export const windowBudget = (
   setting: { readonly install?: WindowSetting | undefined; readonly defaultCeiling?: number | null } = {},
-): WindowBudget =>
-  setting.install
-    ? { ceiling: declared(setting.install.ceiling), from: "install", stride: WINDOW_STRIDE_TOKENS }
-    : { ceiling: declared(setting.defaultCeiling), from: "default", stride: WINDOW_STRIDE_TOKENS }
+): WindowBudget => {
+  const from = setting.install ? "install" : "default"
+  const ceiling = declared(setting.install ? setting.install.ceiling : setting.defaultCeiling)
+  return { ceiling, from, stride: effectiveWindowStride(ceiling, STORY_WINDOW_STRIDE_TOKENS) }
+}
 
 /** The revision a write of the install's budget names, read off the budget it was decided on. */
 export const budgetRevision = (b: WindowBudget): string =>

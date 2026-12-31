@@ -10,7 +10,7 @@ Human stories rely on ambiguity, unreliable testimony, and lines whose meaning s
 The Context Engine keeps three planes distinct (after Obelisk's evidence separation and Anthropic's Dreaming loop):
 
 1. **Plane 0 — Verbatim branch evidence (`StoryContextPort`).** The log preserves player lines, prose, and `<world_interlude>` facts verbatim—lies and misunderstandings included. `history_search` and `history_read` query `ancestors(anchorNodeId)` directly without rewriting the past, back to the last `boundary: reset` passage.
-2. **Working window (`context.ts`, `projection.ts`).** Each turn reads a pure `8,192`-stride transcript slice (the installation budget from `GET /budget`) plus delivered lore (`always`, `permanent`, `window`, `turn`). Turn-specific context lands at the tail rather than at numeric chat depths (`@D4`), preserving the historical prefix.
+2. **Working window (`context.ts`, `projection.ts`).** Each turn reads a pure stride-aligned transcript slice (`128,000` default ceiling with a `32,768` story stride, clamped to at most half the ceiling; from `GET /budget`) plus delivered lore (`always`, `permanent`, `window`, `turn`). Turn-specific context lands at the tail rather than at numeric chat depths (`@D4`), preserving the historical prefix.
 3. **Revisable notes (`Dream`).** Off-stage consolidation records long-range threads as keyed markdown notes backed by `turnRefs`. **Notes carry memory, never mechanical authority**: rules and locks belong in `Card.state` + `Card.logic`; human motives, debts, and open questions stay in `Notes` and prose, leaving the player free to act against expectations.
 
 ## Choosing where a fact belongs

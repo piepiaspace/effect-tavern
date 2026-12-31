@@ -653,8 +653,8 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   assert.deepEqual((recCall.out as { budget: unknown }).budget, {
     maxSteps: 3,
     maxTotalOutputTokens: 8192,
-    maxStepInputTokens: 131072,
-    maxTotalInputTokens: 524288,
+    maxStepInputTokens: 262144,
+    maxTotalInputTokens: 1048576,
   })
   const trace = (recCall.out as { trace: { calls: { result: { detail?: { calls: unknown[] } } }[] }[] }).trace
   assert.equal(trace[1].calls[0].result.detail?.calls.length, 0)

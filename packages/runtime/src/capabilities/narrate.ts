@@ -48,10 +48,10 @@ export const NarrateOutput = Schema.Union([
 ])
 export type NarrateOutput = Written
 
-const NARRATE_BUDGET = {
+export const NARRATE_BUDGET = {
   maxSteps: 8,
-  maxStepInputTokens: 131_072,
-  maxTotalInputTokens: 524_288,
+  maxStepInputTokens: 262_144,
+  maxTotalInputTokens: 2_097_152,
 }
 
 export const executeNarrate = (

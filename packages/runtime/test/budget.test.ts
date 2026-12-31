@@ -6,8 +6,11 @@ import { Exit, Schema, SchemaGetter } from "effect"
 import { test } from "vite-plus/test"
 import {
   APP_DEFAULT_RECENT_TOKENS,
+  availableInputTokens,
+  boundStepInput,
+  effectiveWindowStride,
   requestedBudget,
-  WINDOW_STRIDE_TOKENS,
+  STORY_WINDOW_STRIDE_TOKENS,
   WindowBudget,
   windowBudget,
   WindowRequest,
@@ -18,17 +21,50 @@ import type { Turn } from "../src/journal.ts"
 import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 
 test("no ceiling unless one is brought, and nothing made up", () => {
-  assert.deepEqual(windowBudget(), { ceiling: null, from: "default", stride: WINDOW_STRIDE_TOKENS })
-  // the app's default is the caller's to bring
+  assert.deepEqual(windowBudget(), { ceiling: null, from: "default", stride: STORY_WINDOW_STRIDE_TOKENS })
+  // the app's default is the caller's to bring (128K with 32K story stride, decoupled from chat's 8K stride)
   const app = windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
-  assert.deepEqual([app.ceiling, app.from], [64_000, "default"])
+  assert.deepEqual([app.ceiling, app.from, app.stride], [128_000, "default", 32_768])
   // the install's setting stands over the default, a cleared one included
-  assert.deepEqual(windowBudget({ install: { ceiling: null }, defaultCeiling: 64_000 }), {
+  assert.deepEqual(windowBudget({ install: { ceiling: null }, defaultCeiling: 128_000 }), {
     ceiling: null,
     from: "install",
-    stride: WINDOW_STRIDE_TOKENS,
+    stride: STORY_WINDOW_STRIDE_TOKENS,
   })
-  assert.equal(windowBudget({ install: { ceiling: 20_000 }, defaultCeiling: 64_000 }).ceiling, 20_000)
+  // small ceilings clamp stride to at most floor(ceiling / 2) so half-window marks still hold
+  assert.deepEqual(windowBudget({ install: { ceiling: 20_000 }, defaultCeiling: 128_000 }), {
+    ceiling: 20_000,
+    from: "install",
+    stride: 10_000,
+  })
+  assert.deepEqual(windowBudget({ install: { ceiling: 48_000 }, defaultCeiling: 128_000 }), {
+    ceiling: 48_000,
+    from: "install",
+    stride: 24_000,
+  })
+  assert.equal(effectiveWindowStride(16_000, STORY_WINDOW_STRIDE_TOKENS), 8_000)
+  assert.equal(effectiveWindowStride(1, STORY_WINDOW_STRIDE_TOKENS), 1)
+  assert.equal(effectiveWindowStride(null, STORY_WINDOW_STRIDE_TOKENS), STORY_WINDOW_STRIDE_TOKENS)
+})
+
+test("availableInputTokens and boundStepInput respect declared contextWindow when tighter than default", () => {
+  assert.equal(availableInputTokens(undefined), undefined)
+  assert.equal(availableInputTokens({}), undefined)
+  assert.equal(availableInputTokens({ contextWindow: 128_000 }), 128_000)
+  assert.equal(availableInputTokens({ contextWindow: 128_000, maxOutputTokens: 8_192 }), 119_808)
+  assert.equal(availableInputTokens({ contextWindow: 4_096, maxOutputTokens: 8_192 }), 1)
+  assert.deepEqual(boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, undefined), {
+    maxStepInputTokens: 262_144,
+    maxSteps: 8,
+  })
+  assert.deepEqual(
+    boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, { contextWindow: 128_000, maxOutputTokens: 8_192 }),
+    { maxStepInputTokens: 119_808, maxSteps: 8 },
+  )
+  assert.deepEqual(
+    boundStepInput({ maxStepInputTokens: 262_144, maxSteps: 8 }, { contextWindow: 1_000_000, maxOutputTokens: 16_384 }),
+    { maxStepInputTokens: 262_144, maxSteps: 8 },
+  )
 })
 
 const turns = (n: number): Turn[] =>

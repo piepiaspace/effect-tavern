@@ -169,6 +169,8 @@ export interface Model {
   reasoningBack?: boolean // connection's `capabilities.reasoningBack`: past turns' reasoning parts are sent back
   effort?: Effort
   maxOutputTokens?: number
+  /** Declared total context window in tokens, when known; bounds agent-loop step input when tighter than default. */
+  contextWindow?: number
   chatSampling?: Pick<Sampling, "temperature" | "topP">
   cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off"); cache.ts `compileCache` reads it
 }

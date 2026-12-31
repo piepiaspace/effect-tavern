@@ -16,7 +16,13 @@ import { plain } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
-import { WINDOW_STRIDE_TOKENS, windowBudget, type WindowBudget, type WindowBudgetPolicy } from "../src/budget.ts"
+import {
+  CHAT_WINDOW_STRIDE_TOKENS,
+  STORY_WINDOW_STRIDE_TOKENS,
+  windowBudget,
+  type WindowBudget,
+  type WindowBudgetPolicy,
+} from "../src/budget.ts"
 import {
   narratorMessages,
   projectModelTranscript,
@@ -120,7 +126,7 @@ test("an exchange's own told lines stand between its line and its prose; a purel
   const entries = projectModelTranscript([turn(0), struck, quiet])
   assert.equal(entries.length, 2)
   const roles = narratorMessages(
-    resolveDeterministicWindow(entries, { ceiling: null, stride: WINDOW_STRIDE_TOKENS }).entries,
+    resolveDeterministicWindow(entries, { ceiling: null, stride: STORY_WINDOW_STRIDE_TOKENS }).entries,
   )
     .slice(2)
     .map((m) => [m.role, m.text])
@@ -182,7 +188,7 @@ test("a window never opens on prose whose line it cut, nor on the told lines of 
 })
 
 test("a ceiling too small for the latest exchange keeps no history at all", () => {
-  const w = cut(line(3), { ceiling: 1, stride: WINDOW_STRIDE_TOKENS })
+  const w = cut(line(3), { ceiling: 1, stride: STORY_WINDOW_STRIDE_TOKENS })
   assert.deepEqual([w.entries, w.tokens, w.cutAfter], [[], 0, 2])
 })
 
@@ -190,7 +196,7 @@ test("a larger budget never keeps less: 60k and 64k over a long story at the str
   const path = line(200, (id) => ({ reply: [{ type: "text", text: "雾".repeat(400 + ((id * 37) % 300)) }] }))
   const entries = projectModelTranscript(path)
   const kept = (ceiling: number) =>
-    resolveDeterministicWindow(entries, { ceiling, stride: WINDOW_STRIDE_TOKENS }).tokens
+    resolveDeterministicWindow(entries, { ceiling, stride: CHAT_WINDOW_STRIDE_TOKENS }).tokens
   let last = 0
   for (let c = 56_000; c <= 68_000; c += 500) {
     assert.ok(kept(c) >= last, `${c} keeps ${kept(c)}, under the ${last} a smaller ceiling kept`)
@@ -198,6 +204,22 @@ test("a larger budget never keeps less: 60k and 64k over a long story at the str
     last = kept(c)
   }
   assert.ok(kept(64_000) >= kept(60_000))
+})
+
+test("small story ceilings clamp stride to half-window so appended turns hold steady between jumps instead of cutting every turn", () => {
+  const path = line(120, (id) => ({ reply: [{ type: "text", text: "雾".repeat(220 + (id % 5) * 10) }] }))
+  const clamped = windowBudget({ install: { ceiling: 16_000 } })
+  assert.equal(clamped.stride, 8_000)
+  const countMoves = (policy: WindowBudgetPolicy) => {
+    const cuts = Array.from({ length: path.length }, (_, k) => cut(path.slice(0, k + 1), policy).cutAfter ?? -1)
+    return cuts.flatMap((c, k) => (k > 0 && c !== cuts[k - 1] ? [k] : []))
+  }
+  const clampedMoves = countMoves(clamped)
+  const unclampedMoves = countMoves({ ceiling: 16_000, stride: STORY_WINDOW_STRIDE_TOKENS })
+  // Without clamping, 32K stride exceeds ceiling=16K so every turn past overflow falls back to exact and breaks cache.
+  assert.ok(unclampedMoves.length >= 60, `expected per-turn cuts without clamp, got ${unclampedMoves.length}`)
+  // With half-window clamping, cuts jump in ~8K blocks and hold steady for dozens of turns between jumps.
+  assert.ok(clampedMoves.length <= 8, `expected few block jumps with clamp, got ${clampedMoves.join(", ")}`)
 })
 
 test("past the ceiling the cut moves a mark at a time and holds between, the prefix unchanged", () => {

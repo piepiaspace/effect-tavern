@@ -95,9 +95,9 @@ Partial catalogs show how many suggested entries, entries with a judge, and inpu
 
 ## Transcript `Budget` vs prefix cache
 
-The independent installation budget (`GET /budget`, field `ceiling`) bounds recent transcript tokens (`64,000` app default; `null` for unbounded; standalone runtime/SDK calls carry no default). `resolveDeterministicWindow` is a pure function of `(branchPath, ceiling)` over `projectModelTranscript` (folding consecutive prose-less steps into one `<world_interlude>` of creator-written `narrative` / `facts` lines).
+The independent installation budget (`GET /budget`, field `ceiling`) bounds recent transcript tokens (`128,000` app default; `null` for unbounded; standalone runtime/SDK calls carry no default). `resolveDeterministicWindow` is a pure function of `(branchPath, ceiling)` over `projectModelTranscript` (folding consecutive prose-less steps into one `<world_interlude>` of creator-written `narrative` / `facts` lines).
 
-- Cuts land on fixed `8,192`-token path marks (falling back to the exact exchange cut only when the mark would retain under half the ceiling), never splitting a turn or interlude. Between stride jumps, the message prefix stays byte-identical.
+- Cuts land on fixed path marks (`32,768`-token stride for stories, `8,192` for free chats, clamped to at most half the ceiling so small ceilings never degenerate to per-turn cuts), never splitting a turn or interlude. Between stride jumps, the message prefix stays byte-identical.
 - `Budget` decides **what the model reads** (and drives `window` residency and note dormancy in `handbook/context-engine`). Provider prefix caching (`handbook/models-and-hats`) decides **what reading it costs** and never moves the cut.
 
 ## Passage `boundary`: `chapter` and `reset`

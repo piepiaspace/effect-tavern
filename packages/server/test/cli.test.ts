@@ -145,7 +145,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     // the recent transcript's budget: the install's ceiling; a story shows its window
     const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
     assert.deepEqual(await budget("budget"), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
-    assert.equal(await done("budget"), "ceiling\t64000 (default)\n")
+    assert.equal(await done("budget"), "ceiling\t128000 (default)\n")
     assert.deepEqual(await budget("budget", "20000"), windowBudget({ install: { ceiling: 20_000 } }))
     const { id: _, ...story } = await budget("story", "window", String(id))
     const window = Schema.decodeUnknownSync(WindowView)(story)
@@ -164,7 +164,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       "a story keeps no ceiling of its own",
     )
     assert.deepEqual(await budget("budget", "none"), windowBudget({ install: { ceiling: null } }))
-    assert.equal((await budget("budget", "default")).ceiling, 64_000)
+    assert.equal((await budget("budget", "default")).ceiling, 128_000)
     assert.equal(await done("budget", "none"), "ceiling\tnone (install)\n")
     assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
