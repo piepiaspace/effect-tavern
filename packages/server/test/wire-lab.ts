@@ -142,6 +142,12 @@ const labOf = (dir: string, mock: LLMock, mcp: MCPMock, alone: Alone) => {
     turns,
     check,
     boot,
+    /** What Sweep writes down of a stretch, read off its request; unless a test says, nothing. */
+    observe: (answer: (raw: string) => string | Promise<string>) =>
+      mock.prependFixture({
+        match: { predicate: (_req, sent) => !!sent && observing(sent.raw) },
+        response: async (_req, sent) => ({ content: JSON.stringify({ observation: await answer(sent!.raw) }) }),
+      }),
     /** `tavern inspect` on one of the lab's files, its one JSON value. */
     inspect: async (name: string, ...args: string[]) => (await asked(dir, name, ...args)).result,
   }
