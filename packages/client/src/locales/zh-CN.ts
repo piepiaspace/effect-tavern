@@ -28,6 +28,15 @@ const zh = {
     waiting: "等待中",
     goProviders: "设置服务商",
   },
+  boot: {
+    degradedBody: "部分工作区设置未能加载，你的故事与卡片仍可正常使用。",
+    dismissNotice: "关闭启动提示",
+    failedBody: "你的卡片与故事数据安全无虞，待服务恢复后即可重新加载。",
+    failedTitle: "暂时无法连接到服务",
+    retryLibrary: "重新加载书架",
+    retrySettings: "重试加载设置",
+    retrying: "正在重试…",
+  },
   card: {
     startFailed: "未能开始故事。",
     begin: "开始",

@@ -17,6 +17,7 @@ import { wide } from "./viewport.ts"
 import { bindLayer } from "@ui-sdk/core"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
+import { BootBanner } from "./boot-banner.tsx"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
 import { CommandPalette } from "./command-palette.tsx"
@@ -453,6 +454,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               </Show>
             </Show>
             {props.children}
+            <BootBanner />
             <Show when={bare()}>
               <StageCapsule>
                 <Tip

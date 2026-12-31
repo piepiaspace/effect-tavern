@@ -29,6 +29,15 @@ const en: Dict = {
     waiting: "Waiting",
     goProviders: "Set up provider",
   },
+  boot: {
+    degradedBody: "Some workspace settings failed to load. Your stories and cards are still available.",
+    dismissNotice: "Dismiss startup notice",
+    failedBody: "Your saved cards and stories are safe. Retry once the server is available.",
+    failedTitle: "Unable to reach the server",
+    retryLibrary: "Retry loading library",
+    retrySettings: "Retry loading settings",
+    retrying: "Retrying…",
+  },
   card: {
     startFailed: "Could not begin the story.",
     begin: "Begin",

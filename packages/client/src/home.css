@@ -473,6 +473,64 @@
   text-align: left;
   white-space: nowrap;
 }
+.home-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(100%, 26rem);
+  padding: var(--space-4);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  text-align: left;
+}
+.home-recovery-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.home-recovery-icon {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius);
+  corner-shape: round;
+  background: var(--alpha-1);
+  color: var(--danger);
+  display: inline-grid;
+  place-items: center;
+  svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+  }
+}
+.home-recovery-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.home-recovery-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--ink);
+}
+.home-recovery-body {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--leading-body);
+  color: var(--ink-2);
+}
+.home-recovery-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
 @media (width <= 36rem) and (height >= 36.0625rem) {
   .home-first,
   .home-actions {

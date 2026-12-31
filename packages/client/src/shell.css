@@ -1904,3 +1904,46 @@
     margin: 0;
   }
 }
+
+/* Degraded startup recovery banner (shell.tsx): non-blocking alert over the stage when secondary snapshots failed. */
+.boot-banner {
+  position: absolute;
+  top: calc(var(--strip) + var(--safe-top) + var(--space-2));
+  inset-inline: var(--space-3);
+  z-index: 4;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  color: var(--ink);
+  @media (width >= 72rem) {
+    top: var(--space-3);
+  }
+}
+.boot-banner-icon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--warn);
+}
+.boot-banner-text {
+  flex: 1 1 14rem;
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--leading-body);
+  color: var(--ink-2);
+}
+.boot-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}

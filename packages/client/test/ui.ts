@@ -622,6 +622,11 @@ const fixtures: FixtureEntry[] = [
   // only when told
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],
   ["test/home.tsx", (s) => `home stage, drafts and visibility rules pass, in ${s.length} requests`, [FINE]],
+  [
+    "test/boot-recovery.tsx",
+    (s) => `tiered boot recovery card, degraded banner and live locale switching pass, in ${s.length} requests`,
+    ["--window-size=1280,800", FINE],
+  ],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
   // the mechanism answers a mouse and only idles on a touch screen (viewport.ts `hovers`): once on each
   [

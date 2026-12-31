@@ -12,6 +12,6 @@ installPress()
 
 // Settle the initial snapshot and active tab before mounting so a reload paints once in its final state,
 // then warm the lazy page chunks right after first paint so in-app navigation stays instant.
-await boot().catch(() => {})
+await boot()
 render(() => <App />, document.getElementById("root")!)
 requestAnimationFrame(() => void preloadPages())

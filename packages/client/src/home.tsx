@@ -6,6 +6,7 @@
 // chat-pages.ts `sendFirst`): the tab lands on the chat's reader with the line drawn as sent, and the conversation
 // exists once the server names it.
 import { createEffect, createSignal, onSettled, Show } from "solid-js"
+import { bootState } from "./boot-state.ts"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
 import { openImportCard } from "./cards.tsx"
@@ -14,8 +15,8 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Import, Next, Prev, Workshop } from "./icons.tsx"
-import { open, showCard } from "./pages.ts"
+import { Import, Next, Prev, Warning, Workshop } from "./icons.tsx"
+import { open, retryBoot, showCard } from "./pages.ts"
 import { cards } from "./library.ts"
 import { tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
@@ -37,6 +38,7 @@ let booted = false
 
 export const Home = () => {
   const reveal = !booted
+  const boot = read(bootState)
   const shelf = read(cards)
   const strip = read(tabs)
   const tabId = () => strip().active
@@ -151,61 +153,83 @@ export const Home = () => {
               <BrandLockup />
             </h1>
           </header>
-          {/* a new install has no card: keep onboarding visible; once cards exist, surface card import and workshop
-              directly on the home stage */}
+          {/* when core startup failed, suppress onboarding so an unreachable server never looks like an empty library;
+              otherwise keep onboarding visible until a card exists, then surface card import and workshop actions */}
           <div class={{ "home-reveal": reveal, "home-reveal-3": true }}>
             <Show
-              when={!shelf().length}
+              when={boot().status === "failed"}
               fallback={
-                <div class="home-actions">
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
-                  >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Import />
-                    </span>
-                    <span class="home-card-label">{t("cards.importFile")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => open("workshop"))}
-                  >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Workshop />
-                    </span>
-                    <span class="home-card-label">{t("side.workshop")}</span>
-                  </button>
-                </div>
+                <Show
+                  when={!shelf().length}
+                  fallback={
+                    <div class="home-actions">
+                      <button
+                        type="button"
+                        class="home-card"
+                        onPointerEnter={onCardHover}
+                        onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
+                      >
+                        <span class="home-card-icon" aria-hidden="true">
+                          <Import />
+                        </span>
+                        <span class="home-card-label">{t("cards.importFile")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="home-card"
+                        onPointerEnter={onCardHover}
+                        onClick={runCard(() => open("workshop"))}
+                      >
+                        <span class="home-card-icon" aria-hidden="true">
+                          <Workshop />
+                        </span>
+                        <span class="home-card-label">{t("side.workshop")}</span>
+                      </button>
+                    </div>
+                  }
+                >
+                  <div class="home-first">
+                    <button
+                      type="button"
+                      class="home-card"
+                      onPointerEnter={onCardHover}
+                      onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
+                    >
+                      <span class="home-card-icon" aria-hidden="true">
+                        <Import />
+                      </span>
+                      <span class="home-card-label">{t("cards.importFile")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="home-card"
+                      onPointerEnter={onCardHover}
+                      onClick={runCard(() => open("workshop"))}
+                    >
+                      <span class="home-card-icon" aria-hidden="true">
+                        <Workshop />
+                      </span>
+                      <span class="home-card-label">{t("side.workshop")}</span>
+                    </button>
+                  </div>
+                </Show>
               }
             >
-              <div class="home-first">
-                <button
-                  type="button"
-                  class="home-card"
-                  onPointerEnter={onCardHover}
-                  onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
-                >
-                  <span class="home-card-icon" aria-hidden="true">
-                    <Import />
+              <div role="alert" class="home-recovery">
+                <div class="home-recovery-head">
+                  <span class="home-recovery-icon" aria-hidden="true">
+                    <Warning />
                   </span>
-                  <span class="home-card-label">{t("cards.importFile")}</span>
-                </button>
-                <button
-                  type="button"
-                  class="home-card"
-                  onPointerEnter={onCardHover}
-                  onClick={runCard(() => open("workshop"))}
-                >
-                  <span class="home-card-icon" aria-hidden="true">
-                    <Workshop />
-                  </span>
-                  <span class="home-card-label">{t("side.workshop")}</span>
-                </button>
+                  <div class="home-recovery-copy">
+                    <p class="home-recovery-title">{t("boot.failedTitle")}</p>
+                    <p class="home-recovery-body">{t("boot.failedBody")}</p>
+                  </div>
+                </div>
+                <div class="home-recovery-actions">
+                  <button type="button" class="btn primary" disabled={boot().retrying} onClick={() => void retryBoot()}>
+                    {boot().retrying ? t("boot.retrying") : t("boot.retryLibrary")}
+                  </button>
+                </div>
               </div>
             </Show>
           </div>

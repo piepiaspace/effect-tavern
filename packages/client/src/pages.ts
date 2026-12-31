@@ -11,13 +11,13 @@ import { draftOf, dropDraft } from "./play-choices.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
+import { runBoot, runRetryBoot } from "./boot.ts"
 import { activeOf, focusCard, page, type Page, type Tab, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
-import { fetchChats } from "./chat-rows.ts"
 import { restoreDrafts } from "./draft-store.ts"
 import { ensureExternalMcp } from "./external-mcp.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
@@ -297,27 +297,20 @@ const reloaded = (): boolean => {
     return false // no Performance API (tests): a fresh start
   }
 }
-/** First load: every snapshot, then the tab it lands on, its page's code included: the App mounts on a page it can draw
- *  at once (main.tsx). */
-export const boot = async (): Promise<void> => {
-  await Promise.all([
-    wire.fetchStories(),
-    wire.fetchCards(),
-    wire.fetchLocals(),
-    wire.fetchPersonas(),
-    loadAppearance(),
-    wire.fetchPacks(),
-    wire.fetchAgents(),
-    wire.fetchProviders(),
-    wire.fetchHats(),
-    wire.fetchNames(),
-    fetchChats().catch(() => {}), // the chat space lists none until a read succeeds
-  ])
+const finishBoot = async (): Promise<void> => {
   restoreDrafts()
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
   await reached(() => (resumed ? load(resumed) : home(kept)))
 }
+
+/** First load: two-tier snapshot hydration (core library vs secondary workspace settings), then draft and tab
+ *  restoration whenever the core tier succeeds so a secondary failure never blocks reading. */
+export const boot = (): Promise<void> => runBoot(finishBoot)
+
+/** Retry startup hydration without reloading the tab: re-runs full boot after a core failure, or re-requests only the
+ *  failed secondary snapshots when running in degraded mode. */
+export const retryBoot = (): Promise<void> => runRetryBoot(finishBoot)
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>
   navigate(async (valid) => {
