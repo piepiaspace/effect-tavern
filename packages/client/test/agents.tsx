@@ -447,6 +447,37 @@ const together = async () => {
   host.put(WORLDKEEPER, running(pair("m-main"), "lookup"))
   registry.set(agents, host.list())
   await toOverview()
+
+  // with no enabled provider listing a model, RoleModels explains why and leads to Providers
+  registry.set(providers, [{ ...provider, enabled: false }])
+  await quiet()
+  await pressed(named(t("agents.models")), "batch key with no models")
+  check(await until(() => !!dialog()), "empty RoleModels opens")
+  check(!triggerOf(t("agents.model")), "empty RoleModels hides the model picker")
+  check(
+    dialog()?.querySelector(".modal-body")?.textContent?.trim() === t("agents.noModels"),
+    `empty RoleModels explains why: ${dialog()?.querySelector(".modal-body")?.textContent?.trim()}`,
+  )
+  check(
+    keys().length === 1 && keys()[0].textContent?.trim() === t("app.goProviders") && !keys()[0].disabled,
+    `empty RoleModels offers Set up provider: ${offers().join()}`,
+  )
+  plain("the empty models' dialog")
+  chooseLocale("en")
+  await quiet()
+  check(
+    dialog()?.querySelector(".modal-body")?.textContent?.trim() === t("agents.noModels") &&
+      keys()[0]?.textContent?.trim() === t("app.goProviders"),
+    `empty RoleModels updates on locale switch: ${dialog()?.querySelector(".modal-body")?.textContent?.trim()}`,
+  )
+  chooseLocale("zh-CN")
+  await quiet()
+  await pressed(keys()[0], "Set up provider key")
+  check(await until(() => !dialog()), "Set up provider closes the modal")
+  check(registry.get(section) === "providers", `Set up provider navigates to providers: ${registry.get(section)}`)
+  registry.set(providers, [provider])
+  openSettings("agents")
+  await quiet()
 }
 
 const desktop = async () => {
@@ -885,6 +916,22 @@ const phone = async () => {
   await pressed(named(t("agents.models")), "batch key")
   plain("the models' dialog")
   await closed()
+  registry.set(providers, [])
+  await quiet()
+  await pressed(named(t("agents.models")), "batch key with no models on phone")
+  check(await until(() => !!dialog()), "empty RoleModels opens on phone")
+  plain("the empty models' dialog on phone")
+  await pressed(dialog()?.querySelector<HTMLElement>(".modal-foot .btn.primary"), "Set up provider on phone")
+  check(await until(() => !dialog()), "Set up provider closes modal on phone")
+  check(registry.get(section) === "providers", "Set up provider opens providers on phone")
+  stepBack()
+  await quiet()
+  check(
+    registry.get(section) === "agents" && at() === "detail" && heading() === "创作搭档",
+    `Back returns from providers to agents: ${registry.get(section)}, ${at()}, ${heading()}`,
+  )
+  registry.set(providers, [provider])
+  await quiet()
   await reading()
   plain("the prompt's dialog")
   await closed()

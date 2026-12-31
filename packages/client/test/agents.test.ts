@@ -242,7 +242,8 @@ test("one model fills the tasks that have none, or is set over them all, and tou
   const keeper = role(WORLDKEEPER, { [WORLDKEEPER]: start })
   const model = pair("flash")
   assert.equal(reachOf([keeper], "fill", model), 4)
-  assert.equal(reachOf([keeper], "fill", undefined), 4, "how many wait is known before a model is picked")
+  assert.equal(reachOf([keeper], "fill", undefined), 0, "no model picked means no tasks can be filled")
+  assert.equal(reachOf([keeper], "assign", undefined), 0, "no model picked means no tasks can be assigned")
   assert.equal(reachOf([keeper], "assign", model), 5)
   const others = {
     record: { model },

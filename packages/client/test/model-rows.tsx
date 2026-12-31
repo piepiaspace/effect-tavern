@@ -8,7 +8,7 @@ import { createSignal } from "solid-js"
 import { builtinRoles, NARRATOR, worksOf } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { modelOptions } from "../src/connections.ts"
-import { t } from "../src/i18n.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 import { agents, nameTable, providers } from "../src/library.ts"
 import { Providers } from "../src/providers.tsx"
 import { AppToasts } from "../src/toast.tsx"
@@ -23,6 +23,7 @@ const id = ProviderId.make("harbor")
 
 runBrowserFixture(async ({ check, post }) => {
   let tests = 0
+  let failProviderPut = false
   const writes: Provider[] = []
   const elsewhere = { provider: ProviderId.make("elsewhere"), model: ModelId.make("m") }
   const roles = rolesHost({ [NARRATOR]: running(elsewhere, "narrate") })
@@ -34,6 +35,7 @@ runBrowserFixture(async ({ check, post }) => {
       return Response.json([])
     }
     if (init?.method === "PUT" && typeof init.body === "string") {
+      if (failProviderPut) return Response.json({ message: "refused" }, { status: 500 })
       const at = new URL(url, location.href).pathname.split("/").at(-1)!
       const body: Provider = { ...JSON.parse(init.body), id: ProviderId.make(at) }
       writes.push(body)
@@ -45,6 +47,7 @@ runBrowserFixture(async ({ check, post }) => {
     if (/^\/(agents|receipts)/.test(path))
       return roles.answer(init?.method ?? "GET", path, init?.body as string) ?? Response.json({})
     if (url.endsWith("/models/names")) return Response.json({ version: "", names: {} })
+    if (url.endsWith("/stories")) return Response.json({ current: null, stories: [] })
     return Response.json([])
   })
   const [picked, setPicked] = createSignal<string | undefined>(id)
@@ -213,14 +216,57 @@ runBrowserFixture(async ({ check, post }) => {
   roles.put(NARRATOR, {})
   registry.set(agents, roles.list())
   await quiet()
+  const taskGroup = () => document.querySelector<HTMLElement>(`[aria-label="${t("agents.models")}"]`)
   check(
-    given().every((b) => b.disabled),
-    `a provider that is off gives its model to none: ${offers().join()}`,
+    taskGroup()?.textContent?.includes(t("agents.providerDisabled")),
+    `a disabled provider explains why bulk assignment is unavailable: ${taskGroup()?.textContent}`,
   )
-  registry.update(providers, (list) => list.map((p) => ({ ...p, enabled: true })))
+  check(
+    given().length === 1 && given()[0].textContent?.trim() === t("providers.enable") && !given()[0].disabled,
+    `a disabled provider offers an inline enable button instead of verb buttons: ${offers().join()}`,
+  )
+  chooseLocale("en")
+  await quiet()
+  check(
+    taskGroup()?.textContent?.includes(t("agents.providerDisabled")) &&
+      given()[0]?.textContent?.trim() === t("providers.enable"),
+    `disabled-provider notice and button update on locale switch: ${taskGroup()?.textContent}`,
+  )
+  chooseLocale("zh-CN")
+  await quiet()
+  // make an unsaved draft edit on the model while the provider is disabled
+  const directEffort = [...document.querySelectorAll<HTMLElement>(".modal .effort-tick")].at(-1)!
+  directEffort.click()
+  await quiet()
+  // failed enable shows saveFailed toast and keeps dialog open
+  failProviderPut = true
+  given()[0].click()
+  check(
+    await until(() => document.querySelector(".app-toast")?.textContent?.includes(t("common.saveFailed"))),
+    "failed provider enable shows saveFailed toast",
+  )
+  check(
+    !!done() && given().length === 1 && !registry.get(providers)[0].enabled,
+    "failed enable keeps dialog open and provider disabled",
+  )
+  failProviderPut = false
+  // successful enable keeps ModelDialog open, preserves draft, and reveals active verb buttons with accurate counts
+  given()[0].click()
+  check(
+    await until(() => offers().join() === says(2, 2)),
+    `enabling provider reveals active verb buttons with accurate counts: ${offers().join()}`,
+  )
+  check(!!done() && registry.get(providers)[0].enabled, "ModelDialog stays open after enabling provider")
+  check(
+    writes.length === 3 && writes[2].enabled && writes[2].models.find((m) => m.id === direct)?.effort === undefined,
+    "enabling provider persists only enabled state and keeps model draft untouched",
+  )
   await press(done)
   await closed()
-  check(writes.length === 2, `and the model itself is not written: ${writes.length}`)
+  check(
+    writes.length === 4 && writes[3].enabled && writes[3].models.find((m) => m.id === direct)?.effort !== undefined,
+    `closing ModelDialog commits the preserved model draft: ${writes.length}`,
+  )
 
   // Stored in the order they were added; listed by name.
   const [harbor] = registry.get(providers)

@@ -27,7 +27,7 @@ import { EffortSlider } from "./effort-slider.tsx"
 import { formatTokens, ModelFactsBar } from "./model-badges.tsx"
 import { agents, nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
-import { putProvider, type Listed } from "./wire.ts"
+import { patchProvider, putProvider, type Listed } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
@@ -101,6 +101,15 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
     removing = true
     el.close()
   }
+  const enableProvider = async () => {
+    const x = p()
+    if (!x || x.enabled) return
+    try {
+      await patchProvider(x.id, (cur) => ({ ...cur, enabled: true }))
+    } catch {
+      notify.error(t("common.saveFailed"))
+    }
+  }
   return (
     <Modal title={entry()?.id ?? ""} controller={el} onClose={commit}>
       <Show when={entry() && p() ? { m: entry()!, x: p()! } : undefined}>
@@ -123,6 +132,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                   roles={builtinRoles(read(agents)())}
                   pair={{ provider: c().x.id, model: c().m.id }}
                   off={!c().x.enabled}
+                  onEnable={enableProvider}
                 />
 
                 <div class="field-group">

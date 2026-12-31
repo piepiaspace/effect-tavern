@@ -236,10 +236,12 @@ export const withModels = (verb: ModelVerb, pair: Pair): Edit => {
   return (role) => editWorks(role, write)
 }
 /** How many of the roles' tasks the verb would change. */
-export const reachOf = (roles: readonly ResolvedAgent[], verb: ModelVerb, pair: Pair | undefined): number =>
-  roles
+export const reachOf = (roles: readonly ResolvedAgent[], verb: ModelVerb, pair: Pair | undefined): number => {
+  if (!pair) return 0
+  return roles
     .flatMap((role) => worksOf(role).map((work) => settingsOf(role, work).model))
-    .filter((model) => !model || (verb === "assign" && !!pair && !sameValue(model, pair))).length
+    .filter((model) => !model || (verb === "assign" && !sameValue(model, pair))).length
+}
 
 /** Whether a control of a task stands off its default. */
 export const isWorkChanged = ({ role, work }: RoleTask): boolean => {
