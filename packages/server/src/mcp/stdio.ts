@@ -7,6 +7,7 @@ import { Effect, Exit, Fiber, Stream } from "effect"
 import {
   classify,
   CODE,
+  createAsker,
   errorOf,
   legacyCaller,
   McpError,
@@ -30,24 +31,10 @@ export const mcpStdio = (
   const principal = `stdio:${crypto.randomUUID()}`
   const send = (message: unknown) => write(`${JSON.stringify(message)}\n`)
   const running = new Map<string, Fiber.Fiber<void>>()
-  const asking = new Map<string, (m: { result?: unknown; error?: unknown }) => void>()
   let legacy: Caller | undefined
   let asked = 0
-
-  const request = (method: string, params: Params): Effect.Effect<unknown, McpError> =>
-    Effect.callback<unknown, McpError>((resume) => {
-      const id = `tavern-${++asked}`
-      asking.set(id, (m) => {
-        asking.delete(id)
-        resume(
-          m.error === undefined
-            ? Effect.succeed(m.result)
-            : Effect.fail(new McpError({ code: CODE.internal, message: "the client could not answer" })),
-        )
-      })
-      send({ jsonrpc: "2.0", id, method, params })
-      return Effect.sync(() => void asking.delete(id))
-    })
+  const { ask, resolve } = createAsker(() => `tavern-${++asked}`)
+  const request = ask(send)
 
   const start = (id: Id, effect: Effect.Effect<void>) => {
     const key = JSON.stringify(id)
@@ -95,7 +82,7 @@ export const mcpStdio = (
     }
     const message = classify(raw)
     if (message instanceof McpError) return send(errorOf(null, message))
-    if (message.kind === "response") return asking.get(String(message.id))?.(message)
+    if (message.kind === "response") return void resolve(message)
     if (message.kind === "request") return onRequest(message.id, message.method, message.params)
     if (message.method === "notifications/cancelled") {
       const fiber = running.get(JSON.stringify(message.params["requestId"]))

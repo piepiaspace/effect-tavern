@@ -13,6 +13,7 @@ import { Effect, Exit, Fiber, Stream } from "effect"
 import {
   CODE,
   classify,
+  createAsker,
   errorOf,
   isLegacy,
   legacyCaller,
@@ -170,7 +171,7 @@ const sse = (
 
 export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request) => boolean) => {
   /** A legacy caller's open question to its client, by the id the server gave its request. */
-  const asking = new Map<string, (message: { result?: unknown; error?: unknown }) => void>()
+  const { ask, resolve } = createAsker(() => `tavern-${crypto.randomUUID()}`)
   const principal = admit.kind === "token" ? "token" : "loopback"
 
   const admitted = (request: Request) => {
@@ -178,24 +179,6 @@ export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request)
     const auth = request.headers.get("authorization") ?? ""
     return auth.startsWith("Bearer ") && same(auth.slice(7).trim(), admit.token)
   }
-
-  /** A legacy caller's way to be asked: a request on the call's own stream, its answer posted back. */
-  const asker =
-    (send: (message: unknown) => void) =>
-    (method: string, params: Params): Effect.Effect<unknown, McpError> =>
-      Effect.callback<unknown, McpError>((resume) => {
-        const id = `tavern-${crypto.randomUUID()}`
-        asking.set(id, (m) => {
-          asking.delete(id)
-          resume(
-            m.error === undefined
-              ? Effect.succeed(m.result)
-              : Effect.fail(new McpError({ code: CODE.internal, message: "the client could not answer" })),
-          )
-        })
-        send({ jsonrpc: "2.0", id, method, params })
-        return Effect.sync(() => void asking.delete(id))
-      })
 
   const answered = (
     id: Id,
@@ -237,7 +220,7 @@ export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request)
     const message = classify(raw)
     if (message instanceof McpError) return failed(null, message)
     if (message.kind === "response") {
-      asking.get(String(message.id))?.(message)
+      resolve(message)
       return new Response(null, { status: 202 })
     }
     if (message.kind === "notification") return new Response(null, { status: 202 })
@@ -332,7 +315,7 @@ export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request)
     if (method !== "tools/call" || !caller.elicits || !accepts)
       return answered(id, server.answer(String(id), method, params, { ...caller, principal }), request.signal)
     return sse(request.signal, (send) =>
-      server.answer(String(id), method, params, { ...caller, principal, request: asker(send) }).pipe(
+      server.answer(String(id), method, params, { ...caller, principal, request: ask(send) }).pipe(
         Effect.match({
           onSuccess: (result) => send(responseOf(id, result)),
           onFailure: (e) => send(errorOf(id, e)),

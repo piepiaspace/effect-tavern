@@ -4,11 +4,12 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import { defineOp } from "@effect-tavern/runtime/src/catalog/op.ts"
-import { Effect, Schema } from "effect"
+import { Effect, Exit, Fiber, Schema } from "effect"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { app, listen } from "../src/listener.ts"
+import { CODE, createAsker, McpError } from "../src/mcp/protocol.ts"
 import { MCP_TOOLS, outsideDoor } from "../src/outside-door.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
 import { handle } from "../src/serve.ts"
@@ -392,4 +393,51 @@ test("aborting a subscription request releases its watcher even when the body is
   abort.abort()
   assert.equal((await reader.read()).done, true)
   await stopped.promise
+})
+
+test("createAsker resolves answers, maps client errors, ignores unknown ids, and cleans up on interruption", async () => {
+  let seq = 0
+  const { ask, resolve } = createAsker(() => `req-${++seq}`)
+  const sent: unknown[] = []
+  const request = ask((message) => sent.push(message))
+
+  // unknown response id is safely ignored
+  assert.equal(resolve({ id: "missing", result: { ok: true } }), false)
+
+  // successful resolution (also verifies numeric/string id matching via String(message.id))
+  const okPromise = Effect.runPromise(request("elicitation/create", { message: "allow?" }))
+  assert.deepEqual(sent[0], {
+    jsonrpc: "2.0",
+    id: "req-1",
+    method: "elicitation/create",
+    params: { message: "allow?" },
+  })
+  assert.equal(resolve({ id: "req-1", result: { action: "accept", content: { approve: true } } }), true)
+  assert.deepEqual(await okPromise, { action: "accept", content: { approve: true } })
+  // duplicate delivery after resolution is ignored
+  assert.equal(resolve({ id: "req-1", result: { action: "decline" } }), false)
+
+  // numeric id matching via String(message.id)
+  const numeric = createAsker(() => "42")
+  const numericPromise = Effect.runPromise(numeric.ask(() => {})("elicitation/create", {}))
+  assert.equal(numeric.resolve({ id: 42, result: { action: "accept" } }), true)
+  assert.deepEqual(await numericPromise, { action: "accept" })
+
+  // client error response maps to McpError with CODE.internal
+  const errExitPromise = Effect.runPromiseExit(request("elicitation/create", { message: "fail?" }))
+  assert.equal(resolve({ id: "req-2", error: { code: -32000, message: "boom" } }), true)
+  const errExit = await errExitPromise
+  assert.equal(Exit.isFailure(errExit), true)
+  if (Exit.isFailure(errExit)) {
+    const err = errExit.cause.reasons.find((r) => r._tag === "Fail")?.error
+    assert.ok(err instanceof McpError)
+    assert.equal(err.code, CODE.internal)
+    assert.equal(err.message, "the client could not answer")
+  }
+
+  // fiber interruption removes pending entry
+  const fiber = Effect.runFork(request("elicitation/create", { message: "cancel?" }))
+  assert.equal(sent.length, 3)
+  await Effect.runPromise(Fiber.interrupt(fiber))
+  assert.equal(resolve({ id: "req-3", result: { action: "accept" } }), false)
 })

@@ -7,7 +7,7 @@
 // `initialize`: their state (revision, capabilities) lives in an HTTP session or the stdio process, and a server asks
 // its client with a request of its own. Older clients (Claude Code and Codex among them for a while yet) are served
 // the same tools and resources and the same guard; what they lack is change notifications.
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 export const MODERN = "2026-07-28"
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"] as const
@@ -160,3 +160,36 @@ export const errorOf = (id: Id | null, e: McpError) => ({
   error: { code: e.code, message: e.message, ...(e.data !== undefined && { data: e.data }) },
 })
 export const notificationOf = (method: string, params: Params) => ({ jsonrpc: "2.0" as const, method, params })
+
+/** A legacy caller's server-to-client elicitation bridge: tracks pending requests by id, dispatches incoming
+ *  responses, and cleans up on interruption. */
+export const createAsker = (nextId: () => string) => {
+  const asking = new Map<string, (message: { readonly result?: unknown; readonly error?: unknown }) => void>()
+
+  const ask =
+    (send: (message: unknown) => void) =>
+    (method: string, params: Params): Effect.Effect<unknown, McpError> =>
+      Effect.callback<unknown, McpError>((resume) => {
+        const id = nextId()
+        asking.set(id, (m) => {
+          resume(
+            m.error === undefined
+              ? Effect.succeed(m.result)
+              : Effect.fail(new McpError({ code: CODE.internal, message: "the client could not answer" })),
+          )
+        })
+        send({ jsonrpc: "2.0", id, method, params })
+        return Effect.sync(() => void asking.delete(id))
+      })
+
+  const resolve = (message: { readonly id: Id; readonly result?: unknown; readonly error?: unknown }): boolean => {
+    const key = String(message.id)
+    const pending = asking.get(key)
+    if (!pending) return false
+    asking.delete(key)
+    pending(message)
+    return true
+  }
+
+  return { ask, resolve }
+}
