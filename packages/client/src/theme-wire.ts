@@ -2,6 +2,7 @@
 // written behind it, whole and one write at a time: picks made while a write is on its way go out as the last of them.
 import { type AppearancePrefs, resolveAppearance } from "@effect-tavern/runtime/src/theme.ts"
 import { registry } from "./atom.ts"
+import { ensureSlice, reuseSlice, trackSlice } from "./boot-slices.ts"
 import { req } from "./route.ts"
 import { appearance, applyAppearance } from "./theme-engine.ts"
 
@@ -11,13 +12,16 @@ let unsent: AppearancePrefs | undefined
 let sending: Promise<void> | undefined
 let picks = 0
 
-export const loadAppearance = async (): Promise<void> => {
-  const before = picks
-  const answer = resolveAppearance(await req("GET /appearance"))
-  if (sending || picks !== before) return // picked meanwhile: the answer is older than the page
-  saved = answer
-  applyAppearance(answer)
-}
+export const loadAppearance = (): Promise<void> =>
+  trackSlice("appearance", async () => {
+    const before = picks
+    const answer = resolveAppearance(await req("GET /appearance"))
+    if (sending || picks !== before) return // picked meanwhile: the answer is older than the page
+    saved = answer
+    applyAppearance(answer)
+  })
+export const ensureAppearance = (): Promise<void> => ensureSlice("appearance", loadAppearance)
+export const reuseAppearance = (): Promise<void> => reuseSlice("appearance", loadAppearance)
 
 const send = async (): Promise<void> => {
   try {

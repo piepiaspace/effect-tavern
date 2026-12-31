@@ -28,23 +28,35 @@ export const chunks: Partial<Record<string, { preload: () => Promise<unknown> }>
   chat: ChatPage,
   calls: ChatCalls,
 }
-const landed = new Set<string>()
+type Chunk = { preload: () => Promise<unknown> }
+const landed = new WeakSet<Chunk>()
+const inflight = new WeakMap<Chunk, Promise<void>>()
 /** A page's code on its way, nothing when it is here. One that fails is LazyPage's to show: this only ends the wait
  *  (and is never an unhandled rejection). */
 const loading = (p: Page): Promise<void> | undefined => {
-  const kind = kindOf(p)
-  const chunk = chunks[kind]
-  if (!chunk || landed.has(kind)) return undefined
-  return chunk.preload().then(
-    () => void landed.add(kind),
-    () => {},
+  const chunk = chunks[kindOf(p)]
+  if (!chunk || landed.has(chunk)) return undefined
+  const active = inflight.get(chunk)
+  if (active) return active
+  const next = chunk.preload().then(
+    () => {
+      landed.add(chunk)
+      inflight.delete(chunk)
+    },
+    () => {
+      inflight.delete(chunk)
+    },
   )
+  inflight.set(chunk, next)
+  return next
+}
+pageCode.preload = async (page: Page, withChat = false) => {
+  await Promise.all([loading(page), withChat && page !== "chat" && loading("chat")])
 }
 pageCode.ready = async () => {
   const tab = activeOf(registry.get(tabs))
-  const page = tab.page
   // App keeps the chat reader under its overlays in the same loading boundary.
-  await Promise.all([loading(page), conversationOf(tab) !== null && page !== "chat" && loading("chat")])
+  await pageCode.preload(tab.page, conversationOf(tab) !== null)
 }
 export const preloadPages = () =>
   Promise.all(Object.keys(chunks).map((k) => Promise.resolve(loading(k as Page)))).then(() => {})

@@ -49,7 +49,7 @@ const first = { id: "local", name: "first", card: "first", tags: ["kept"] }
 }
 
 const { active, copyText, host, saveFile } = await import("../src/host.ts")
-const { boot } = await import("../src/pages.ts")
+const { boot, hydrateDeferred } = await import("../src/pages.ts")
 const { activeOf, isHome, tabs } = await import("../src/tab-state.ts")
 const { locals } = await import("../src/library.ts")
 const { registry } = await import("../src/atom.ts")
@@ -185,7 +185,17 @@ test("a file the page made: saved, cancelled in the picker, or failed", async ()
   asked.length = 0
   await boot()
   assert.equal(isHome(activeOf(registry.get(tabs))), true, "a fresh start: home")
-  assert.equal(asked.filter((a) => a === "GET /api/locals").length, 1, "the cold start asks for the local rows once")
+  assert.equal(
+    asked.filter((a) => a === "GET /api/locals").length,
+    0,
+    "the Home cold start defers local rows until after first paint",
+  )
+  await hydrateDeferred()
+  assert.equal(
+    asked.filter((a) => a === "GET /api/locals").length,
+    1,
+    "deferred hydration asks for the local rows once",
+  )
   assert.ok(!asked.some((a) => /\/cards\/[^/]+\/local$/.test(a)), `and for no card's alone: ${asked.join(", ")}`)
   assert.ok(
     !asked.includes("GET /api/external-mcp"),

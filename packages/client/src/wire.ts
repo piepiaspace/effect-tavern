@@ -1,4 +1,5 @@
 import { versioned, writes } from "./asset-writes.ts"
+import { registerSlice, reuseSlice } from "./boot-slices.ts"
 import type {
   CardInstallResult,
   CheckpointStatus,
@@ -197,7 +198,7 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
   applyStoryPlan(synced, true)
   if (!(synced && patchStoryRow(synced.story))) await fetchStories() // fallback: the row's last line and size follow
 }
-export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
+export const fetchPersonas = registerSlice("personas", async () => registry.set(personas, await req("GET /personas")))
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 /** On the card's page with no story to show: the card as a new story would take it. The tab's own story while nothing
  *  is in it is the one Begin opens, so the page and its tools stand on that story. `get`: a derived atom's own. */
@@ -250,7 +251,7 @@ export const stage = createStageSync({
 /** The player's row on every card on the shelf, in one answer (`GET /locals`): in the app each request ends in
  *  synchronous calls to the host's SQLite on the page's own thread, and a request a card is what a cold start cannot
  *  afford (#226). The answer is the whole map: a card gone from the shelf is gone from it. */
-export const fetchLocals = async (): Promise<void> => registry.set(locals, await req("GET /locals"))
+export const fetchLocals = registerSlice("locals", async () => registry.set(locals, await req("GET /locals")))
 
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
 export const openStory = (id: StoryId): Promise<Listing> =>
@@ -320,7 +321,7 @@ export const putLocalMetadata = (cardId: CardId, edit: (row: Local) => Pick<Loca
 // The settings (/providers, /secrets, /agents, /budget, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
 // the eye and copy read one value on purpose (secretValue).
-export const fetchCards = async (): Promise<void> => registry.set(cards, await req("GET /cards"))
+export const fetchCards = registerSlice("cards", async () => registry.set(cards, await req("GET /cards")))
 // The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file (its text, or a .zip bundle
 // with its files: the server tells them apart by the first bytes) or from a library; both
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
@@ -400,14 +401,14 @@ export const removeDepot = async (id: string): Promise<void> =>
 export const viewDepot = (id: string): Promise<DepotView> => req("GET /depots/:id", { params: { id } })
 export const pullCard = (depot: string, entry: CardId, replace = false): Promise<ShelfCard> =>
   shelved(req("POST /depots/:id/pull", { params: { id: depot }, payload: { entry, replace } }))
-export const fetchNames = async (): Promise<void> => registry.set(nameTable, await req("GET /models/names"))
+const fetchNames = registerSlice("names", async () => registry.set(nameTable, await req("GET /models/names")))
 /** Asks models.dev for the table now; rejects when the host cannot reach it. */
 export const pullNames = async () => {
   const next = await req("POST /models/names")
   registry.set(nameTable, next)
   return next
 }
-export const fetchProviders = async (): Promise<void> => registry.set(providers, await req("GET /providers"))
+const fetchProviders = registerSlice("providers", async () => registry.set(providers, await req("GET /providers")))
 let providerWrite = Promise.resolve()
 const writeProvider = (run: () => Provider | undefined): Promise<void> =>
   (providerWrite = providerWrite
@@ -466,12 +467,12 @@ export const deleteSecret = async (id: string): Promise<void> => {
 }
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
   registry.set(defaultProxy, await req("PUT /network/proxy", { payload: value }))
-export const fetchAgents = async (): Promise<void> => registry.set(agents, await req("GET /agents"))
+export const fetchAgents = registerSlice("agents", async () => registry.set(agents, await req("GET /agents")))
 const fetchBudget = async (): Promise<void> => registry.set(budget, await req("GET /budget"))
 /** The roles after a write that may change what a story runs on: its view is read again (stage-sync.ts), plan and all. */
 export const rerun = async (list: Promise<readonly ResolvedAgent[]>): Promise<void> =>
   registry.set(agents, await stage.wrote(list))
-export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
+export const fetchHats = registerSlice("hats", async () => registry.set(hats, await req("GET /hats")))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () =>
     registry.set(
@@ -491,7 +492,7 @@ export const deleteHat = (id: string): Promise<void> =>
       (list) => (registry.set(hats, list), Promise.all([fetchAgents(), fetchStories()])),
     ),
   )
-export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
+export const fetchPacks = registerSlice("packs", async () => registry.set(packs, await req("GET /packs")))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
 export const transferPackItems = (
   body: RoutePayload<"POST /pack-transfers">,
@@ -591,22 +592,22 @@ export const mutateCheckpoint = async (
   throw await responseError(res)
 }
 /** What the settings page reads when it opens (pages.ts): every list it draws, the cards and the model names its
- *  menus name things by. */
+ *  menus name things by. Reuses in-flight or fresh boot reads so a Settings reload never duplicates them. */
 export const fetchSettings = (): Promise<unknown> =>
   Promise.all([
-    fetchProviders(),
+    reuseSlice("providers", fetchProviders),
     fetchSecrets(),
-    fetchAgents(),
+    reuseSlice("agents", fetchAgents),
     fetchBudget(),
     fetchDecision(),
     req("GET /network/proxy").then((value) => registry.set(defaultProxy, value)),
-    fetchHats(),
-    fetchPacks(),
-    fetchCards(),
-    fetchLocals(),
+    reuseSlice("hats", fetchHats),
+    reuseSlice("packs", fetchPacks),
+    reuseSlice("cards", fetchCards),
+    reuseSlice("locals", fetchLocals),
     fetchDepots(),
     fetchExternalMcp(),
-    registry.get(nameTable).version ? undefined : fetchNames(),
+    registry.get(nameTable).version ? undefined : reuseSlice("names", fetchNames),
   ])
 
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */

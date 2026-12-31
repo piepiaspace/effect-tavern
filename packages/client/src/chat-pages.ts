@@ -8,6 +8,7 @@
 import type { ChatIncidentGrant, ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { registry } from "./atom.ts"
+import { ensureBootSlices } from "./boot-slices.ts"
 import { chatRows, fetchChats, remove } from "./chat-rows.ts"
 import * as chat from "./chat-state.ts"
 import { draftSettings } from "./chat-lines.ts"
@@ -23,6 +24,7 @@ const tab = () => activeOf(registry.get(tabs))
 /** The tab onto a conversation (or a draft), the reading slots emptied under it and the conversation on the stage. */
 export const onChat = (to: Exclude<Tab["chat"], null>, patch: Pick<Tab, "beside"> = {}): Promise<void> => {
   edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined, ...patch })
+  void ensureBootSlices("personas", "packs", "agents", "providers", "hats", "names")
   return navigate(async (valid) => {
     await reading.activate(null)
     if (valid()) await chat.activate(to, valid)

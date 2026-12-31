@@ -20,25 +20,36 @@ import { acceptListing } from "./story-wire.ts"
 import { fetchChats } from "./chat-rows.ts"
 import { restoreDrafts } from "./draft-store.ts"
 import { ensureExternalMcp } from "./external-mcp.ts"
-import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
+import { beginBoot, ensureBootSlices } from "./boot-slices.ts"
+import { edit, forget, home, load, navigate, peekSavedLanding, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
-import { loadAppearance } from "./theme-wire.ts"
+import { ensureAppearance, reuseAppearance } from "./theme-wire.ts"
 import type { Listing } from "./wire.ts"
 
+const deferredSlices = ["locals", "personas", "packs", "agents", "providers", "hats", "names"] as const
 /** What each page reads when it opens. */
 const loads: Partial<Record<Kind, () => unknown>> = {
-  settings: () => Promise.all([wire.fetchSettings(), loadAppearance()]),
-  inspect: ensureExternalMcp,
-  workshop: wire.fetchCards,
+  settings: () => Promise.all([wire.fetchSettings(), reuseAppearance(), ensureBootSlices("personas")]),
+  inspect: () => Promise.all([ensureExternalMcp(), ensureBootSlices("packs")]),
+  workshop: () => Promise.all([wire.fetchCards(), ensureBootSlices("locals")]),
+  manuscript: () => ensureBootSlices(...deferredSlices),
+  card: () => ensureBootSlices(...deferredSlices),
+  "prompt-tree": () => ensureBootSlices("packs", "agents", "providers", "hats", "names"),
+  chat: () => ensureBootSlices("personas", "packs", "agents", "providers", "hats", "names"),
+  calls: () => ensureBootSlices("personas", "packs", "agents", "providers", "hats", "names"),
 }
 const tab = () => activeOf(registry.get(tabs))
-export const pageCode = { ready: async (): Promise<void> => {} }
+export const pageCode = {
+  preload: async (_page: Page, _withChat?: boolean): Promise<void> => {},
+  ready: async (): Promise<void> => {},
+}
 /** `go`, waited for until the page it leads to can be drawn; false if another navigation superseded it. */
 export const reached = async (go: () => unknown): Promise<boolean> => {
   const going = go()
   const mine = unmoved()
-  await going
+  const pre = pageCode.ready()
+  await Promise.all([going, pre])
   await pageCode.ready()
   return mine()
 }
@@ -184,6 +195,7 @@ export const toReader = (): void => {
   const browsed = (p: Tab["under"][number]) => p === "card" || p === "manuscript"
   const fromCard = browsed(t.page) || t.under.some(browsed)
   edit({ page: "reader", under: [], card: cur.card })
+  void ensureBootSlices("locals", "personas", "agents")
   void navigate(async (valid) => {
     await reading.activate(t.story)
     if (valid() && (fromCard || registry.get(card)?.id !== cur.card)) await wire.fetchCard(valid)
@@ -297,27 +309,28 @@ const reloaded = (): boolean => {
     return false // no Performance API (tests): a fresh start
   }
 }
-/** First load: every snapshot, then the tab it lands on, its page's code included: the App mounts on a page it can draw
- *  at once (main.tsx). */
+/** First load: route-critical snapshots, then the tab it lands on with its page code overlapped: the App mounts on a
+ *  page it can draw at once (main.tsx), while secondary lists hydrate in the background (`hydrateDeferred`). */
 export const boot = async (): Promise<void> => {
+  beginBoot()
+  const isReload = reloaded()
+  const predicted = isReload ? peekSavedLanding() : null
+  if (predicted) void pageCode.preload(predicted.page, predicted.hasChat)
+  const needsSidebar = !!predicted && predicted.page !== "settings" && (predicted.hasStory || predicted.hasCard)
   await Promise.all([
     wire.fetchStories(),
     wire.fetchCards(),
-    wire.fetchLocals(),
-    wire.fetchPersonas(),
-    loadAppearance(),
-    wire.fetchPacks(),
-    wire.fetchAgents(),
-    wire.fetchProviders(),
-    wire.fetchHats(),
-    wire.fetchNames(),
     fetchChats().catch(() => {}), // the chat space lists none until a read succeeds
+    ...(needsSidebar ? [wire.fetchLocals(), wire.fetchPersonas()] : []),
   ])
   restoreDrafts()
   const kept = remembered()
-  const resumed = kept && reloaded() ? kept : null
+  const resumed = kept && isReload ? kept : null
   await reached(() => (resumed ? load(resumed) : home(kept)))
 }
+/** Loads deferred secondary slices after first paint, reusing any already fetched or in flight. */
+export const hydrateDeferred = (): Promise<void> =>
+  Promise.allSettled([ensureBootSlices(...deferredSlices), ensureAppearance()]).then(() => {})
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>
   navigate(async (valid) => {
@@ -335,11 +348,13 @@ export const onDelete = async (listing: Listing, deleted: readonly StoryId[]): P
   registry.set(stories, { ...listing, current: tab().story }) // the server's pick is not the tab's
   if (was !== null && deleted.includes(was)) await navigate(() => reading.activate(null))
 }
-export const openStory = (id: StoryId): Promise<void> =>
-  navigate(async (valid) => {
+export const openStory = (id: StoryId): Promise<void> => {
+  void ensureBootSlices("locals", "personas", "agents")
+  return navigate(async (valid) => {
     await reading.activate(id) // its own PUT answers the listing
     if (valid()) await arrive(valid)
   })
+}
 /** Bring the reading slots back in line with the current tab after a source jump or its cancellation. */
 const restoreReading = async (valid: () => boolean): Promise<void> => {
   const dest = tab()

@@ -42,6 +42,8 @@ import { ensureExternalMcp } from "./external-mcp.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
+import { ensureBootSlices, predictLanding, type PredictedLanding } from "./boot-slices.ts"
+import { reuseAppearance } from "./theme-wire.ts"
 import * as wire from "./wire.ts"
 
 export const CAP = 8
@@ -74,9 +76,14 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (!t) return
   seen(t.story)
   if (typeof t.chat === "number") seen(t.chat)
-  await reading.activate(t.story) // none: the slots empty, no story named
-  if (!current()) return
-  await activateChat(conversationOf(activeOf(now())), current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
+  const eagerCard = t.story === null && t.card !== null && (registry.get(card)?.id !== t.card || wire.onCardPage(t))
+  const eagerSettings = t.page === "settings"
+  await Promise.all([
+    reading.activate(t.story), // none: the slots empty, no story named
+    activateChat(conversationOf(t), current).catch(() => {}), // a conversation gone meanwhile is the listing's to drop
+    eagerCard ? wire.fetchTabCard(t, current) : undefined,
+    eagerSettings ? Promise.all([wire.fetchSettings(), reuseAppearance(), ensureBootSlices("personas")]) : undefined,
+  ])
   if (!current()) return
   if (
     t.story !== null &&
@@ -95,10 +102,12 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
         : { page: "chat", under: [] },
     )
   const dest = activeOf(now())
-  if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
+  if (!eagerCard && (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)))
+    await wire.fetchTabCard(dest, current)
   if (!current()) return
-  if (dest.page === "settings") await wire.fetchSettings()
-  else if (kindOf(dest.page) === "inspect") void ensureExternalMcp()
+  if (dest.page === "settings" && !eagerSettings)
+    await Promise.all([wire.fetchSettings(), reuseAppearance(), ensureBootSlices("personas")])
+  else if (kindOf(dest.page) === "inspect") void Promise.all([ensureExternalMcp(), ensureBootSlices("packs")])
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }
@@ -391,6 +400,14 @@ export const restore = (
     if (i === v.active) active = id
   })
   return list.length ? { list, active: active ?? list[0].id } : null
+}
+/** Inspects the saved active tab from localStorage before network calls so boot() can pick route-critical fetches. */
+export const peekSavedLanding = (): PredictedLanding | null => {
+  try {
+    return predictLanding(localStorage.getItem(KEY))
+  } catch {
+    return null
+  }
 }
 /** The remembered list, when there is one the device still holds and the library still names. */
 export const remembered = (): Tabs | null => {
