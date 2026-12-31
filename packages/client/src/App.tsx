@@ -41,6 +41,7 @@ import { RecordSheet } from "./turn-record.tsx"
 import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
+import { StageBoundary } from "./error-boundary.tsx"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
@@ -387,7 +388,7 @@ const Reader = (props: { covered?: boolean }) => {
 
 const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
   <Errored
-    fallback={(err, reset) => (
+    fallback={(_err, reset) => (
       <div class={{ "status-page": true, "settings-fallback": !!props.settings }}>
         <header>
           <PageBack />
@@ -397,7 +398,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
             <div role="alert" class="error">
               <Warning aria-hidden="true" />
               <div class="body">
-                <p>{String(err())}</p>
+                <p>{t("common.loadFailed")}</p>
               </div>
               <button type="button" class="btn sm" onClick={reset}>
                 {t("common.retry")}
@@ -433,10 +434,14 @@ export const App = () => {
         <OutsideLive />
       </Show>
       <Shell loading={isPending(() => pg())}>
-        <Reader covered={covered()} />
+        <StageBoundary>
+          <Reader covered={covered()} />
+        </StageBoundary>
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}
         <Show when={pg() === "home"}>
-          <Home />
+          <StageBoundary overlay>
+            <Home />
+          </StageBoundary>
         </Show>
         <LazyPage>
           <Show when={conversationOf(activeOf(strip())) !== null}>

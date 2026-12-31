@@ -28,6 +28,9 @@ const en: Dict = {
     truncated: "Cut off",
     waiting: "Waiting",
     goProviders: "Set up provider",
+    crashTitle: "Something went wrong",
+    crashHint: "Try rendering again or reload the page.",
+    stageCrash: "This view encountered an error.",
   },
   card: {
     startFailed: "Could not begin the story.",
@@ -286,7 +289,7 @@ const en: Dict = {
     showVersion: "Show version {n}",
     elapsed: "{ms} ms",
     noModel: "Select a model first.",
-    connectionFailed: "Check your model connection settings ({code}).",
+    connectionFailed: "Check your model connection settings ({reason}).",
     undo: "Undo change",
     undone: "Undone",
     openDraft: "Open in Workshop",
@@ -427,6 +430,7 @@ const en: Dict = {
     loading: "Loading…",
     loadFailed: "Failed to load.",
     retry: "Retry",
+    reload: "Reload",
     notices: "Notices",
     saveFailed: "Failed to save.",
     deleteFailed: "Failed to delete.",
@@ -763,6 +767,11 @@ const en: Dict = {
     urlQuery: "No query string in the URL",
     urlOperation: "A full endpoint needs exact prefix",
     urlOrigin: "The default path takes a bare origin",
+    providerMissing: "Provider not found",
+    providerDisabled: "Provider is disabled",
+    providerNoModel: "Model not configured",
+    providerNoEndpoint: "Endpoint not configured",
+    providerNoKey: "API key not configured",
   },
   readings: {
     again: "Once more",
@@ -1628,6 +1637,7 @@ const en: Dict = {
       "This template includes tool handshake messages, which the selected model connection does not support",
     diagPrefillDisallowed:
       "This request ends with an assistant message, which is disabled on the selected model connection",
+    diagWireFailed: "This request could not be converted for the selected model connection",
     diagInvalidInvoke: "An invoked entry is not available here and was left out of this request",
     diagReasoningUnsigned:
       "The anthropic format only takes back signed reasoning: written or unsigned reasoning is not sent",

@@ -73,6 +73,7 @@ export default {
       "card.spec*",
       "card.facet*",
       "providers.url*",
+      "providers.provider*",
       "fault.*",
       "home.*Readout",
       "packs.palette*",

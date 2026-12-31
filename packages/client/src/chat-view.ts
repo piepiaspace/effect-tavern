@@ -3,7 +3,8 @@
 // words. No DOM here: chat-turn.tsx and chat-compare.tsx draw it, and the tests read it.
 import { chatTurnProse, type ChatRunSnapshot, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn, ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import type { ConnectionCode } from "@effect-tavern/provider/src/connection-errors.ts"
+import { type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Names } from "./chat-activity.ts"
 import { t, type Key } from "./i18n.ts"
 
@@ -164,6 +165,22 @@ export const shown = (v: unknown): string => (typeof v === "string" ? v : (JSON.
 /** The whole text of a turn's reply, for a copy. */
 export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string => chatTurnProse(t).trim()
 
+const CONNECTION_REASON: Record<ConnectionCode, Key> = {
+  "provider-missing": "providers.providerMissing",
+  "provider-disabled": "providers.providerDisabled",
+  "provider-no-model": "providers.providerNoModel",
+  "provider-no-endpoint": "providers.providerNoEndpoint",
+  "provider-no-key": "providers.providerNoKey",
+  "url-empty": "providers.urlEmpty",
+  "url-invalid": "providers.urlInvalid",
+  "url-scheme": "providers.urlScheme",
+  "url-credentials": "providers.urlCredentials",
+  "url-fragment": "providers.urlFragment",
+  "url-query": "providers.urlQuery",
+  "url-operation": "providers.urlOperation",
+  "url-origin": "providers.urlOrigin",
+}
+
 export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "internal") return t("app.stageInternalFailure")
   if (fault.code === "upstream") {
@@ -176,6 +193,7 @@ export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "stale-revision") return t("chat.stale")
   if (fault.code === "no-model") return t("chat.noModel")
   if (fault.code === "connectionLost") return t("app.connectionLost") // the client's own: an opening's stream lost
-  if (fault.code && Object.hasOwn(connectionCodes, fault.code)) return t("chat.connectionFailed", { code: fault.code })
+  if (fault.code && Object.hasOwn(CONNECTION_REASON, fault.code))
+    return t("chat.connectionFailed", { reason: t(CONNECTION_REASON[fault.code as ConnectionCode]) })
   return t("chat.failed")
 }

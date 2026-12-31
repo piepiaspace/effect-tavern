@@ -393,6 +393,11 @@ const fixtures: FixtureEntry[] = [
   ["test/prompt-tree-page.tsx", () => "preview refresh preserves focus, player visibility and source excerpts"],
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
   [
+    "test/error-boundaries.tsx",
+    () => "root and stage error boundaries and InvocationMenu render localized recovery copy with zero diagnostics",
+    ["--window-size=1280,800", FINE],
+  ],
+  [
     "test/play-sheet.tsx",
     (s) => `the play drawer writes this story alone and nothing shared, in ${s.length} writes`,
     ["--window-size=1280,800", FINE],

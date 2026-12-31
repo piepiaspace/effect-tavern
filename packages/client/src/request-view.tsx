@@ -103,7 +103,7 @@ export const wireErrorText = (
   err: Pick<WireErrorInfo, "message"> & { code: string },
   deliver?: "text" | "tool",
 ): string => {
-  if (err.code !== "prefill_disallowed") return err.message
+  if (err.code !== "prefill_disallowed") return t("promptTree.diagWireFailed")
   return deliver === "tool" ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
 }
 

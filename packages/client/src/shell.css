@@ -1904,3 +1904,59 @@
     margin: 0;
   }
 }
+
+/* Error boundaries (error-boundary.tsx): root full-viewport recovery and stage-level recovery inside .stage-card. */
+.root-fallback,
+.stage-fallback {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.root-fallback {
+  background: var(--surface-0);
+  > .root-error {
+    width: min(26rem, 100%);
+    padding: var(--space-4);
+    background: var(--surface-2);
+    h1 {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+      color: var(--ink);
+    }
+    p {
+      margin: var(--space-1) 0 0;
+      color: var(--ink-2);
+    }
+  }
+}
+.stage-fallback {
+  background: var(--surface-1);
+  &.overlay {
+    position: absolute;
+    inset: calc(var(--strip) + var(--safe-top)) 0 0;
+    z-index: 2;
+    @media (width >= 72rem) {
+      inset: 0;
+    }
+  }
+  > .error {
+    width: min(26rem, 100%);
+    p {
+      margin: 0;
+    }
+  }
+}
+.boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
