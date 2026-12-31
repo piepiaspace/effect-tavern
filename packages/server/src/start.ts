@@ -114,6 +114,7 @@ export const startEffect = (
   const logbook = openLogbook({ dir: join(c.data, "log"), level: c.log, lang: c.lang, screen })
   return Effect.scoped(
     Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.promise(() => logbook.flush()))
       const root = staticRoot(dist)
       const { handler, data, lib } = yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => openHost({ ...c, page: !!root }, logbook), catch: (e) => e }),

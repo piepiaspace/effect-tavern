@@ -21,7 +21,9 @@ import { storyName } from "../src/cli/doctor.ts"
 import { readRequest } from "../src/logbook/body.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { readLog } from "../src/inspect/log.ts"
 import { openLogbook } from "../src/logbook.ts"
+import { turnsFile, type TurnRecord } from "../src/logbook/file.ts"
 import { callHead, finished, sum, type Call, type Title } from "../src/logbook/lines.ts"
 import { words } from "../src/logbook/words.ts"
 import { memoryScreen, screenOn, width, type Lang, type Screen } from "../src/term/index.ts"
@@ -213,6 +215,7 @@ const playAll = async (
     assert.deepEqual(wrapped.seen, bare.seen, name)
     same(wrapped.exit, bare.exit)
   }
+  await logbook.flush()
   return { screen: screen as ReturnType<typeof recording> }
 }
 
@@ -353,6 +356,7 @@ test("A failed attempt can recover", async () => {
       assert.ok(!shown.includes(SECRET))
       assert.ok(shown.includes("HTTP 403") && shown.includes(join(d, "turns.jsonl")))
     }
+    await book.flush()
     const entry = JSON.parse(readFileSync(join(d, "turns.jsonl"), "utf8"))
     assert.equal(entry.end, "landed")
     assert.deepEqual(
@@ -459,6 +463,7 @@ test("A refused action (session.ts `Rejected`: empty input, a settlement already
       const { exit } = await run(logbook.turn(StoryId.make(1), card)({ kind: "advance", input: { text: "" } }, refused))
       assert.ok(Exit.isFailure(exit) && Cause.squash(exit.cause) instanceof Rejected)
       assert.equal(screen.shown().length, said)
+      await logbook.flush()
       assert.equal(existsSync(join(dir, "turns.jsonl")), false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -1036,6 +1041,7 @@ test("a free chat records the first run under its assigned id and doctor names i
     const [row] = lib.chats.list()
     lib.chats.patch(row.id, { title: "问候" })
     assert.equal(storyName(d, row.id, "zh"), "自由对话 · 问候")
+    await logbook.flush()
     const entry = JSON.parse(readFileSync(join(d, "turns.jsonl"), "utf8"))
     assert.deepEqual(
       [entry.story, entry.node, entry.action, entry.end, entry.calls[0].phase],
@@ -1056,4 +1062,131 @@ test("a free chat records the first run under its assigned id and doctor names i
   } finally {
     data.close()
   }
+})
+
+const sampleRecord = (story: number, extra: Partial<TurnRecord> = {}): TurnRecord => ({
+  at: "2026-11-18T14:02:11.000Z",
+  story,
+  action: "advance",
+  end: "landed",
+  ms: 100,
+  usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 },
+  calls: [],
+  ...extra,
+})
+
+test("turnsFile: concurrent writes preserve FIFO order and flush drains all records", async () => {
+  const d = join(dir, "queue-order")
+  const errors: unknown[] = []
+  const file = turnsFile(d, (e) => errors.push(e))
+  const total = 40
+  for (let i = 1; i <= total; i++) file.add(sampleRecord(i, { node: i }))
+  await file.flush()
+  assert.deepEqual(errors, [])
+  const raw = readFileSync(join(d, "turns.jsonl"), "utf8")
+  const opened = readLog(raw, Buffer.byteLength(raw))
+  assert.ok(opened?.log)
+  assert.equal(opened.log.broken, 0)
+  assert.equal(opened.log.lines.length, total)
+  assert.deepEqual(
+    opened.log.lines.map((l) => l.json["story"]),
+    Array.from({ length: total }, (_, i) => i + 1),
+  )
+})
+
+test("turnsFile: 2 MiB rotation under burst writes keeps two files and valid NDJSON", async () => {
+  const d = join(dir, "queue-rotate-burst")
+  const errors: unknown[] = []
+  const file = turnsFile(d, (e) => errors.push(e))
+  const payload = "p".repeat(600 * 1024)
+  // 5 x ~600 KiB records (~3 MiB total): records 1..3 fit under 2 MiB, record 4 triggers rotation to turns.1.jsonl,
+  // records 4..5 land in turns.jsonl.
+  for (let i = 1; i <= 5; i++) {
+    file.add(
+      sampleRecord(i, {
+        end: "failed",
+        failedAttempts: [
+          {
+            phase: "narrate",
+            model: "m",
+            attempt: 1,
+            url: "https://example.test/v1/messages",
+            requestBody: payload,
+            status: 500,
+            ms: 50,
+            error: "boom",
+          },
+        ],
+      }),
+    )
+  }
+  await file.flush()
+  assert.deepEqual(errors, [])
+  assert.ok(existsSync(join(d, "turns.1.jsonl")))
+  assert.ok(existsSync(join(d, "turns.jsonl")))
+  assert.equal(existsSync(join(d, "turns.2.jsonl")), false)
+  const rotRaw = readFileSync(join(d, "turns.1.jsonl"), "utf8")
+  const curRaw = readFileSync(join(d, "turns.jsonl"), "utf8")
+  const rot = readLog(rotRaw, Buffer.byteLength(rotRaw))
+  const cur = readLog(curRaw, Buffer.byteLength(curRaw))
+  assert.ok(rot?.log && cur?.log)
+  assert.equal(rot.log.broken, 0)
+  assert.equal(cur.log.broken, 0)
+  assert.deepEqual(
+    rot.log.lines.map((l) => l.json["story"]),
+    [1, 2, 3],
+  )
+  assert.deepEqual(
+    cur.log.lines.map((l) => l.json["story"]),
+    [4, 5],
+  )
+})
+
+test("turnsFile: broken fires once on unwritable paths (startup and mid-flight) and flush settles cleanly", async () => {
+  // Unwritable at startup
+  const blocker = join(dir, "queue-not-a-dir")
+  writeFileSync(blocker, "")
+  const startupErrors: unknown[] = []
+  const badStart = turnsFile(join(blocker, "sub"), (e) => startupErrors.push(e))
+  badStart.add(sampleRecord(1))
+  badStart.add(sampleRecord(2))
+  await badStart.flush()
+  badStart.add(sampleRecord(3))
+  await badStart.flush()
+  assert.equal(startupErrors.length, 1)
+
+  // Becomes unwritable after startup (target path replaced by a directory so appendFile fails with EISDIR)
+  const d = join(dir, "queue-unwritable-later")
+  const laterErrors: unknown[] = []
+  const file = turnsFile(d, (e) => laterErrors.push(e))
+  file.add(sampleRecord(1))
+  await file.flush()
+  assert.equal(laterErrors.length, 0)
+  rmSync(join(d, "turns.jsonl"))
+  mkdirSync(join(d, "turns.jsonl"))
+  file.add(sampleRecord(2))
+  file.add(sampleRecord(3))
+  await file.flush()
+  file.add(sampleRecord(4))
+  await file.flush()
+  assert.equal(laterErrors.length, 1)
+})
+
+test("turnsFile: queue overflow bounding caps pending records", async () => {
+  const d = join(dir, "queue-bounded")
+  const errors: unknown[] = []
+  const cap = 5
+  const file = turnsFile(d, (e) => errors.push(e), undefined, cap)
+  for (let i = 1; i <= 25; i++) file.add(sampleRecord(i))
+  await file.flush()
+  assert.deepEqual(errors, [])
+  const raw = readFileSync(join(d, "turns.jsonl"), "utf8")
+  const opened = readLog(raw, Buffer.byteLength(raw))
+  assert.ok(opened?.log)
+  assert.equal(opened.log.broken, 0)
+  assert.equal(opened.log.lines.length, cap)
+  assert.deepEqual(
+    opened.log.lines.map((l) => l.json["story"]),
+    [1, 2, 3, 4, 5],
+  )
 })

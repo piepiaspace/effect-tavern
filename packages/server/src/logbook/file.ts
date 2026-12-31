@@ -1,10 +1,11 @@
 // The logbook's file: `<data>/log/turns.jsonl`, one JSON line per finished turn, appended. At about 2 MB it moves to
 // `turns.1.jsonl` (the one before it goes), keeping two files. A single turn is written whole and can exceed the
 // rotation size when a failed request is large. A directory that cannot be written fails nothing: `broken` hears it once and the file is off for the life of the process.
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs"
+import { appendFile, mkdir, rename, stat } from "node:fs/promises"
 import { join } from "node:path"
 
 const LIMIT = 2 * 1024 * 1024
+const MAX_PENDING = 256
 
 /** A line of the file: one finished action. `tavern inspect` reads it back (inspect/log.ts). */
 export interface TurnRecord {
@@ -43,39 +44,69 @@ export interface TurnRecordAttempt {
   readonly error: string
 }
 
-export const turnsFile = (dir: string, broken: (error: unknown) => void, limit = LIMIT) => {
+export const turnsFile = (dir: string, broken: (error: unknown) => void, limit = LIMIT, maxPending = MAX_PENDING) => {
   const file = join(dir, "turns.jsonl")
+  const rotated = join(dir, "turns.1.jsonl")
+  const pending: TurnRecord[] = []
   let size = 0
   let off = false
+  let draining = false
+
   const fail = (e: unknown) => {
+    if (off) return
     off = true
-    broken(e)
-  }
-  try {
-    mkdirSync(dir, { recursive: true })
+    pending.length = 0
     try {
-      size = statSync(file).size
+      broken(e)
     } catch {
-      size = 0 // none yet
+      // never reject the internal write chain
     }
-  } catch (e) {
-    fail(e)
   }
-  return {
-    add: (value: TurnRecord) => {
-      if (off) return
+
+  const init = async () => {
+    try {
+      await mkdir(dir, { recursive: true })
       try {
+        size = (await stat(file)).size
+      } catch {
+        size = 0 // none yet
+      }
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  let chain: Promise<void> = init()
+
+  const drain = async () => {
+    try {
+      while (!off && pending.length > 0) {
+        const value = pending.shift()!
         const line = `${JSON.stringify(value)}\n`
         const bytes = Buffer.byteLength(line)
         if (size > 0 && size + bytes > limit) {
-          renameSync(file, join(dir, "turns.1.jsonl"))
+          await rename(file, rotated)
           size = 0
         }
-        appendFileSync(file, line)
+        await appendFile(file, line)
         size += bytes
-      } catch (e) {
-        fail(e)
+      }
+    } catch (e) {
+      fail(e)
+    } finally {
+      draining = false
+    }
+  }
+
+  return {
+    add: (value: TurnRecord) => {
+      if (off || pending.length >= maxPending) return
+      pending.push(value)
+      if (!draining) {
+        draining = true
+        chain = chain.then(drain)
       }
     },
+    flush: () => chain,
   }
 }

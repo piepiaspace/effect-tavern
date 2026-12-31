@@ -226,7 +226,7 @@ const landed: TurnRecord = {
   calls: [{ phase: "narrate", model: "big-model", ms: 2100, usage: narrated.usage }],
 }
 /** Three finished actions: one well, one refused upstream on its second attempt, one of a chat with the same node id. */
-const writeLog = (dir: string): string => {
+const writeLog = async (dir: string): Promise<string> => {
   const log = turnsFile(dir, (e) => {
     throw e
   })
@@ -253,6 +253,7 @@ const writeLog = (dir: string): string => {
     ],
   })
   log.add({ ...landed, story: 2, action: "chat", at: "2026-11-18T14:09:00.000Z" })
+  await log.flush()
   return join(dir, "turns.jsonl")
 }
 
@@ -265,7 +266,7 @@ export const withFiles = (f: (dir: string, ids: { story: number; chat: number })
     copyFileSync(w.file, join(dir, "library.db"))
     writeFileSync(join(dir, "story.json"), JSON.stringify(w.storyBackup, null, 2))
     writeFileSync(join(dir, "chat.json"), JSON.stringify(w.chatBackup))
-    writeLog(dir)
+    await writeLog(dir)
     await f(dir, w)
   })
 

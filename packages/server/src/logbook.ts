@@ -79,6 +79,8 @@ export interface Logbook {
   /** One catalog call a free chat's model made (runtime catalog/authorize.ts `AuditEntry`): a line of its facts in full
    *  mode, any refusal in turn mode too. Nothing of its input or output. */
   audit(chat: StoryId, entry: AuditEntry): void
+  /** Resolves once all queued turn records have been written to disk. */
+  flush(): Promise<void>
 }
 
 /** A step that must never reach the turn: whatever it throws stays here. */
@@ -492,5 +494,6 @@ export const openLogbook = (
           ? undefined
           : observe(story, () => ({ card: lang === "zh" ? "自由对话" : "Chat" }), { kind: "chat" })
       }),
+    flush: () => file?.flush() ?? Promise.resolve(),
   }
 }

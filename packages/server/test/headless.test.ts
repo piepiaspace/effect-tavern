@@ -163,7 +163,8 @@ test("Hold one model response until the other branch has published its change on
     const data = open(":memory:")
     await withTempDir("theater-run-", async (dir) => {
       try {
-        const lib = library({ data, model: () => scripted, logbook: openLogbook({ dir, level: "quiet" }) })
+        const logbook = openLogbook({ dir, level: "quiet" })
+        const lib = library({ data, model: () => scripted, logbook })
         lib.cards.install(
           {
             ...card,
@@ -222,6 +223,7 @@ test("Hold one model response until the other branch has published its change on
         if (slow === "stop" || slow === "stop-passage") {
           assert.equal(lib.stop(id), "halted")
           await ended
+          await logbook.flush()
           const log = JSON.parse(readFileSync(join(dir, "turns.jsonl"), "utf8").trim())
           assert.equal(log.end, "landed")
           // the stop ends the whole run: the theater still out is cut, and the passage never starts

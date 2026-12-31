@@ -156,6 +156,7 @@ test("model exchanges are kept for the logbook and the trace", async () => {
       ["decision", undefined],
     )
     assert.equal(lookup[1].fault, undefined)
+    await logbook.flush()
     const entries = readFileSync(join(dir, "turns.jsonl"), "utf8")
       .trim()
       .split("\n")

@@ -112,10 +112,22 @@ test("tavern start prints its exchanges in plain text", async () => {
         transcript.push({ who: format === "gemini" ? "model" : "assistant", texts: ["收到"] })
       }
     }
-    const turns = readFileSync(join(dir, "log", "turns.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((s) => JSON.parse(s))
+    const logFile = join(dir, "log", "turns.jsonl")
+    const logDeadline = performance.now() + 5000
+    let turns: { end: string; calls: { phase: string }[] }[] = []
+    while (performance.now() < logDeadline) {
+      if (existsSync(logFile)) {
+        const raw = readFileSync(logFile, "utf8").trim()
+        if (raw) {
+          const lines = raw.split("\n")
+          if (lines.length >= 12) {
+            turns = lines.map((s) => JSON.parse(s))
+            break
+          }
+        }
+      }
+      await Bun.sleep(25)
+    }
     assert.equal(turns.length, 12)
     assert.ok(turns.every((t) => t.end === "landed" && t.calls.length === 1 && t.calls[0].phase === "narrate"))
 

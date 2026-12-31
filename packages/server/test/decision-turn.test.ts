@@ -121,6 +121,7 @@ const withTavern = (
               events.filter((e) => e.event === "error"),
               [],
             )
+            await logbook.flush()
             return Object.keys(log.nodes.get(log.head!)!.theaters)
           },
           story: () => lib.stories.create(card.id),
