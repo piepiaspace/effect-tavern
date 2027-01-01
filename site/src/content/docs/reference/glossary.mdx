@@ -31,8 +31,9 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Theater` | A side scene or options for the player only, written after the prose |
 | `Catalog` / `Frontend Provider` (`Card.views`) | A list of attachments, and sandboxed HTML/CSS/JS views rendered via `window.tavern` |
 | `Guard` / `Lexicon` | Constraints for semantic polish, and phrases matched for local polish |
-| `Notes` | What a branch remembers beyond its recent scenes, each under a key, with the turns it came from |
-| `Dream` | The background task that keeps a branch's `Notes`, opened or closed by the `dream` stage of the card's `pipeline` (default on) |
+| `Chronicle` | Chronological summary written by background `Dream` passes; appears ahead of the recent transcript once its turns leave the window (capped at 8,192 tokens; kept across `chapter`, cleared on `reset`) |
+| `Notes` | What a branch remembers beyond its recent scenes, each under a key with source turns, recalled on demand |
+| `Dream` | The background Worldkeeper task that keeps a branch's `Chronicle` and `Notes`, opened or closed by the `dream` stage of the card's `pipeline` (default on) |
 | `Passage` / `Boundary` | A transition after recording, and the start of a new act |
 | `Storybook` / `Knot` / `Divert` | An optional external plot graph whose active knots guide narration and advance along `when` or `cue` diverts |
 

@@ -9,46 +9,26 @@ sidebar:
 
 在回合下方展开的一段文字、一排建议回复都不需要视图：它们是[小剧场](/zh/cards/)，由酒馆自己绘制。卡片需要自己的画面时才用视图——仪表、立绘、播放器、面板、小游戏。
 
-完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)。四种表面（`inline`、`dock`、`stream`、`stage`）只决定视图在酒馆阅读器里绘制哪一块区域；如果你想在自己的外部网页或程序里借用酒馆的能力乃至跑完整个故事，那是 [SDK](/zh/reference/sdk/) 的分层接入方式，与卡片视图表面是两回事。每种表面都有一张可以照着起步的示例卡：流内的状态条（[inline-strip](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/inline-strip.yaml)）、侧栏面板（[雪线小屋](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)）、卡片自己的阅读流（[鹞岛来信](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-letters.yaml)），以及从捏人开始的整屏游戏（[驼铃](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-caravan.yaml)）。
+完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)。四种表面（`inline`、`dock`、`stream`、`stage`）只决定视图在酒馆阅读器里绘制哪一块区域；卡片内脚本通过 `window.tavern` 与阅读器通信，而在你自己的外部应用里嵌入卡片视图或借用酒馆能力，则使用 `@effect-tavern/sdk/frontend` 与 [SDK](/zh/reference/sdk/)。
 
 ## 一个例子
 
-下面的视图在最新回合下方一条 64px 高的框里显示炉温，炉火熄灭时变灰：
+下面是一段不依赖任何自定义 `state` 的最小视图，复制进任意卡片都能通过 `tavern card check`，在最新回合下方显示当前轮次并同步明暗主题：
 
 ```yaml
 views:
-  - id: warmth
-    label: 炉温
-    frame: { height: 64 }
+  - id: turn-badge
+    label: 回合标记
+    frame: { height: 40 }
     css: |
-      :root {
-        --ink: light-dark(#2b2723, #ece6dc);
-        --track: light-dark(#ebe4d8, #36302a);
-        --fire: light-dark(#c4521f, #f08b4c);
-        --ash: light-dark(#9a9189, #77706a);
-        font: 13px/1.5 system-ui, sans-serif;
-        color: var(--ink);
-      }
-      html, body { height: 100%; margin: 0; }
-      body { display: grid; align-content: center; gap: 8px; }
-      .gauge { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
-      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--fire); }
-      [data-band="out"] .fill { background: var(--ash); }
-      p { margin: 0; }
-    html: |
-      <div class="gauge" id="gauge" role="meter" aria-label="炉温">
-        <span class="fill"></span>
-      </div>
-      <p id="label"></p>
+      :root { font: 13px/40px system-ui, sans-serif; color: light-dark(#2b2723, #ece6dc); }
+      body { margin: 0; }
+    html: '<div id="out"></div>'
     script: |
-      const gauge = document.getElementById("gauge")!
-      const label = document.getElementById("label")!
-      const render = (snap: typeof tavern.current) => {
-        document.documentElement.style.colorScheme = snap.theme.scheme
-        const meta = snap.meta["/warmth"]
-        gauge.style.setProperty("--ratio", String(meta?.ratio ?? 0))
-        gauge.dataset.band = meta?.band ?? ""
-        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 10})`
+      const out = document.getElementById("out")!
+      const render = (s: typeof tavern.current) => {
+        document.documentElement.style.colorScheme = s.theme.scheme
+        out.textContent = `第 ${s.turn?.number ?? 0} 轮`
       }
       render(tavern.current)
       tavern.subscribe(render)
@@ -92,7 +72,7 @@ views:
 | `tavern.earlier(count)` / `tavern.foldHistory(list, delta)` | 读取视图手上更早的回合；把一个 `history:delta` 合进视图自己的列表 |
 | `tavern.advance`、`act`、`setField`、`greet`、`swipe`、`reword`、`edit`、`checkout`、`retry`、`demand`、`setNote`、`forgetNote`、`perform` | 故事自己的命令，与 HTTP API 和命令行所用的相同。每个都以执行后的快照兑现；从故事已经越过的快照发出的命令会被拒绝（`stale-revision`），视图随即收到最新快照 |
 | `tavern.previewAct(type, payload?, options?)` | 在状态副本上运行卡片的 `act`，不写入任何东西，骰子与此刻真正执行时相同 |
-| `tavern.media(catalog, item?)` | 读取立绘（`tavern.media("ri")`）或目录资源（`tavern.media("scenes", "dusk")`） |
+| `tavern.media(catalog, item?)` | 读取立绘（`tavern.media("portraits", "calm")`）或目录资源（`tavern.media("scenes", "dusk")`） |
 | `tavern.fill(text \| { text, note })` / `tavern.lightbox(catalog, item)` | 把文字或导演备注填入宿主输入框，但不发送；在宿主灯箱中打开目录图片 |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止正在写的回复，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使有命令仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
 

@@ -15,14 +15,14 @@ sidebar:
 | `world.act`、`world.patch`、`world.holds`、`world.story` | 用卡片代码结算动作、检查手改（不跑 `normalize`）、判断条件是否成立，或查看剧本当前位置和各节点的判定依据。可传书架上的卡片 ID（`card`）、草稿 ID（`draft`），也可以直接给出世界的各部分 | 不用 |
 | `prompt.narrate`、`prompt.offstage` | 编译主笔或其他阶段会发出的完整文档。主笔需要整张卡。其他阶段返回的 `messages` 为空时，`skipped` 会说明跳过原因 | 不用 |
 | `prompt.agent` | 用你为各槽位提供的文字，编译一个角色执行某项任务时读到的文档 | 不用 |
-| `lookup` | 下一轮要读的内容：点名的设定、闸门放出的条目、召回的笔记 | 有东西要挑时才用 |
-| `narrate` | 这一幕的正文，流式输出 | 主笔 |
-| `polish` | 修改触发词库、与最近几幕重复或违反禁区的地方 | 命中时才用 |
-| `record` | 从已确立的正文或事实中读出这一幕留下的状态 | 结算 |
-| `theater.generate`、`theater.judge` | 一幕的一个小剧场产物；判断哪些产物与这一幕无关 | 结算；判定模型 |
-| `dream` | 从新回合整理笔记 | 场外 |
-| `divert` | 一幕之后剧本走向哪里 | 判定模型，只用于语义条件 |
-| `agent.run` | 运行角色的一项任务，角色用 ID 指定或在调用里定义（见 [SDK](/zh/reference/sdk/#单独运行一个角色)）。流式输出文字，以正文、文本、JSON 或判定结束。对话、Code Mode 和 MCP 不能调用 | 该角色的任务；判定任务用判定模型 |
+| `lookup` | 下一轮要读的内容：点名的设定、本轮解锁揭示的设定、召回的笔记 | 世界书记 · 检索（有东西要挑时才用） |
+| `narrate` | 这一幕的正文，流式输出 | 主笔 · 叙事 |
+| `polish` | 修改命中词表、与最近几幕重复或违反禁令的地方 | 主笔 · 润色（命中时才用） |
+| `record` | 从已确立的正文或事实中读出这一幕留下的状态 | 世界书记 · 结算 |
+| `theater.generate`、`theater.judge` | 一幕的一个小剧场产物；判断哪些产物与这一幕无关 | 世界书记 · 小剧场；决策模型 |
+| `dream` | 从新回合整理编年史与笔记 | 世界书记 · 整理笔记 |
+| `divert` | 一幕之后剧本走向哪里 | 决策模型（只用于语义条件） |
+| `agent.run` | 运行角色的一项任务，角色用 ID 指定或在调用里定义（见 [SDK](/zh/reference/sdk/#单独运行一个角色)）。流式输出文字，以正文、文本、JSON 或判定结束。对话、Code Mode 和 MCP 不能调用 | 该角色的任务；判定任务用决策模型 |
 | `docs.search`、`docs.read`、`docs.list` | 搜索英文内部手册和写卡指南，按小节阅读 | 不用 |
 | `cards.validate` | 检查整张卡的结构、规则、初始世界、卡片代码和 lint 问题。逻辑编译成功后，`exports` 列出导出的函数。检查期间不运行视图 | 不用 |
 | `prompt.preview` | 传卡片 ID（`card`）或草稿 ID（`draft`），按主笔「叙事」任务的模型、帽子和线路格式预览开局或指定场景（`scene`）的主笔请求。结果还会说明写作包（`pack`）与人设（`persona`）的选择依据，并给出请求的预估 token 数（`size`）。历史上限只约束近期对话 | 不用 |
@@ -31,7 +31,7 @@ sidebar:
 | `config.testProvider` | 对已保存的服务商发送一次最小连接测试，可在同一个已保存地址上切换协议格式试探（不接受传入新地址） | 指定服务商 |
 | `receipts.list`、`receipts.undo` | 留下回执的修改，各带改了什么；把其中一次撤回 | 不用 |
 | `cards.list`、`cards.read` | 列出书架上的卡和最近的草稿（聊天时只列本次对话的草稿）。书架索引中的 `exports` 列出逻辑函数。旧索引可能缺少此项，可用 `cards.validate` 检查卡片原文。传 `card` 读取书架上的卡和修订号，传 `draft` 读取草稿原文 | 不用 |
-| `cards.draft`、`cards.discard` | 检查新卡或修改后的整张卡，存为草稿，供你在工作台打开。作者可以在原对话里修订或撤回尚未打开的草稿 | 不用 |
+| `cards.draft`、`cards.discard` | 检查新卡或修改后的整张卡，存为草稿，供你在制卡工坊打开。作者可以在原对话里修订或撤回尚未打开的草稿 | 不用 |
 | `cards.unroll` | 按 SillyTavern 的装配顺序拆开 V2 或 V3 角色卡，列出每一段的大小和它在卡里的路径。传 `paths` 取这些段的原文，宏保持原样 | 不用 |
 
 `tavern capability --list` 会从你运行的程序里列出同样的清单。
@@ -80,7 +80,7 @@ sidebar:
 
 卡片草稿不改动书架。调用 `cards.draft` 时写一句摘要（`summary`），再传完整的新卡（`card`），或在 `edit` 里给出书架上的卡片 ID（`card`）、修订号（`revision`）和用 JSON Pointer 指定的改动（`set`）。把返回的 `draft.id` 作为 `draft` 传给 `prompt.preview` 和世界操作，就能预览和推演。要修订草稿，再次调用 `cards.draft`，在 `edit` 里传 `draft` 和 `set`，新草稿会取代旧草稿。要撤回草稿，把 `draft` 传给 `cards.discard`。
 
-`GET /api/drafts` 列出草稿，`GET /api/drafts/<id>` 给出完整的一份，修改类草稿还附上它对书架上那张卡的改动。`DELETE /api/drafts/<id>` 丢弃尚未打开的草稿。`POST /api/drafts/<id>/open` 把草稿放上书架。安装新卡不产生回执。新卡用自己的 ID，届时 ID 已被占用就换一个新的。修改类草稿覆盖原卡并留下回执，原卡之后变过则拒绝。对话的草稿随对话删除，对话之外产生的草稿保留最近 32 份。
+`GET /api/drafts` 列出草稿，`GET /api/drafts/<id>` 给出完整的一份，修改类草稿还附上它对书架上那张卡的改动。`DELETE /api/drafts/<id>` 丢弃尚未打开的草稿。`POST /api/drafts/<id>/open` 把草稿放上书架：新卡直接安装上架（不产生回执，ID 被占用时换用新 ID）；修改类草稿基于原卡做三路合并（`threeWayMerge`）并留下可撤销回执，仅当原卡同一位置后来也被改动产生冲突时才拒绝（`conflict`）。对话的草稿随对话删除，对话之外产生的草稿保留最近 32 份。
 
 ## 通过命令行
 

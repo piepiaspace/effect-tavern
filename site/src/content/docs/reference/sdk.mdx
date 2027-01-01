@@ -43,7 +43,7 @@ Call a single capability in a browser or script with no story, database, or sess
 import { polish } from "@effect-tavern/sdk/polish"
 
 const out = await polish({
-  prose: '"Don\'t look back," she whispered. His knuckles turned white on the latch before he pushed the door open.',
+  prose: "“Don’t look back,” she whispered. His knuckles turned white on the latch before he pushed the door open.",
   minLength: 0,
   lexicon: [{ id: "knuckles", label: "White knuckles", pattern: "knuckles.{0,16}?white", tag: "cliche" }],
   model: {
@@ -61,10 +61,7 @@ console.log({
 })
 ```
 
-Length threshold and scanning rules in `polish`:
-
-- **`minLength` (defaults to `200` characters)**: Short one-liners under 200 characters skip lexicon rules, cross-turn echo (`recentProse`), and pack judges/motifs by default to avoid spending LLM calls on brief replies in normal chat. Pass `minLength: 0` when testing or polishing short texts.
-- **Dialogue protection and `guard`**: Dialogue inside quotes is masked so lexicon patterns never rewrite spoken lines. Story constraints in `guard` do not use `minLength`—whenever `guard` rules and a `decision` model are provided, paragraphs are checked against them.
+`minLength` defaults to `200` characters (pass `minLength: 0` for short texts); dialogue protection masks paired quotation marks (`“...”`, `‘...’`, `「...」`, `『...』`), while `guard` constraints ignore `minLength` whenever a `decision` model is supplied. See [Playing & Writing](/play/#polish-rules) for the full polish rules.
 
 On failure, the Promise rejects with a `CapabilityError` carrying the [codes listed on the Capabilities page](/reference/capabilities/#over-http), plus `unreachable` when a remote tavern could not be reached.
 
@@ -177,6 +174,7 @@ const step = world.act({
 })
 
 // 2. Retrieve lore and recalled notes over your own history (plain number turn IDs; pass sandbox when card.logic is present)
+const budget = { ceiling: 64_000 } // share one recent-transcript ceiling across retrieve and compileNarratePrompt
 const port = inMemoryContextPort(turns) // persist with port.toJSON(), or implement MemoryStorePort
 const memory = createContextEngine({ port, model, sandbox })
 const anchor = turns.at(-1)?.id ?? null
@@ -185,7 +183,7 @@ const found = await memory.retrieve(anchor, {
   state: step.state,
   events: step.events,
   turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves (with no line, only judged entries and dormant notes)
-  budget: { ceiling: 128_000 }, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
+  budget, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
   input: { text: "Make camp by the ford." },
   // with a tool-capable model lookup reads entry bodies before choosing; `execution: "direct"` asks once
 })
@@ -195,6 +193,7 @@ const prompt = compileNarratePrompt({
   card,
   context: { state: step.state, derived: step.derived },
   turns, // folds exchanges and silent `told` steps into `<world_interlude>` in order (or pass `{ role, text }` `history`)
+  budget, // cuts `turns` on the exact same boundary as `memory.retrieve` and deduplicates `recalledHistory`
   interlude: step.narrative,
   told: found.deliveries,
   recalledNotes: found.recalledNotes,
@@ -205,7 +204,7 @@ const prompt = compileNarratePrompt({
 })
 ```
 
-`inMemoryContextPort` and custom `MemoryStorePort` implementations (`readBranch`, `readNotes`, `readNoteBodies`, `commitNotes`) take plain `number` turn IDs and can return synchronously or via Promises (for IndexedDB or your own database). When composing without a session, your host chooses which window of turns to pass: passing `turns` to `compileNarratePrompt` (or `narrate`) folds silent `told` steps into `<world_interlude>` in chronological order, while `history` accepts plain `{ role, text }` chat pairs (pass one or the other).
+`inMemoryContextPort` and custom `MemoryStorePort` implementations (`readBranch`, `readNotes`, `readNoteBodies`, `commitNotes`) take plain `number` turn IDs and can return synchronously or via Promises (for IndexedDB or your own database). Pass the same `budget` to both `memory.retrieve` and `compileNarratePrompt` (or `narrate`) so both cut `turns` on the exact same boundary and deduplicate `recalledHistory`; passing `turns` folds silent `told` steps into `<world_interlude>` in chronological order, while `history` accepts plain `{ role, text }` chat pairs (pass one or the other).
 
 ## Level 3: a whole story
 

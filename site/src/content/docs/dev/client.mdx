@@ -33,7 +33,11 @@ The **Inspector** lists a turn step by step on the left: input, model calls, too
 
 ## Card Workshop
 
-The Workshop has three tabs: one for the card's details, player identity, openings, aliases, the stages a turn runs (`pipeline`), and external `storybook`; one for prompts; and one that lists each top-level state entry, with its display name and recording guidance (`x-label`, `x-prompt`) to edit above its structure and initial value as read-only JSON, beside the card's outputs (`theaters`), where an output that media, a view, a custom schema or a condition relies on keeps its kind, and each output says when it is written (`inputPhase`). A wired condition or a custom schema is likewise shown as read-only JSON where the item is edited. Edits save automatically to the card on the shelf, with no separate draft. Anything the Workshop does not show is left unchanged.
+The Workshop is split into three tabs. Edits save automatically to the card on the shelf with no separate draft, and anything not shown is preserved verbatim:
+
+- **Card & openings**: edit title, summary, default player persona, openings, aliases, turn stage switches (`pipeline`), and external `storybook`.
+- **Prompts**: edit `fiction` and `lore` entries together, with wired conditions shown as read-only JSON in each editor.
+- **State & outputs**: inspect top-level state fields (editing `x-label` and `x-prompt` above read-only structure and initial-value JSON) and manage outputs (`theaters` and their `inputPhase`; outputs referenced by media, views, custom schemas, or conditions keep their kind locked).
 
 ## State, controls and styles
 

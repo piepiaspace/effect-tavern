@@ -1,6 +1,6 @@
 ---
 title: 开发环境
-description: 从源码运行、检查改动，并使用仓库里的示例卡。
+description: 从源码运行、检查改动并编辑双语文档。
 sidebar:
   order: 11
   label: 开发环境
@@ -13,30 +13,13 @@ sidebar:
 ## 启动
 
 ```sh
-vp install
+vp install --frozen-lockfile
 MODEL=fake bun --bun vp run dev
 ```
 
-这会同时启动网页和 API，数据保存在 `.dev/tavern.db`。`MODEL=fake` 使用测试模型，不消耗 Token；去掉它，就会使用你配置的模型。
+这会同时启动网页和 API，数据保存在 `.dev/tavern.db`。`MODEL=fake` 用于零费用验证调用流程与界面；去掉它，就会使用你配置的模型。
 
-新故事库没有卡片，先安装一张示例卡：
-
-```sh
-bun run tavern card install packages/runtime/test/cards/wuxia.yaml
-```
-
-## 示例卡
-
-| 卡片 | 适合用来看 |
-| --- | --- |
-| `banxing` | 没有规则的纯聊天 |
-| `ri` | 状态分段和多个开场 |
-| `wuxia` | 根据正文判定的状态、分层设定和嵌套场景 |
-| `yandao` | 没有玩家角色的世界模拟 |
-| `life-of-pi` | 过场、时间循环和结局 |
-| `ferry` | 状态门控立绘、段后插图、随卡音频与自定义 HUD 视图 |
-
-前四张在 `packages/runtime/test/cards/`，后两张在 `samples/`。
+开发库初始为空，可以直接在制卡工坊新建卡片，或用 `bun run tavern card init my-card` 创建本地测试卡。
 
 ## 检查改动
 

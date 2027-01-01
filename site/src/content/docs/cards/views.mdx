@@ -9,46 +9,26 @@ A view (`Card.views`) is an ordinary web page of HTML, CSS and JavaScript/TypeSc
 
 Text that folds out under a turn and a row of suggested replies need no view: they are [theaters](/cards/), which the tavern draws itself. Use a view when the card needs drawing of its own — a meter, a portrait, a player, a panel, a game.
 
-See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules. The four surfaces (`inline`, `dock`, `stream`, `stage`) decide how much of the tavern reader a card draws; borrowing capabilities or running a story inside an external application of your own is what the [SDK](/reference/sdk/)'s integration levels do. Each surface has an example card to start from: an inline strip ([inline-strip](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/inline-strip.yaml)), a side panel ([status view](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)), a reading flow of the card's own ([letters to a lighthouse](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-letters.yaml)), and a whole-screen game that opens on character creation ([caravan](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-caravan.yaml)).
+See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules. The four surfaces (`inline`, `dock`, `stream`, `stage`) decide how much of the tavern reader a card draws; scripts inside a card view talk to the reader through `window.tavern`, whereas embedding card views or borrowing tavern capabilities inside your own external host uses `@effect-tavern/sdk/frontend` and the [SDK](/reference/sdk/).
 
 ## An example
 
-This view shows how warm the stove is in a 64px strip under the newest turn, and goes grey when the fire is out:
+This minimal view depends on no custom `state`, passes `tavern card check` in any card, shows the current turn number below the latest turn, and syncs light/dark theme:
 
 ```yaml
 views:
-  - id: warmth
-    label: 炉温
-    frame: { height: 64 }
+  - id: turn-badge
+    label: Turn badge
+    frame: { height: 40 }
     css: |
-      :root {
-        --ink: light-dark(#2b2723, #ece6dc);
-        --track: light-dark(#ebe4d8, #36302a);
-        --fire: light-dark(#c4521f, #f08b4c);
-        --ash: light-dark(#9a9189, #77706a);
-        font: 13px/1.5 system-ui, sans-serif;
-        color: var(--ink);
-      }
-      html, body { height: 100%; margin: 0; }
-      body { display: grid; align-content: center; gap: 8px; }
-      .gauge { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
-      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--fire); }
-      [data-band="out"] .fill { background: var(--ash); }
-      p { margin: 0; }
-    html: |
-      <div class="gauge" id="gauge" role="meter" aria-label="炉温">
-        <span class="fill"></span>
-      </div>
-      <p id="label"></p>
+      :root { font: 13px/40px system-ui, sans-serif; color: light-dark(#2b2723, #ece6dc); }
+      body { margin: 0; }
+    html: '<div id="out"></div>'
     script: |
-      const gauge = document.getElementById("gauge")!
-      const label = document.getElementById("label")!
-      const render = (snap: typeof tavern.current) => {
-        document.documentElement.style.colorScheme = snap.theme.scheme
-        const meta = snap.meta["/warmth"]
-        gauge.style.setProperty("--ratio", String(meta?.ratio ?? 0))
-        gauge.dataset.band = meta?.band ?? ""
-        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 10})`
+      const out = document.getElementById("out")!
+      const render = (s: typeof tavern.current) => {
+        document.documentElement.style.colorScheme = s.theme.scheme
+        out.textContent = `Turn ${s.turn?.number ?? 0}`
       }
       render(tavern.current)
       tavern.subscribe(render)
@@ -92,7 +72,7 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.earlier(count)` / `tavern.foldHistory(list, delta)` | Read turns further back than the view holds; fold a `history:delta` into a list of the view's own |
 | `tavern.advance`, `act`, `setField`, `greet`, `swipe`, `reword`, `edit`, `checkout`, `retry`, `demand`, `setNote`, `forgetNote`, `perform` | The story's own commands, the same the HTTP API and the CLI take. Each resolves with the snapshot after it; one sent from a snapshot the story has moved past is refused (`stale-revision`) and the view gets the latest |
 | `tavern.previewAct(type, payload?, options?)` | Run the card's `act` on a copy of the state, nothing written, under the dice the act would roll if done now |
-| `tavern.media(catalog, item?)` | Resolve a portrait (`tavern.media("ri")`) or catalog item (`tavern.media("scenes", "dusk")`) |
+| `tavern.media(catalog, item?)` | Resolve a portrait (`tavern.media("portraits", "calm")`) or catalog item (`tavern.media("scenes", "dusk")`) |
 | `tavern.fill(text \| { text, note })` / `tavern.lightbox(catalog, item)` | Fill the host composer without sending; open a catalog image in the host lightbox |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the reply being written, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a command waits; they reach only the run named by `status.runId` |
 

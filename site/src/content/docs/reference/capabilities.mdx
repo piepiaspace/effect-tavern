@@ -15,13 +15,13 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `world.act`, `world.patch`, `world.holds`, `world.story` | Run an action, check a hand edit without running `normalize`, test a condition or explain where each storybook knot stands. Supply a shelf ID (`card`), a draft ID (`draft`) or the world parts themselves | None |
 | `prompt.narrate`, `prompt.offstage` | Compile the document a stage would send. Narrate takes a whole card. When an off-stage call returns empty `messages`, `skipped` explains why | None |
 | `prompt.agent` | Compile the document one role would read for one of its tasks, from the text you give each slot | None |
-| `lookup` | What the next turn reads: invoked lore, gate offers, recalled notes | Only when there is something to pick |
-| `narrate` | The scene's prose, streamed | Narrate |
-| `polish` | Prose revised where it trips the lexicon, echoes recent scenes or breaks a guard | Only on a hit |
-| `record` | The state a scene leaves, read from established prose or facts | Record |
-| `theater.generate`, `theater.judge` | One side product of a scene; which products a scene has nothing to do with | Record; decision model |
-| `dream` | Notes kept from new turns | Direct |
-| `divert` | Where a storybook goes after a scene | Decision model, for cues only |
+| `lookup` | What the next turn reads: invoked lore, gate offers, recalled notes | Worldkeeper · Lookup (only when there is something to pick) |
+| `narrate` | The scene's prose, streamed | Narrator · Narrate |
+| `polish` | Prose revised where it trips the lexicon, echoes recent scenes or breaks a guard | Narrator · Polish (only on a hit) |
+| `record` | The state a scene leaves, read from established prose or facts | Worldkeeper · Settle |
+| `theater.generate`, `theater.judge` | One side product of a scene; which products a scene has nothing to do with | Worldkeeper · Theater; decision model |
+| `dream` | Chronicle and notes kept from new turns | Worldkeeper · Keep notes |
+| `divert` | Where a storybook goes after a scene | Decision model (for cues only) |
 | `agent.run` | Run one task of a role, by its ID or defined in the call ([in the SDK](/reference/sdk/#run-one-role)). Streams its text and ends in prose, text, JSON or a decision. Conversations, Code Mode and MCP cannot call it | The role's task; decision model for a decision |
 | `docs.search`, `docs.read`, `docs.list` | Search the English internal handbook and card-author guide and read by section | None |
 | `cards.validate` | Check a whole card's schema, rules, initial world, code and lint findings. When logic compiles, `exports` lists its functions. Views never run during validation | None |
@@ -80,7 +80,7 @@ Settings and draft edits address the same snapshot throughout a batch. Select ar
 
 A draft leaves the shelf untouched. Give `cards.draft` a one-line `summary` and either the whole new `card` or an `edit` with `card`, `revision` and `set` (changes at JSON Pointers). Use the returned `draft.id` as `draft` in `prompt.preview` and the world calls. To revise it, pass `edit` with `draft` and `set` to `cards.draft`. The new ID replaces the old one. To withdraw it, pass `draft` to `cards.discard`.
 
-`GET /api/drafts` lists drafts. `GET /api/drafts/<id>` gives one whole, including any changes to a shelved card. `DELETE /api/drafts/<id>` drops an unopened draft. `POST /api/drafts/<id>/open` installs a new card without a receipt under its own ID (or a fresh one if taken) or applies an edit under a receipt if the original card is unchanged. A conversation's drafts go with it. Outside conversations the tavern keeps the newest 32.
+`GET /api/drafts` lists drafts. `GET /api/drafts/<id>` gives one whole, including any changes to a shelved card. `DELETE /api/drafts/<id>` drops an unopened draft. `POST /api/drafts/<id>/open` puts a draft on the shelf: a new card installs without a receipt under its own ID (or a fresh one if taken), while an edit draft runs a three-way merge (`threeWayMerge`) against the original card and leaves an undoable receipt, refusing (`conflict`) only when the original card changed at the same location since. A conversation's drafts go with it. Outside conversations the tavern keeps the newest 32.
 
 ## On the command line
 

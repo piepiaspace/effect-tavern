@@ -1,28 +1,28 @@
 ---
-title: 制卡流程
-description: 创作起点与结构边界、先机制后文字的制作流程、常见错误，以及旧卡重制。
+title: 制作卡片
+description: 创作起点与结构边界、制作与试玩流程、常见错误，以及旧卡重制。
 sidebar:
   order: 5
-  label: 制卡流程
+  label: 制作卡片
   group:
     label: 制卡
 ---
 
-卡片是一份 YAML 或 JSON 文件，不需要模板脚本或正则。条件、数值和触发后的效果都写成数据，由代码执行；但并不是每张卡都需要状态机——大多数卡片只需要写好声音与开场，只有必须兑现的事实和不能提前泄露的秘密才值得动用结构。
+卡片是一份 YAML 或 JSON 文件，不需要模板脚本或正则。条件、数值和触发后的效果都写成数据，由代码执行；但并不是每张卡都需要状态机——你可以只写一个人物和一段开场，也可以按需引入严密的状态、逐层揭开的秘密或自定义界面。
 
-可以从[最小模板](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)开始，也可以运行 `tavern card init my-card`。完整字段见[结构参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/schema.md)。
+可以在「制卡工坊 → 新建卡片」直接开始，也可以运行 `tavern card init my-card` 生成空白模板。完整字段见[结构参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/schema.md)。
 
 ## 我想写什么，从哪里开始
 
 | 我想写什么 | 从哪里开始 |
 | --- | --- |
-| 一个声音鲜明、直接开聊的角色 | `fiction`、`greetings`（[starter.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)） |
-| 关系或姿态随共同经历自然转变，而不是好感度计分板 | `state`（`x-prompt`）、`record`、`when` |
+| 一个声音鲜明、直接开聊的角色 | `fiction`、`greetings` |
+| 关系或姿态随共同经历自然转变 | `state`（`x-prompt`）、`record`、`when` |
 | 在时机成熟前绝不能说漏嘴的秘密 | `lore`（`layers`、`unlock`、`offer`） |
 | 一旦发生就不能靠重写正文悔棋的既定事实 | `logic.act`、`x-authority: logic`、`reword` |
-| 镜头外跨过数年或数里，只把关键变化告诉叙事者 | `pipeline`（`narrate: false`）、`narrative`（`<world_interlude>`）（[interlude.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/interlude.yaml)） |
-| 分幕推进的戏剧结构，每一幕之内自由游玩 | `storybook`、`passages`、`boundary`（[life-of-pi.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/life-of-pi/life-of-pi.yaml)） |
-| 让版面或视听氛围本身成为作品的一部分 | `views`、`media`（[视图与媒体](/zh/cards/views/)、[ferry.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/ferry/ferry.yaml)） |
+| 镜头外跨过数年或数里，只把关键变化告诉叙事者 | `pipeline`（`narrate: false`）、`narrative`（`<world_interlude>`） |
+| 分幕推进的戏剧结构，每一幕之内自由游玩 | `storybook`、`passages`、`boundary` |
+| 让版面或视听氛围本身成为作品的一部分 | `views`、`media`（[视图与媒体](/zh/cards/views/)） |
 
 ## 结构保证什么，什么交给文字
 
@@ -32,17 +32,17 @@ sidebar:
 
 锁住的 `lore` 层不会放进请求里，从源头控制原文何时送达（但若其他设定、历史、纪要或笔记里已留有线索，模型仍可能顺着线索推想）；而一旦某一层送入提示词，角色是守口如瓶还是欲言又止，就取决于你在文本里怎么写他的处境与性格。
 
-## 先机制，后文字
+## 制作与试玩
 
 <Steps>
-  <Step title="先做创作分流，再搭机制">
-    动手前先分清三件事：什么必须成立、什么必须藏住、什么保持自由——只为前两项引入状态或代码。正文先用一句话占位，确定玩家是否扮演角色，再写必要的状态、设定和小剧场。运行 `tavern card check` 直到没有错误，再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
+  <Step title="新建并填入内容">
+    在「制卡工坊 → 新建卡片」直接开始，或运行 `tavern card init my-card` 创建空白卡片。写下人物、开场与所需设定，有规则、状态或小剧场时再按需补上。
   </Step>
-  <Step title="再写文字">
-    机制确定后，再写设定、人物、开场和各层秘密。用 `tavern card view` 查看模型实际读到的内容，重点检查状态变化前后的差别。
+  <Step title="预览与离线校验">
+    用 `tavern card view` 或客户端的「提示词树」查看模型实际读到的内容；带状态或规则的卡片可运行 `tavern card check` 和 `tavern card test` 离线校验，不消耗 Token。
   </Step>
-  <Step title="放上书架">
-    运行 `tavern card install`，然后实际玩几轮。
+  <Step title="放上书架实玩">
+    在工坊点「去游玩」，或运行 `tavern card install` 安装后实际玩几轮，再结合「检查器」微调。
   </Step>
 </Steps>
 
@@ -60,7 +60,7 @@ sidebar:
 | 逐步揭示的设定和背景资料 | `lore` |
 | 给玩家的小剧场和选项 | `theaters` |
 | 章节切换、时间循环和结局 | `passages` |
-| 外挂分幕剧本图 | `storybook` |
+| 分幕剧本图 | `storybook` |
 | 一回合跑哪些阶段，可对整张卡或某一幕设（走地图不写正文，遇首领时写下场面），后台笔记（`dream`）也在其中 | 卡或剧本节点上的 `pipeline` |
 | 语义润色依据的约束、正文里需要润色的套话 | `guard`、`lexicon` |
 | 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
@@ -78,6 +78,7 @@ sidebar:
 | 内容 | `boundary: chapter` | `boundary: reset` |
 | --- | --- | --- |
 | 对话历史（近期原文） | 清空，重新起算 | 清空，重新起算 |
+| 编年史（`Chronicle`） | 保留，继续承接前情 | 清空 |
 | `window` 驻留的设定与近期重复意象（`motifs`） | 清空 | 清空 |
 | `state` 与 `lore` 已解锁层数（`unlock` 水位） | 保留，继续沿完整路径折叠 | 保留，继续沿完整路径折叠 |
 | `permanent` 驻留的设定 | 保留 | 保留 |
@@ -90,7 +91,7 @@ sidebar:
 
 例如，`pipeline: { narrate: false }` 允许这一轮只推进机制。是否调用工具取决于[角色设置](/zh/play/models/)和模型能力。要让主笔查阅设定，在主笔的「内置工具」里打开「叙事工具」。查阅不会推进披露进度。
 
-计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
+计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。由结构化 `action` 推动的静默步进在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），也可以用 `tavern card test my-card.yaml my-card.scenario.yaml` 离线验证完整流程。
 
 ## 常见错误
 

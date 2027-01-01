@@ -1,6 +1,6 @@
 ---
 title: Development Setup
-description: Run from source, check your changes, and use the example cards in the repository.
+description: Run from source, check your changes, and edit the bilingual docs.
 sidebar:
   order: 11
   label: Development Setup
@@ -13,30 +13,13 @@ You need Bun `>= 1.5.0` and Vite+ (`vp`).
 ## Start
 
 ```sh
-vp install
+vp install --frozen-lockfile
 MODEL=fake bun --bun vp run dev
 ```
 
-This starts the page and API together, with data in `.dev/tavern.db`. `MODEL=fake` uses a test model and spends no tokens. Leave it out to use the models you have set up.
+This starts the page and API together, with data in `.dev/tavern.db`. `MODEL=fake` verifies request flows and the interface at zero token cost; leave it out to use the models you have configured.
 
-A new library has no cards, so install an example first:
-
-```sh
-bun run tavern card install packages/runtime/test/cards/wuxia.yaml
-```
-
-## Example cards
-
-| Card | What to look at |
-| --- | --- |
-| `banxing` | Pure chat with no rules |
-| `ri` | State bands and several openings |
-| `wuxia` | State judged from the prose, layered lore and a nested scene |
-| `yandao` | A world simulation without a player character |
-| `life-of-pi` | Passages, a time loop and an ending |
-| `ferry` | State-gated portraits, inline illustrations, bundled audio and a custom HUD view |
-
-The first four are in `packages/runtime/test/cards/` and the last two are in `samples/`.
+The development library starts empty. Create a card in Card workshop, or run `bun run tavern card init my-card` to create a local test card.
 
 ## Check your changes
 
