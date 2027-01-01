@@ -454,14 +454,23 @@ export function act(state, action, env) {
         action: create,
         replies: narrate,
         expect: {
-          state: { "/hero": { name: "甲", legs: 2 } },
+          state: { "/hero": { name: "甲", legs: 2 }, "/road/at": 0, "/road/day": 1 },
           events: ["出发"],
           proseStatus: "generated",
           over: false,
         },
       },
-      { action: { type: "travel" }, text: "我数着步子走。", replies: narrate },
-      { action: { type: "rest" }, replies: narrate, expect: { over: false } },
+      {
+        action: { type: "travel" },
+        text: "我数着步子走。",
+        replies: narrate,
+        expect: { state: { "/road/at": 1, "/road/day": 2 }, over: false },
+      },
+      {
+        action: { type: "rest" },
+        replies: narrate,
+        expect: { state: { "/road/at": 1, "/road/day": 3 }, over: false },
+      },
     ],
   }
   const { session, results, notes } = await playScenario(card, plays)
@@ -474,6 +483,21 @@ export function act(state, action, env) {
     results.map((r) => r.state),
     "and the same one every run",
   )
+  await playScenario(card, {
+    steps: [
+      ...plays.steps,
+      {
+        action: { type: "travel" },
+        replies: narrate,
+        expect: { state: { "/road/at": 2, "/road/day": 4 }, over: false },
+      },
+      {
+        action: { type: "travel" },
+        replies: narrate,
+        expect: { state: { "/road/at": 3, "/road/day": 5 }, over: true },
+      },
+    ],
+  })
 
   // tavern.previewAct("create", …) on the empty story runs the act on the starting state under the seed the first
   // turn draws (the world door's: the next node, its first act): the same state the advance committed

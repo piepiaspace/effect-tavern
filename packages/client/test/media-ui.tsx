@@ -52,8 +52,6 @@ type ScriptedTurnPlan = {
   prose?: string
   gate?: { open: boolean; side: "近侧" | "中间" | "远侧" }
   cg?: { afterParagraph: number; id: string }[]
-  tide?: "rise" | "hold" | "ebb"
-  sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
   holdRecord?: boolean | "settlement"

@@ -2,13 +2,14 @@ import { test } from "vite-plus/test"
 // A card's own files through the shelf and its anchor (#265 over #238): installed from a .zip, kept across workshop
 // saves, put back by a revert, trimmed by a pin, and gone with the card — pointers and pool bytes in step throughout.
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { packCardZip, textSource, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
-import { media as mediaCard, mediaDir, writeMedia } from "../../runtime/test/cards/media.ts"
+import { printCard } from "@effect-tavern/runtime/support/yaml.ts"
+import { dock as dockCard, media as mediaCard, mediaDir, writeMedia } from "../../runtime/test/cards/media.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
@@ -260,38 +261,71 @@ test("in-flight lease keeps a shared blob alive across concurrent remove + insta
 test("a card folder installs, serves its MP3s with 206 ranges, and comes back whole from the .zip export", async () => {
   const { data, media, lib } = setup()
   const wire = app(handle(lib), { media, bind: "127.0.0.1", hosts: [], lang: "en" })
+  const expectedImages = [
+    "figure/base.webp",
+    "figure/high.webp",
+    "figure/rain.webp",
+    "scene/base.webp",
+    "scene/high.webp",
+    "scene/rain.webp",
+  ]
+  const expectedAudio = ["audio/clear.mp3", "audio/rain.mp3"]
+  const expectedAll = [...expectedImages, ...expectedAudio]
+  assert.deepEqual([...bundleAssetPaths(mediaCard.catalogs)].sort(), [...expectedAll].sort())
+
   const dir = mkdtempSync(join(tmpdir(), "media-card-"))
+  const dockDir = mkdtempSync(join(tmpdir(), "dock-card-"))
   try {
     writeMedia(dir)
     await lib.cards.installFrom(dirSource(dir), { via: "file" })
+    // Also exercise a two-level nested disk baseUrl ("dock/audio/morning.mp3") through install, 206 range, and .zip export.
+    mkdirSync(join(dockDir, "dock", "audio"), { recursive: true })
+    cpSync(join(mediaDir, "audio", "clear.mp3"), join(dockDir, "dock", "audio", "morning.mp3"))
+    writeFileSync(join(dockDir, "card.yaml"), printCard(dockCard))
+    await lib.cards.installFrom(dirSource(dockDir), { via: "file" })
   } finally {
     rmSync(dir, { recursive: true, force: true })
+    rmSync(dockDir, { recursive: true, force: true })
   }
-  const named = bundleAssetPaths(mediaCard.catalogs)
-  assert.equal(data.media.of(mediaCard.id).length, named.length)
+  assert.equal(data.media.of(mediaCard.id).length, expectedAll.length)
   const assets = data.viewRows({ cardId: mediaCard.id, held: [] }).assets!
   const exported = await wire(new Request(`http://localhost/api/cards/${mediaCard.id}/export`))
   assert.equal(exported.status, 200)
   const exportedZip = zipSource(new Uint8Array(await exported.arrayBuffer()))
 
-  for (const rel of named) {
+  for (const rel of expectedAll) {
     const disk = new Uint8Array(readFileSync(join(mediaDir, rel)))
     assert.deepEqual(await exportedZip.readAsset(rel), disk, rel)
-    if (!rel.endsWith(".mp3")) continue
-    const url = assets[rel]
-    assert.match(url, /^\/__media\/[0-9a-f]{64}\.mp3$/)
+  }
 
+  const checkMp3Range = async (url: string, disk: Uint8Array, label: string) => {
+    assert.match(url, /^\/__media\/[0-9a-f]{64}\.mp3$/, label)
     const full = await wire(new Request(`http://localhost${url}`))
-    assert.equal(full.status, 200)
-    assert.equal(full.headers.get("content-type"), "audio/mpeg")
-    assert.equal(full.headers.get("accept-ranges"), "bytes")
-    assert.deepEqual(new Uint8Array(await full.arrayBuffer()), disk)
+    assert.equal(full.status, 200, label)
+    assert.equal(full.headers.get("content-type"), "audio/mpeg", label)
+    assert.equal(full.headers.get("accept-ranges"), "bytes", label)
+    assert.deepEqual(new Uint8Array(await full.arrayBuffer()), disk, label)
 
     // a range is a part of the file, not the whole of it
-    assert.ok(disk.byteLength >= 2048, rel)
+    assert.ok(disk.byteLength >= 2048, label)
     const partial = await wire(new Request(`http://localhost${url}`, { headers: { Range: "bytes=0-1023" } }))
-    assert.equal(partial.status, 206)
-    assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${disk.byteLength}`)
-    assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), disk.subarray(0, 1024))
+    assert.equal(partial.status, 206, label)
+    assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${disk.byteLength}`, label)
+    assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), disk.subarray(0, 1024), label)
   }
+
+  for (const rel of expectedAudio) {
+    const disk = new Uint8Array(readFileSync(join(mediaDir, rel)))
+    await checkMp3Range(assets[rel], disk, rel)
+  }
+
+  const dockAssets = data.viewRows({ cardId: dockCard.id, held: [] }).assets!
+  const dockMp3 = new Uint8Array(readFileSync(join(mediaDir, "audio", "clear.mp3")))
+  await checkMp3Range(dockAssets["dock/audio/morning.mp3"], dockMp3, "dock/audio/morning.mp3")
+  const dockExported = await wire(new Request(`http://localhost/api/cards/${dockCard.id}/export`))
+  assert.equal(dockExported.status, 200)
+  assert.deepEqual(
+    await zipSource(new Uint8Array(await dockExported.arrayBuffer())).readAsset("dock/audio/morning.mp3"),
+    dockMp3,
+  )
 })

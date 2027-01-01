@@ -689,8 +689,6 @@ type ScriptedTurnPlan = {
   prose?: string
   gate?: { open: boolean; side: "近侧" | "中间" | "远侧" }
   cg?: { afterParagraph: number; id: string }[]
-  tide?: "rise" | "hold" | "ebb"
-  sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
   /** The narration's call fails, saying this. */
@@ -821,8 +819,6 @@ function createMediaUiHost(): FixtureHost {
       if (!plan) return defaultAnswer(doc)
       const statePatch: Record<string, unknown> = {
         ...(plan.canned?.state as Record<string, unknown> | undefined),
-        ...(plan.tide !== undefined && { 水位: plan.tide }),
-        ...(plan.sky !== undefined && { 天色: plan.sky }),
         ...(plan.gate !== undefined && { gate: plan.gate }),
       }
       const canned: Record<string, unknown> = {

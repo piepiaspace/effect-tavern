@@ -176,6 +176,16 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(await done("budget", "none"), "ceiling\tnone (install)\n")
     assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
+    // `card init` writes a blank card that checks, previews, smoke-tests, installs, and removes cleanly.
+    await done("card", "init", "blank")
+    await done("card", "check", "blank.yaml")
+    await done("card", "view", "blank.yaml")
+    await done("card", "test", "blank.yaml")
+    assert.deepEqual(JSON.parse(await done("card", "install", "blank.yaml", "--json")), {
+      id: "blank",
+      installed: true,
+    })
+    assert.deepEqual(JSON.parse(await done("card", "remove", "blank", "--json")), { id: "blank", removed: true })
     // refused or failed: exit 1
     writeFileSync(join(inProcess, "bad.yaml"), "id: bad\n")
     const refused = await run(["card", "install", "bad.yaml"])

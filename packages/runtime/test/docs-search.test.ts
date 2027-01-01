@@ -69,11 +69,15 @@ describe("ranking", () => {
       expect(ranked(PAGES, query)).toEqual(ranked(bare, query))
   })
 
-  it.effect("reads skill/card-author in a single docs.read page (nextOffset === undefined)", () =>
+  it.effect("reads skill/card-author in a single docs.read page and resolves every internal skill link", () =>
     Effect.gen(function* () {
       const page = yield* docsReadOp.run({ id: "skill/card-author" }, { surface: "http", ports: {} })
       expect(page.nextOffset).toBeUndefined()
       expect(page.text).toContain("skill/card-author/prose-craft")
+      const targets = PAGES.filter((x) => x.id.startsWith("skill/")).flatMap((p) =>
+        p.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\(((?:skill|handbook)\/[^)\s]+)\)/g), (m) => m[1])),
+      )
+      yield* Effect.forEach(targets, (id) => docsReadOp.run({ id }, { surface: "http", ports: {} }))
     }),
   )
 

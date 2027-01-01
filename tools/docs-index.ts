@@ -75,9 +75,9 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
   const skill = async (file: string) => {
     const id = skillId(file)
     const { body, title, description } = frontmatter(await readFile(join(root, SKILL, file), "utf8"))
-    const linked = body.replace(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g, (link, path: string) => {
+    const linked = body.replace(/\]\(([^)#]+\.md)(#[^)]*)?\)/g, (link, path: string, anchor = "") => {
       const target = posix.join(posix.dirname(file), path)
-      return target.startsWith("references/") ? `](${skillId(target)})` : link
+      return target === "SKILL.md" || target.startsWith("references/") ? `](${skillId(target)}${anchor})` : link
     })
     const pageTitle = title ?? /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? id
     pages.push({

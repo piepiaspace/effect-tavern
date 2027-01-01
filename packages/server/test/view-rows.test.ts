@@ -91,7 +91,10 @@ test("viewRows names exactly the candidates, and the view over them is the view 
   const data = open(":memory:")
   const lib = library({ data })
   for (const card of [full, bare]) lib.cards.install(card, { via: "file" })
-  lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
+  lib.cards.install(
+    { ...chat, id: CardId.make("chat"), persona: { name: "旅人", text: "你是旅人。" } },
+    { via: "file" },
+  )
   lib.packs.put({ id: kit, name: "Kit", entries: [{ id: "k", text: "KIT" }] })
   lib.packs.put({ id: tide, name: "Tide", entries: [{ id: "t", text: "TIDE" }] })
   lib.personas.put({ id: monk, name: "行脚僧", text: "你是路过的行脚僧。" })

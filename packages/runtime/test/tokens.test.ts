@@ -22,3 +22,30 @@ test("the estimate stays close to the real token counts", () => {
   }
   assert.equal(tokens(""), 0)
 })
+
+test("CJK ideographs, extensions, symbols and fullwidth forms weigh 1.25 each; other code points weigh 0.3", () => {
+  // 20 copies of one code point weigh an exact integer: 25 for CJK (1.25 * 20), 6 for other (0.3 * 20).
+  for (const cjk of [
+    "字",
+    "㐀",
+    "豈",
+    "⺀",
+    "康",
+    "「",
+    "」",
+    "、",
+    "。",
+    "　",
+    "，",
+    "！",
+    "？",
+    "Ａ",
+    "𠮷",
+    "\u{30000}",
+  ])
+    assert.equal(tokens(cjk.repeat(20)), 25, `CJK U+${cjk.codePointAt(0)!.toString(16)}`)
+  for (const other of ["a", " ", "\n", "—", "“", "”", "あ", "ア", "한", "😀"])
+    assert.equal(tokens(other.repeat(20)), 6, `other U+${other.codePointAt(0)!.toString(16)}`)
+  // Mixed string: 4 CJK (4 * 25 = 100) + 5 non-CJK incl. surrogate emoji (5 * 6 = 30) = 130 / 20 = 6.5 -> 7
+  assert.equal(tokens("「𠮷！」a\n😀한 "), 7)
+})

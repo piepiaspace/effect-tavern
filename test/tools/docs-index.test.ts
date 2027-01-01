@@ -42,16 +42,35 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
       for (const [, id] of section.text.matchAll(/`((?:handbook|skill)\/[^\s`]+)`/g))
         assert.ok(ids.includes(id), `${page.id} refers to missing page ${id}`)
   const author = pages.find((p) => p.id === "skill/card-author")!
-  const links = author.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\((skill\/[^)]+)\)/g), (m) => m[1]))
+  const rootLinks = new Set(
+    author.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\((skill\/[^)]+)\)/g), (m) => m[1])),
+  )
   for (const ref of [
     "skill/card-author/prose-craft",
     "skill/card-author/schema",
     "skill/card-author/views",
     "skill/card-author/workshop-and-testing",
   ]) {
-    assert.ok(links.includes(ref), `SKILL.md should link to ${ref}`)
+    assert.ok(rootLinks.has(ref), `SKILL.md should link to ${ref}`)
   }
-  for (const link of links) assert.ok(ids.includes(link), link)
+  // Every markdown link across all skill pages was rewritten to a resolvable page id (including any #anchor).
+  for (const page of pages.filter((p) => p.id.startsWith("skill/"))) {
+    for (const section of page.sections) {
+      for (const [, target] of section.text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        assert.doesNotMatch(target, /\.md(?:#|$)/, `${page.id} left an unrewritten markdown link: ${target}`)
+        if (/^(?:skill|handbook)\//.test(target)) {
+          const [pageId, anchor] = target.split("#")
+          const dest = pages.find((p) => p.id === pageId)
+          assert.ok(dest, `${page.id} links to missing page ${target}`)
+          if (anchor !== undefined)
+            assert.ok(
+              dest.sections.some((s) => s.anchor === anchor),
+              `${page.id} links to missing section ${target}`,
+            )
+        }
+      }
+    }
+  }
   const skillWhole = author.sections.map((s) => (s.anchor ? `## ${s.heading}\n\n${s.text}` : s.text)).join("\n\n")
   assert.ok(skillWhole.length <= 12_000, `skill/card-author is ${skillWhole.length} chars (> 12_000 READ_CHARS)`)
   for (const p of pages)
