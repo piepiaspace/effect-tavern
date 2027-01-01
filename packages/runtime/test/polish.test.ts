@@ -10,7 +10,7 @@ import type { Card } from "../src/card.ts"
 import { PackId } from "../src/ids.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { defaultAnswer, readStage, safetyBlocked } from "../support/script.ts"
-import { chat } from "./cards/index.ts"
+import { chat, full } from "./cards/index.ts"
 import { fieldLexicon } from "../src/lint.ts"
 import { compileState, pointerToTokens } from "../src/state.ts"
 import {
@@ -37,10 +37,8 @@ import {
   polishTailQuestions,
   polishTailTargets,
 } from "../src/decision.ts"
-import { readCard } from "../support/author.ts"
 import { planPolish, polishOp } from "../src/capabilities/polish.ts"
 import { routed } from "../src/capabilities/router.ts"
-import { cardNames, loadCard } from "./cards/index.ts"
 
 const spans = (t: string) => sentences(t).map(([a, b]) => t.slice(a, b))
 test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closing quote after a terminator", async () => {
@@ -182,17 +180,10 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     assert.equal(hugeHits.length, 1)
     assert.equal(hugeHits[0].hits.length, 250_000)
   }
-  // The corpus (#254): what scan finds in real prose (the four fixture cards, the two samples) and in prose written to
-  // trip it, under a slop lexicon (wildcards, `max`, an apostrophe) and each card's field-in-prose lexicon as lint builds
-  // it, is pinned in polish-corpus.json, so a change to how scan works cannot change what it finds. A line is
+  // The corpus (#254): what scan finds in paragraphs as a turn runs them and in prose written to trip it, under a slop
+  // lexicon (wildcards, `max`, an apostrophe) and a card's field-in-prose lexicon as lint builds it, is pinned in polish-corpus.json, so a change to how scan works cannot change what it finds. A line is
   // `<text>:<start>-<end> <hits> # <hints>`. `GOLDEN_WRITE=1 bun run test polish` writes the file anew.
   {
-    const prose = (card: Card) => [
-      ...(card.persona?.text ? [card.persona.text] : []),
-      ...card.fiction.flatMap((f) => (f.text ? [f.text] : [])),
-      ...card.lore.flatMap((e) => [...(e.layers ?? [e.text!]), ...(e.sections ?? []).map((x) => x.text)]),
-      ...[...card.greetings, ...(card.passages ?? [])].flatMap((g) => [g.text ?? "", g.note ?? ""]).filter(Boolean),
-    ]
     const fieldsOf = (card: Card) =>
       fieldLexicon(
         compileState(card.state)
@@ -253,27 +244,32 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
       "你说：「我有3点体力，你超过他2倍」。你有3点体力。他说：「你大于3」，他超过你。「5个你」，7他。",
       "「他说：「她说：「这是第三层像刀」」」".repeat(30) + "他的指节发白，不是你，而是我。「没关上",
     ]
-    const cards: [string, Card][] = [
-      ...(await Promise.all(cardNames.map(async (n): Promise<[string, Card]> => [n, await loadCard(n)]))),
-      ...(await Promise.all(
-        ["ferry", "life-of-pi"].map(async (n): Promise<[string, Card]> => [
-          n,
-          await readCard(new URL(`../../../samples/${n}/${n}.yaml`, import.meta.url)),
-        ]),
-      )),
+    // passages long enough for the floor and the `max` counts to bite: paragraphs of several sentences, narration and
+    // speech by turns, a hit in the middle of a long sentence and one across a comma, and a text with nothing to find
+    const passages = [
+      [
+        "门外的雨下得很大，屋檐的水顺着旧的木柱往下淌，台阶上的青苔被冲得发亮。他放下手里的灯，看了看窗外的天色，没有说话。",
+        "桌上的茶凉了。她的手搭在杯沿上，杯里的水面映着灯的影子，影子随着风的起落晃动，又慢慢停住。",
+        "「你的伞呢？」她问。「路上的人都走了，只有你的脚步声还在巷子里。」他摇了摇头，把湿的外衣挂在门后的钉子上。",
+        "他夸奖了她的手艺，又说起镇上的事：桥头的铺子关了，码头的船也少了，河边的人家都把门板上得早。",
+        "屋里的炉火渐渐小了，墙上的钟走得很慢。她起身添了一块柴，火光照亮了她的侧脸和墙角的旧箱子，箱子上的铜锁还是去年的那一把。",
+        "「明天的船还开吗？」他问。她没有回答，只是看着窗纸上的水痕，那双带着倦意的眼，像在等另一个人的脚步。",
+      ].join("\n\n"),
+      `他们沿着河走了很久。${"天色一点点暗下去，对岸的灯一盏一盏亮起来。".repeat(12)}这不是偶然，而是早就说好的事。走到桥头时，他的指节因为攥得太久而发白，她却仿佛什么也没看见，仿佛那只手从来不在那里。\n\n${"风从水面上吹过来，带着一点潮气。".repeat(8)}空气似乎在这一刻凝固了，他深吸一口气，嘴角微微勾起。`,
+      "第一段像风，像雨，像雾。\n第二段像雪。\n\n第三段没有比喻。第四句像灯。".repeat(6),
+      "灯灭了。有人在门外站了一会儿，又走了。桌上留着一张纸条，字迹很淡。",
+      "他的体力是40点，hp为40；你的疑心有3分，bond上升到8。「hp只剩10」，他说。place是3，present。他加了5点，你减了2点。",
     ]
     const cases: [string, string[], Rule[], number][] = [
-      ...cards.flatMap(([n, card]): [string, string[], Rule[], number][] => [
-        [`${n} slop`, prose(card), slop, 0],
-        [`${n} slop floor`, prose(card), slop, FLOOR], // as the polish stage scans a turn
-        [`${n} fields`, prose(card), fieldsOf(card), 0],
-        [`${n} fields 他 你`, prose(card), 他你, 0],
-      ]),
+      ["passages slop", passages, slop, 0],
+      ["passages slop floor", passages, slop, FLOOR], // as the polish stage scans a turn
+      ["passages fields", passages, fieldsOf(full), 0],
+      ["passages fields 他 你", passages, 他你, 0],
       ["tricky slop", tricky, slop, 0],
       ["dialogue slop", dialogue, slop, 0],
       ["dialogue slop floor", dialogue, slop, FLOOR],
       ["dialogue fields 他 你", dialogue, 他你, 0],
-      ["tricky fields", tricky, fieldsOf(cards[0][1]), 0],
+      ["tricky fields", tricky, fieldsOf(full), 0],
       ["tricky fields 他 你", tricky, 他你, 0],
     ]
     const found = Object.fromEntries(

@@ -154,8 +154,8 @@ it.effect("a run stopped before its node is written writes nothing", () =>
   }),
 )
 
-/** The wuxia card, its lore offered on every turn: each turn looks it up before it narrates. */
-const looked: Card = { ...full, lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)) }
+/** `full`, its lore offered on every turn: each turn looks it up before it narrates. */
+const looked: Card = { ...full, lore: full.lore.map((e) => (e.id === "secret" ? { ...e, offer: { all: [] } } : e)) }
 /** A model held at its lookup until `open`; the narration fails while `failing`. */
 const heldAtLookup = () => {
   const entered = Promise.withResolvers<void>()

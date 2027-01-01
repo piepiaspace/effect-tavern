@@ -3,12 +3,9 @@ import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The card page's chips and opening previews on the fixture cards' shapes: a fiction label is not a chip, a hidden
 // field is not a state.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import { parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { full } from "../../runtime/test/cards/index.ts"
+import { media as mediaCard } from "../../runtime/test/cards/media.ts"
 import { admitsOpening, chips, lead } from "../src/manifest.ts"
 import { activeStoryMatchesCard } from "../src/card-view.ts"
 import { galleryReadsEvent, resolveGallery } from "../src/media.ts"
@@ -75,21 +72,19 @@ test("an opening is found by its title and its prose, and previews the prose's s
   assert.ok(lead("长长的一段。\n\n".repeat(500)).length < 300)
 })
 
-test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard", () => {
-  // Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard (`activeStoryMatchesCard`) + `{ event }` check
-  const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
-  const ferryCard = validateCard(parseCard(ferryYaml)).card!
-  const { meta: ferryMeta, ...ferryProj } = cardView(ferryCard)
-  const ferryView: CardView = {
-    ...ferryMeta,
-    ...ferryProj,
-    assets: assetsOf(ferryCard.catalogs),
-    local: { id: "local", name: "渡口", card: CardId.make("ferry") },
+test("Card gallery derivations on a card with gated pictures + story-match guard", () => {
+  // Card gallery derivations + story-match guard (`activeStoryMatchesCard`) + `{ event }` check
+  const { meta: mediaMeta, ...mediaProj } = cardView(mediaCard)
+  const mediaView: CardView = {
+    ...mediaMeta,
+    ...mediaProj,
+    assets: assetsOf(mediaCard.catalogs),
+    local: { id: "local", name: "媒体测试卡", card: CardId.make("media") },
     origin: { via: "file" },
     choices: makeChoices(),
     own: { names: {}, theaters: [] },
   }
-  assert.equal(galleryReadsEvent(ferryView), false)
+  assert.equal(galleryReadsEvent(mediaView), false)
   assert.equal(
     galleryReadsEvent(
       view({
@@ -98,31 +93,31 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
           {
             id: "cg",
             baseUrl: "https://media.tavern.example/cg",
-            items: [{ id: "bell", when: { event: "渡船:解缆" }, variants: ["bell.webp"] }],
+            items: [{ id: "bell", when: { event: "gate:open" }, variants: ["bell.webp"] }],
           },
         ],
       }),
     ),
     true,
   )
-  const staticFerry = resolveGallery(ferryView)
+  const staticGallery = resolveGallery(mediaView)
   assert.deepEqual(
-    [staticFerry.unlockedCount, staticFerry.revealedCount, staticFerry.totalCount, staticFerry.hasGated],
+    [staticGallery.unlockedCount, staticGallery.revealedCount, staticGallery.totalCount, staticGallery.hasGated],
     [2, 2, 6, true],
   )
   assert.deepEqual(
-    staticFerry.catalogs.map((c) => c.id),
-    ["crossings", "ferryman"],
+    staticGallery.catalogs.map((c) => c.id),
+    ["scenes", "figure"],
   )
   assert.equal(
-    staticFerry.items.every((item) => (item.masked ? item.url === undefined : !!item.url?.startsWith("/__media/"))),
+    staticGallery.items.every((item) => (item.masked ? item.url === undefined : !!item.url?.startsWith("/__media/"))),
     true,
   )
-  const runningFerryLib = { current: StoryId.make(1), stories: [storyRow(1, "ferry"), storyRow(2, "other")] }
-  assert.equal(activeStoryMatchesCard("ferry", runningFerryLib), true)
-  // Shelf card browse over an open story of another card must NOT match (`other` browsed while `ferry` story 1 is open)
-  assert.equal(activeStoryMatchesCard("other", runningFerryLib), false)
-  assert.equal(activeStoryMatchesCard("ferry", { current: null, stories: runningFerryLib.stories }), false)
+  const runningLib = { current: StoryId.make(1), stories: [storyRow(1, "media"), storyRow(2, "other")] }
+  assert.equal(activeStoryMatchesCard("media", runningLib), true)
+  // Shelf card browse over an open story of another card must NOT match (`other` browsed while `media` story 1 is open)
+  assert.equal(activeStoryMatchesCard("other", runningLib), false)
+  assert.equal(activeStoryMatchesCard("media", { current: null, stories: runningLib.stories }), false)
 })
 
 const storyRow = (id: number, cardId: string): StoryRow =>

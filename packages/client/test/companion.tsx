@@ -32,7 +32,7 @@ import { pngOf } from "./png.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const FERRY = CardId.make("ferry")
+const MEDIA = CardId.make("media")
 const RELAYED = { provider: ProviderId.make("relay"), model: ModelId.make("ferryman") }
 const one = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)
 const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector)
@@ -145,13 +145,13 @@ runBrowserFixture(async ({ check, post }) => {
   }
   /** A story whose first turn the upstream turned down with `refuse`. */
   const begun = async (refuse: number) => {
-    const { current } = JSON.parse(await send("/stories", JSON.stringify({ card: FERRY }))) as { current: StoryId }
+    const { current } = JSON.parse(await send("/stories", JSON.stringify({ card: MEDIA }))) as { current: StoryId }
     await send("/", JSON.stringify({ kind: "greet" }), current)
     await script({ refuse })
     await send("/", JSON.stringify({ kind: "advance", input: { text: "上船。" } }), current)
     return current
   }
-  await send("/cards", await (await post("/__fixture/ferry.zip")).arrayBuffer())
+  await send("/cards", await (await post("/__fixture/media.zip")).arrayBuffer())
   await send("/cards", JSON.stringify(LAMP))
   const stumbled = await begun(400)
   const story = await begun(401)
@@ -159,7 +159,7 @@ runBrowserFixture(async ({ check, post }) => {
   globalThis.fetch = tracked((to, init) => {
     const path = (typeof to === "string" ? to : to instanceof URL ? to.pathname : to.url).split("?")[0]
     if (init?.method && init.method !== "GET") writes.push(`${init.method} ${path}`)
-    if (refuseCard && init?.method === "PUT" && path.endsWith("/cards/ferry/whole")) {
+    if (refuseCard && init?.method === "PUT" && path.endsWith("/cards/media/whole")) {
       refused++
       return Promise.resolve(Response.json({ message: "storage busy" }, { status: 503 }))
     }
@@ -436,7 +436,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
 
   // ── beside the workshop: a card of its own next to the workshop's, the card there named in its box
-  await editCard(FERRY)
+  await editCard(MEDIA)
   await quiet()
   const place = () => one("#chat-page")!
   const key = () => one<HTMLButtonElement>('[aria-controls="chat-page"]')!
@@ -461,7 +461,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   const about = () => [...all(".chat-composer .tray .chip.ref")].map((el) => el.textContent.trim()).join()
   check(
-    one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" && about().endsWith("渡口"),
+    one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" && about().endsWith("媒体测试卡"),
     `opened, the talk has the card in its box and no words: ${about()}`,
   )
   const doors = [...all(".workshop-page button")].filter((b) => (b.ariaLabel ?? b.textContent).includes("助手"))
@@ -564,7 +564,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(await rested(), "and ends its turn")
   await quiet()
   const after = writes.slice(from)
-  const [saved, sent] = ["/cards/ferry", "/commands"].map((part) => after.findIndex((w) => w.includes(part)))
+  const [saved, sent] = ["/cards/media", "/commands"].map((part) => after.findIndex((w) => w.includes(part)))
   check(saved >= 0 && saved < sent, `the card is saved before the line goes: ${after.join(", ")}`)
   keyed(t("chat.openDraft"), ".chat-draft")!.click()
   check(
@@ -666,7 +666,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
 
   // ── beside the workshop another conversation is picked, or a new one begun, and the card stays where it is
-  await editCard(FERRY)
+  await editCard(MEDIA)
   await quiet()
   if (key().ariaExpanded !== "true") {
     key().click()
@@ -742,7 +742,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(await until(() => tab().page === "chat"), "the draft takes the whole stage")
   await quiet()
   check(
-    writes.slice(before).some((w) => w.includes("/cards/ferry")),
+    writes.slice(before).some((w) => w.includes("/cards/media")),
     `the card is saved on the way: ${writes.slice(before).join(", ")}`,
   )
   const settings = registry.get(draftSettings)[draftKeyOf(tab())]
@@ -763,7 +763,7 @@ runBrowserFixture(async ({ check, post }) => {
     !keyed(t("workshop.expandCompanion")) && !keyed(t("workshop.companionChats")),
     "on the whole stage it has neither key",
   )
-  await editCard(FERRY)
+  await editCard(MEDIA)
   await quiet()
   check(!place().inert && lineBox().value === "写到一半的话", "back in the workshop it goes along again")
   await list()
@@ -787,7 +787,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(place().dataset.place === "stage" && seen() && strip().length === tabCount, "in the same tab, in sight")
 
   // ── on a narrow screen the list opens over the drawer, which stays when one is picked
-  await editCard(FERRY)
+  await editCard(MEDIA)
   await input({ kind: "size", width: 390, height: 800 })
   await until(() => place().dataset.place === "drawer")
   await quiet()

@@ -13,7 +13,7 @@ import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import assert from "node:assert/strict"
-import { chat, loadCard } from "../../runtime/test/cards/index.ts"
+import { bare, chat, full } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
 import { InvalidRequest, NoStory, Refused } from "../src/errors.ts"
 import { library } from "../src/library.ts"
@@ -90,7 +90,7 @@ const sorted = (rows: readonly { id: string }[]) => rows.map((r) => r.id).sort()
 test("viewRows names exactly the candidates, and the view over them is the view read row by row", async () => {
   const data = open(":memory:")
   const lib = library({ data })
-  for (const name of ["wuxia", "yandao", "banxing"]) lib.cards.install(await loadCard(name), { via: "file" })
+  for (const card of [full, bare]) lib.cards.install(card, { via: "file" })
   lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
   lib.packs.put({ id: kit, name: "Kit", entries: [{ id: "k", text: "KIT" }] })
   lib.packs.put({ id: tide, name: "Tide", entries: [{ id: "t", text: "TIDE" }] })

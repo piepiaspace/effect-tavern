@@ -30,11 +30,11 @@ const fixture = createBrowserFixture()
 const { failures, check } = fixture
 const agent = createAgent({ allow: () => true })
 
-const FERRY = CardId.make("ferry")
+const MEDIA = CardId.make("media")
 const OTHER = CardId.make("other")
 const asset: Card = {
-  id: FERRY,
-  title: "渡口",
+  id: MEDIA,
+  title: "媒体测试卡",
   fiction: [],
   greetings: [],
   guard: [],
@@ -73,7 +73,7 @@ const pack: Pack = {
 }
 let story: StoryRow = makeStoryRow({
   id: StoryId.make(10),
-  card: FERRY,
+  card: MEDIA,
   title: "第一夜",
   choices: defaultStoryChoices(asset, pack, null),
   updated: 0,
@@ -98,7 +98,7 @@ registry.set(packs, [pack])
 registry.set(card, played())
 registry.set(log, L.of(timeline) as never)
 registry.set(tabs, {
-  list: [{ chat: null, id: 1, story: story.id, card: FERRY, page: "reader", under: [] }],
+  list: [{ chat: null, id: 1, story: story.id, card: MEDIA, page: "reader", under: [] }],
   active: 1,
 })
 
@@ -117,7 +117,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({ story })
   }
   if (path === "/card") return Response.json(played())
-  if (path === "/cards/ferry") return Response.json(servedCard(asset, { pack }))
+  if (path === "/cards/media") return Response.json(servedCard(asset, { pack }))
   if (path === "/cards/other") return Response.json(servedCard(otherAsset))
   if (path === "/cards") return Response.json(shelf())
   if (path === "/packs") return Response.json([pack])
@@ -222,7 +222,7 @@ const run = async () => {
     await until(() => registry.get(page) === "card" && registry.get(card)?.id === OTHER)
     await quiet()
     check(registry.get(card)?.id === OTHER, `the other card's page is open: ${registry.get(card)?.id}`)
-    check(storyCard.current?.id === FERRY, `the covered reader keeps the story's card: ${storyCard.current?.id}`)
+    check(storyCard.current?.id === MEDIA, `the covered reader keeps the story's card: ${storyCard.current?.id}`)
     check(total() === 0, `another card's page re-runs nothing in the reader: ${counted()}`)
     for (const [scope, runs] of reruns) failures.push(`${scope}: ${runs.slice(0, 5).join(" | ")}`)
 

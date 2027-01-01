@@ -29,7 +29,7 @@ import {
 
 import { makeSession, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
-import { chat, loadCard } from "./cards/index.ts"
+import { chat } from "./cards/index.ts"
 import { defaultAnswer, readStage, submit } from "../support/script.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -180,8 +180,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
         error.index === 1 &&
         error.tag === "perspective",
     )
-    const yandao = await loadCard("yandao")
-    assert.deepEqual(resolve(yandao, {}).theaters, resolve(yandao, { pack: row("empty") }).theaters)
+    assert.deepEqual(resolve(chat, {}).theaters, resolve(chat, { pack: row("empty") }).theaters)
     assert.throws(() => decodeLayer(row("p", { snippets: [...packA.snippets!, ...packA.snippets!] })), /duplicate id/)
     assert.throws(() => decodeLayer({ id: "p", name: "P", theaters: [{ id: "notes" }] }))
   }
@@ -286,16 +285,15 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
   }
   // A card identity and a library identity never supply each other's missing field.
   {
-    const ri = await loadCard("ri")
     for (const [card, rows, name, profile] of [
-      [ri, { personaChoice: { kind: "card" as const } }, undefined, ri.persona!.text],
-      [ri, { persona: { name: "张三", text: "" } }, "张三", undefined],
-      [{ ...ri, persona: { name: "罗伊" } }, { persona: { name: "", text: "剑客" } }, undefined, "剑客"],
-      [ri, { persona: { name: "", text: "" } }, undefined, undefined],
-      [ri, { personaChoice: { kind: "none" as const } }, undefined, undefined],
-      [ri, { persona: null }, undefined, undefined],
-      [ri, { persona: { name: "", text: "{{state.missing}}" } }, undefined, undefined],
-      [ri, { persona: { name: "张三", text: " {{state.missing}} " } }, "张三", undefined],
+      [chat, { personaChoice: { kind: "card" as const } }, undefined, chat.persona!.text],
+      [chat, { persona: { name: "张三", text: "" } }, "张三", undefined],
+      [{ ...chat, persona: { name: "罗伊" } }, { persona: { name: "", text: "剑客" } }, undefined, "剑客"],
+      [chat, { persona: { name: "", text: "" } }, undefined, undefined],
+      [chat, { personaChoice: { kind: "none" as const } }, undefined, undefined],
+      [chat, { persona: null }, undefined, undefined],
+      [chat, { persona: { name: "", text: "{{state.missing}}" } }, undefined, undefined],
+      [chat, { persona: { name: "张三", text: " {{state.missing}} " } }, "张三", undefined],
     ] as const) {
       const r = resolve(card, rows)
       const persona = staged(r, {}).frame.find((fragment) => fragment.persona)?.persona

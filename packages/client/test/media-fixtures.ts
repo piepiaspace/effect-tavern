@@ -23,7 +23,7 @@ export const customSketch: Theater = {
       type: "object",
       properties: {
         afterParagraph: { type: "integer", minimum: 1 },
-        id: { type: "string", "x-catalog": "crossings" },
+        id: { type: "string", "x-catalog": "scenes" },
       },
       required: ["afterParagraph", "id"],
     },
@@ -44,9 +44,9 @@ export const assetsOf = (catalogs: readonly Catalog[] | undefined): Record<strin
     }),
   )
 
-/** The shelf's own fields on the ferry card's view. */
-export const ferryShelf = {
-  local: { id: "local", name: "渡口", card: CardId.make("ferry") },
+/** The shelf's own fields on the media card's view (runtime test/cards/media.ts). */
+export const mediaShelf = {
+  local: { id: "local", name: "媒体测试卡", card: CardId.make("media") },
   origin: { via: "file" as const },
   pack: null,
   persona: null,

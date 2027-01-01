@@ -10,7 +10,7 @@ import { decodeCard, type Card } from "../src/card.ts"
 import { decodeLayer, resolve, type Layer, type Rows } from "../src/layer.ts"
 import { expand, holes, Names } from "../src/names.ts"
 import { makeSession, type Event } from "../src/session.ts"
-import { chat, loadCard, plain } from "./cards/index.ts"
+import { chat, plain } from "./cards/index.ts"
 import { defaultAnswer, readStage, submit } from "../support/script.ts"
 
 test("The pure functions", () => {
@@ -291,10 +291,9 @@ test("A session: known and unknown names at each entry point", async () => {
     ])
 
     // A nameless ensemble card keeps the pack's unresolved character name.
-    const yandao = await loadCard("yandao")
     const kit: Layer = { id: PackId.make("k"), name: "K", entries: [{ id: "e", text: "{{char}} 的往事。" }] }
     const Y = makeSession({
-      card: yandao,
+      card: chat,
       rows: () => ({
         ...plain,
         pack: {

@@ -57,8 +57,7 @@ test("on a state a path goes through the branch its value is in; on the schema a
   assert.equal(compiled.resolvePointer("/boss/hp", { ...sword, boss: { hp: 3 } })?.kind, "integer")
 })
 
-const { heading: _heading, ...plain } = chat
-const armory: Card = { ...plain, greetings: [{ text: "The armory." }], state }
+const armory: Card = { ...chat, greetings: [{ text: "The armory." }], state }
 
 test("a player's edit and their start fields reach a field of the branch the state is in, each op on what the last left", () => {
   const S = makeSession({ card: armory, rows: () => ({}), model: () => fake(() => ({ text: "" })) })

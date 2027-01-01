@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { CardId, ProductId } from "../src/ids.ts"
-// src/lint.ts: one bad card per rule, and the four fixture cards with every warning they carry listed.
+// src/lint.ts: one bad card per rule, and the fixture cards with every diagnostic they carry listed.
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
 import { runInNewContext } from "node:vm"
@@ -9,7 +9,8 @@ import { CLIENT_MEMBERS } from "../src/frontend/dts.ts"
 import { lint } from "../src/lint.ts"
 import { validateCard } from "../src/author.ts"
 import { cardPaths } from "../src/paths.ts"
-import { loadCard } from "./cards/index.ts"
+import { bare, chat, full } from "./cards/index.ts"
+import { dock, media } from "./cards/media.ts"
 
 const base: Card = {
   id: CardId.make("t"),
@@ -754,12 +755,10 @@ test("bad-view (#342): view lint checks world contracts without policing HTML/CS
   ])
 })
 
-// The fixture cards (test/cards): no errors, and clean lint.
-test("the template cards lint as expected", async () => {
-  for (const name of ["wuxia", "banxing", "ri", "yandao"]) {
-    const errors = lint(await loadCard(name)).filter((d) => d.level === "error")
-    assert.deepEqual(errors, [], name)
-  }
+// The fixture cards (test/cards): clean but for the one entry `full` keeps out of play on purpose.
+test("the fixture cards lint as expected", () => {
+  for (const card of [bare, chat, media, dock]) assert.deepEqual(of(card), [], card.title)
+  assert.deepEqual(of(full), ["warn unwired-condition lore.sealed.unlock"])
 })
 
 test("A band union covers adjacent intervals; invalid names and non-uniform constant tables are author errors", () => {

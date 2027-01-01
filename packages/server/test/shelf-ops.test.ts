@@ -3,18 +3,24 @@
 // own cut), and an edit drafted as changes at pointers into the card as read, opened and undone.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
+import { dirname } from "node:path"
 import { CardId, HatId, ModelId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { prose } from "@effect-tavern/runtime/src/journal.ts"
-import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import { logical } from "../../runtime/test/cards/index.ts"
+import { media, writeMedia } from "../../runtime/test/cards/media.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
 import { dirSource } from "../src/read-source-dir.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
-import { collect, withServer } from "./helpers.ts"
+import { collect, withServer, withTempDir } from "./helpers.ts"
 
-const lifeOfPi = await readCard(new URL("../../../samples/life-of-pi/life-of-pi.yaml", import.meta.url))
+// long enough that its size on the shelf is the card's, not a rounding of its envelope
+const clockwork = {
+  ...logical,
+  fiction: [...logical.fiction, { id: "world", text: "世界设定占位。".repeat(500) }],
+}
 const light = {
   id: "light",
   title: "灯塔",
@@ -34,7 +40,7 @@ const opened = async () => {
     preparePure: sandbox.preparePure,
     runCodeModeEffect: sandbox.runCodeModeEffect,
   })
-  lib.cards.install(lifeOfPi, { via: "file" })
+  lib.cards.install(clockwork, { via: "file" })
   lib.cards.install(light, { via: "workshop" })
   return lib
 }
@@ -80,14 +86,14 @@ test("the shelf is listed by what an agent picks a card by, and a world is read 
       world: ["state", "logic"],
       exports: ["act"],
     })
-    assert.equal(byId[lifeOfPi.id].title, lifeOfPi.title)
-    assert.deepEqual(byId[lifeOfPi.id].exports, ["normalize", "derive"])
+    assert.equal(byId[clockwork.id].title, clockwork.title)
+    assert.deepEqual(byId[clockwork.id].exports, ["normalize", "derive"])
     assert.deepEqual((await call("cards.validate", { card: light })).body.exports, ["act"])
-    assert.ok(byId[lifeOfPi.id].bytes > 10_000)
+    assert.ok(byId[clockwork.id].bytes > 10_000)
 
-    const missing = await call("cards.read", { card: "ferry" })
+    const missing = await call("cards.read", { card: "absent" })
     assert.equal(missing.status, 400)
-    assert.match(missing.body.message, /no card ferry is on the shelf: cards\.list names the cards there/)
+    assert.match(missing.body.message, /no card absent is on the shelf: cards\.list names the cards there/)
 
     const acted = await call("world.act", { card: "light", action: { type: "light" }, node: 0 })
     assert.equal(acted.status, 200, JSON.stringify(acted.body))
@@ -124,7 +130,7 @@ test("prompt.preview compiles under the narrator's model, the hat it wears and t
   })
   await withServer(lib, async (base) => {
     const call = caller(base)
-    const preview = await call("prompt.preview", { card: lifeOfPi.id, input: "早安小派" })
+    const preview = await call("prompt.preview", { card: clockwork.id, input: "早安" })
     assert.equal(preview.status, 200, JSON.stringify(preview.body))
     assert.deepEqual(preview.body.narrator, {
       routing: "default",
@@ -138,20 +144,20 @@ test("prompt.preview compiles under the narrator's model, the hat it wears and t
     })
     // the hat wraps the scene into its delivery tool: the request is one line, the scene the tool's description
     assert.equal(preview.body.messages.length, 1)
-    assert.match(preview.body.tool.description, /早安小派/)
+    assert.match(preview.body.tool.description, /早安/)
     assert.ok(preview.body.diagnostics.some((d) => d.code === "connection_unavailable"))
     // the same cut the Prompt Tree draws
     const tree = (await (
       await fetch(`${base}/preview`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ facet: "card", cardId: lifeOfPi.id, input: { text: "早安小派" } }),
+        body: JSON.stringify({ facet: "card", cardId: clockwork.id, input: { text: "早安" } }),
       })
     ).json()) as PreviewNarrateResult
     assert.deepEqual(preview.body.messages, tree.wiredMessages ?? tree.messages)
     assert.equal(preview.body.tool.description, tree.connection.tool?.description)
 
-    const opening = await call("prompt.preview", { card: lifeOfPi.id, opening: 99 })
+    const opening = await call("prompt.preview", { card: clockwork.id, opening: 99 })
     assert.equal(opening.status, 400)
     assert.match(opening.body.message, /opening/)
   })
@@ -178,9 +184,10 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包" })
     assert.equal(storyPack(), "starter")
     assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "pick" })
-    const ferry = dirSource(new URL("../../../samples/ferry/", import.meta.url).pathname)
-    await lib.cards.installFrom(ferry, { via: "file" })
-    for (const card of [lifeOfPi.id, CardId.make("ferry")]) {
+    await withTempDir("shelf-ops-", (dir) =>
+      lib.cards.installFrom(dirSource(dirname(writeMedia(dir))), { via: "file" }),
+    )
+    for (const card of [clockwork.id, media.id]) {
       const sample = await preview(card)
       assert.deepEqual(sample.persona, starter.persona)
       assert.doesNotMatch(JSON.stringify(sample.messages), /{{user}}/)
@@ -189,7 +196,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
       await collect(lib.submit(id, { kind: "greet", greeting: 0 }))
       const opening = prose(lib.session(id).snapshot().nodes[0].turn)
       assert.doesNotMatch(opening, /{{user}}/)
-      if (card === lifeOfPi.id) assert.match(opening, /早安，行脚僧/)
+      if (card === clockwork.id) assert.match(opening, /早安，行脚僧。/)
     }
     lib.cards.install({ ...light, id: "named", persona: { name: "阿良" } }, { via: "workshop" })
     lib.cards.install({ ...light, id: "unnamed", persona: { text: "无名剑客。独行。" } }, { via: "workshop" })
@@ -233,7 +240,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     // the size in the harness's tokens; the ceiling bounds the recent transcript alone, which holds no opening here
     assert.ok(picked.size.tokens > 0)
     assert.deepEqual(picked.size.transcript, { tokens: 0, ceiling: 128_000 })
-    const pi = await preview(lifeOfPi.id)
+    const pi = await preview(clockwork.id)
     assert.ok(pi.size.transcript.tokens > 0 && pi.size.transcript.tokens < pi.size.tokens)
   })
 })
@@ -242,11 +249,11 @@ test("an edit is drafted as changes at pointers into the card as read, an entry 
   const lib = await opened()
   await withServer(lib, async (base) => {
     const call = caller(base)
-    const { revision, card } = (await call("cards.read", { card: lifeOfPi.id })).body
+    const { revision, card } = (await call("cards.read", { card: clockwork.id })).body
     const at = card.lore.findIndex((e) => e.id === "timeline")
     const drafted = await call("cards.draft", {
       edit: {
-        card: lifeOfPi.id,
+        card: clockwork.id,
         revision,
         set: [
           { path: "/summary", value: "改过的摘要。" },
@@ -263,12 +270,12 @@ test("an edit is drafted as changes at pointers into the card as read, an entry 
     const done = await fetch(`${base}/drafts/${drafted.body.draft.id}/open`, { method: "POST" })
     const body = (await done.json()) as { receipt: { receipt: { id: string } } }
     assert.equal(done.status, 200, JSON.stringify(body))
-    const now = lib.cards.get(lifeOfPi.id)
+    const now = lib.cards.get(clockwork.id)
     assert.equal(now.summary, "改过的摘要。")
     assert.equal(now.lore[at]?.layers?.[0], "改过的第一层。")
-    assert.deepEqual(now.lore[at]?.layers?.slice(1), lifeOfPi.lore[at]?.layers?.slice(1))
+    assert.deepEqual(now.lore[at]?.layers?.slice(1), clockwork.lore[at]?.layers?.slice(1))
     const undo = await fetch(`${base}/receipts/${body.receipt.receipt.id}/undo`, { method: "POST" })
     assert.equal(undo.status, 200, await undo.text())
-    assert.equal(lib.cards.get(lifeOfPi.id).summary, lifeOfPi.summary)
+    assert.equal(lib.cards.get(clockwork.id).summary, clockwork.summary)
   })
 })

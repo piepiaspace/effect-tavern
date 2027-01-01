@@ -1,37 +1,45 @@
 import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
-// End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
+// The media and dock cards (test/cards/media.ts) end to end, and unified `ViewShell` (`consumes`) contracts (#228, #243):
 // 0 lint errors/warnings, YAML & mechanical workshop roundtrips, generic MODEL=fake enum-table fallback,
 // sunny/rainy branches, state-driven portraits, after-paragraph illustrations, setField invalidation,
 // unified `consumes` + `{ fields, world, theater }` scope, composer consumption, unique product claims,
-// CSS `line:col` diagnostics + expanded SVG/CSS whitelist, and `ri.yaml` unified parchment HUD.
+// the files a card carries against the catalogs that name them, and a side dock that consumes two theaters.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { join } from "node:path"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
 import { claimedNodeTheaters } from "../src/frontend/project.ts"
 import { effectiveResidency, resolveFrame } from "../src/frontend/schema.ts"
 import * as Log from "../src/log.ts"
-import { bundleAssetPaths, resolveCatalogUrl } from "../src/media.ts"
+import { bundleAssetPaths, checkMediaBytes, resolveCatalogUrl } from "../src/media.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
 import { applyCompile, applySort, mechanical } from "../src/workshop.ts"
 import { parseCard, printCard } from "../support/author.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
-import { loadCard } from "./cards/index.ts"
+import { dock, media, mediaDir } from "./cards/media.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
   Effect.runPromise(Stream.runCollect(s)).then((c) => [...c] as Event[])
 const lastNode = (es: readonly Event[]) => es.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
 
-const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
-const raw = parseCard(ferryYaml)
-const checked = validateCard(raw)
-test("ferry & ri cards validate, project media/views, and preserve branch contracts", async () => {
-  assert.deepEqual(checked.diagnostics, [])
-  const ferry = checked.card!
+test("the media card carries every image and audio file its catalogs name, each what its name says", () => {
+  const kinds = bundleAssetPaths(media.catalogs).map((path) => {
+    const checked = checkMediaBytes(path, new Uint8Array(readFileSync(join(mediaDir, path))))
+    assert.ok(!("error" in checked), path)
+    return `${checked.kind} ${checked.mime}`
+  })
+  assert.deepEqual(kinds.sort(), [
+    ...Array.from({ length: 2 }, () => "audio audio/mpeg"),
+    ...Array.from({ length: 6 }, () => "image image/webp"),
+  ])
+})
+
+test("the media and dock cards validate, project media/views, and preserve branch contracts", async () => {
+  assert.deepEqual(validateCard(media).diagnostics, [])
   assert.equal(effectiveResidency({}), "latest")
   assert.equal(effectiveResidency({ consumes: [] }), "latest")
   assert.equal(effectiveResidency({ consumes: [ProductId.make("inner")] }), "turn")
@@ -40,24 +48,24 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
   for (const hint of [{ focus: [1.1, 0] }, { aspect: "1 / 0" }, { aspect: "100/1" }, { aspect: "wide" }])
     assert.ok(
       validateCard({
-        ...ferry,
-        catalogs: [{ id: "test", items: [{ id: "item", ...hint }] }, ...ferry.catalogs!],
+        ...media,
+        catalogs: [{ id: "test", items: [{ id: "item", ...hint }] }, ...media.catalogs!],
       }).diagnostics.some((d) => d.level === "error"),
     )
   // Reject empty strings and duplicate IDs in `consumes` on card validation.
   for (const badConsumes of [[""], ["  "], ["inner", "inner"]]) {
     assert.ok(
       validateCard({
-        ...ferry,
+        ...media,
         views: [{ id: "bad_consumes", consumes: badConsumes, html: "<p></p>" }],
       }).diagnostics.some((d) => d.level === "error"),
     )
   }
   {
     const composerCard = validateCard({
-      ...ferry,
+      ...media,
       theaters: [
-        ...ferry.theaters!,
+        ...media.theaters!,
         { id: "choices", surface: "composer", schema: { type: "array", items: { type: "string" } }, text: "建议行动" },
       ],
       views: [
@@ -79,9 +87,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       ),
     )
   }
-  const photoCard = { ...ferry, views: [photoView], theaters: [...ferry.theaters!, album] }
+  const photoCard = { ...media, views: [photoView], theaters: [...media.theaters!, album] }
   const validatePhotos = (catalog: object, views: object[] = [photoView]) =>
-    validateCard({ ...photoCard, views, catalogs: [...ferry.catalogs!, { id: "photos", ...catalog }] }).diagnostics
+    validateCard({ ...photoCard, views, catalogs: [...media.catalogs!, { id: "photos", ...catalog }] }).diagnostics
   assert.deepEqual(
     validatePhotos(photos).filter((d) => d.level === "error"),
     [],
@@ -96,42 +104,37 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       rule,
     )
   assert.ok(!validatePhotos({ items: [{ id: "portrait" }] }, []).some((d) => d.rule.startsWith("bad-media")))
-  assert.equal(ferry.id, "ferry")
-  assert.deepEqual(checkValue(ferry).diagnostics, [])
-  // 渡口 draws one signboard in a declared 124px box under the newest turn; its `inner` theater has no view, so the
+  assert.deepEqual(checkValue(media).diagnostics, [])
+  // The media card draws one strip in a declared 124px box under the newest turn; its `inner` theater has no view, so the
   // host reads it out as a theater on every turn.
   assert.deepEqual(
-    ferry.views?.map((v) => ({
+    media.views?.map((v) => ({
       id: v.id,
       frame: resolveFrame(v),
       residency: effectiveResidency(v),
       consumes: v.consumes,
     })),
-    [{ id: "ferry_hud", frame: { surface: "inline", height: 124 }, residency: "latest", consumes: undefined }],
+    [{ id: "status_hud", frame: { surface: "inline", height: 124 }, residency: "latest", consumes: undefined }],
   )
-  assert.deepEqual([...claimedNodeTheaters(ferry.views, { head: false, theater: { inner: "…" } })], [])
-  // `ri.yaml` keeps one handbook, a side dock (`ri_hud`, 340px column) reading state and consuming `inner` and `options`:
-  // on the newest turn it takes both theaters, while an earlier turn's `inner` reads as the host's own theater.
+  assert.deepEqual([...claimedNodeTheaters(media.views, { head: false, theater: { inner: "…" } })], [])
+  // The dock card keeps one view, a side dock (340px column) reading state and consuming `inner` and `options`: on the
+  // newest turn it takes both theaters, while an earlier turn's `inner` reads as the host's own theater.
   {
-    const ri = await loadCard("ri")
+    assert.deepEqual(validateCard(dock).diagnostics, [])
     assert.deepEqual(
-      validateCard(ri).diagnostics.filter((d) => d.level === "error"),
-      [],
-    )
-    assert.deepEqual(
-      ri.views?.map((v) => ({ id: v.id, label: v.label, frame: resolveFrame(v), consumes: v.consumes })),
+      dock.views?.map((v) => ({ id: v.id, label: v.label, frame: resolveFrame(v), consumes: v.consumes })),
       [
         {
-          id: "ri_hud",
-          label: "圣女手记",
+          id: "notebook",
+          label: "手记",
           frame: { surface: "dock", dock: "side", width: 340, weight: 1 },
           consumes: ["inner", "options"],
         },
       ],
     )
-    const said = { inner: { mood: "温柔" }, options: ["点头"] }
-    assert.deepEqual([...claimedNodeTheaters(ri.views, { head: true, theater: said })].sort(), ["inner", "options"])
-    assert.deepEqual([...claimedNodeTheaters(ri.views, { head: false, theater: said })], [])
+    const said = { inner: { mood: "平静" }, options: ["点头"] }
+    assert.deepEqual([...claimedNodeTheaters(dock.views, { head: true, theater: said })].sort(), ["inner", "options"])
+    assert.deepEqual([...claimedNodeTheaters(dock.views, { head: false, theater: said })], [])
     const pack = {
       id: PackId.make("starter"),
       name: "基础写作包",
@@ -152,28 +155,27 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
         },
       ],
     }
-    const playing = { ...ri, theaters: ri.theaters!.map((p) => ({ ...p })) }
-    const inner = { expression: "gentle", mood: "温柔", whisper: "牧师先生今天也很温柔呢。" }
+    const playing = { ...dock, theaters: dock.theaters!.map((p) => ({ ...p })) }
+    const inner = { mood: "平静", whisper: "心声占位。" }
     const M = fake((o) => {
       const doc = readStage(o)
       if (doc.phase === "narrate") return { text: "她深吸一口气。".repeat(36) }
       if (doc.phase === "record" && doc.asked.includes("score"))
-        return defaultAnswer(doc, { score: [{ id: "chapel_sunlight" }] })
-      return defaultAnswer(doc, { inner, options: ["点头"], state: { 好感度: 18 } })
+        return defaultAnswer(doc, { score: [{ id: "morning" }] })
+      return defaultAnswer(doc, { inner, options: ["点头"], state: { 好感: 18 } })
     })
     const S = makeSession({
       card: playing,
       rows: () => ({ pack }),
       model: () => M,
     })
-    const root = laid(S, ri.greetings[0]).node!
+    const root = laid(S, dock.greetings[0]).node!
     const headNode = S.timelineNode(root.id)
-    assert.equal((headNode.state as Record<string, unknown>)?.好感度, 15)
-    assert.equal("哥哥" in (headNode.state! as Record<string, unknown>), true) // x-hidden available to frontend views
-    const riViews = cardView(ri).views!
+    assert.equal((headNode.state as Record<string, unknown>)?.好感, 15)
+    assert.equal("已告白" in (headNode.state! as Record<string, unknown>), true) // x-hidden available to frontend views
     assert.deepEqual(
-      riViews.map((v) => v.id),
-      ["ri_hud"],
+      cardView(dock).views!.map((v) => v.id),
+      ["notebook"],
     )
     const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "向她问好。" } }))
     const calls = events.filter((e) => e.kind === "call")
@@ -196,17 +198,17 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(asked("inner").mode, "auto")
     assert.ok(!JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs).includes("没有说出口的真实想法"))
     const first = S.timelineNode(lastNode(events).id)
-    assert.equal((first.state as Record<string, unknown>)?.好感度, 18)
+    assert.equal((first.state as Record<string, unknown>)?.好感, 18)
     assert.deepEqual(first.theater.inner, inner)
-    assert.deepEqual(first.media?.bgm, { catalog: "ri_bgm", id: "chapel_sunlight" })
-    const riAssets = Object.fromEntries(bundleAssetPaths(ri.catalogs).map((p) => [p, `/__media/${p}`]))
+    assert.deepEqual(first.media?.bgm, { catalog: "hymns", id: "morning" })
+    const dockAssets = Object.fromEntries(bundleAssetPaths(dock.catalogs).map((p) => [p, `/__media/${p}`]))
     assert.equal(
       resolveCatalogUrl(
-        ri.catalogs,
+        dock.catalogs,
         { kind: "bgm", nodeId: first.id, catalog: first.media.bgm.catalog, item: first.media.bgm.id },
-        riAssets,
+        dockAssets,
       ),
-      "/__media/ri/audio/chapel-sunlight.mp3",
+      "/__media/dock/audio/morning.mp3",
     )
     playing.theaters.find((p) => p.id === "inner")!.on = false
     const next = await collect(S.perform({ kind: "advance", parent: first.id, input: { text: "继续。" } }))
@@ -214,18 +216,18 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)
   }
   // YAML print -> parse roundtrip & CardView exposure.
-  const reparsed = validateCard(parseCard(printCard(ferry)))
+  const reparsed = validateCard(parseCard(printCard(media)))
   assert.deepEqual(reparsed.diagnostics, [])
-  assert.deepEqual(reparsed.card, ferry)
-  const cv = cardView(ferry)
-  assert.deepEqual(cv.media, ferry.media)
-  assert.deepEqual(cv.catalogs, ferry.catalogs)
+  assert.deepEqual(reparsed.card, media)
+  const cv = cardView(media)
+  assert.deepEqual(cv.media, media.media)
+  assert.deepEqual(cv.catalogs, media.catalogs)
   // Workshop mechanical view hides authored URLs/variants/labels while preserving wiring across compile & sort.
-  const mech = mechanical(ferry)
+  const mech = mechanical(media)
   assert.deepEqual(mech.media, {
-    illustrations: [{ theater: "ferry_cg" }],
-    portraits: [{ catalog: "ferryman" }],
-    gallery: ["crossings", "ferryman"],
+    illustrations: [{ theater: "scene_cg" }],
+    portraits: [{ catalog: "figure" }],
+    gallery: ["scenes", "figure"],
     bgm: { theater: "score" },
   })
   for (const cat of mech.catalogs ?? []) {
@@ -235,24 +237,24 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       assert.equal("label" in item, false)
     }
   }
-  const compiled = applyCompile(ferry, { bindings: [] })
-  assert.deepEqual(compiled.catalogs, ferry.catalogs)
-  assert.deepEqual(compiled.media, ferry.media)
-  const sorted = applySort(ferry, ["江心灯火微明。"], [{ paragraphs: [0], to: "fiction.river_note" }])
-  assert.deepEqual(sorted.catalogs, ferry.catalogs)
-  assert.deepEqual(sorted.media, ferry.media)
+  const compiled = applyCompile(media, { bindings: [] })
+  assert.deepEqual(compiled.catalogs, media.catalogs)
+  assert.deepEqual(compiled.media, media.media)
+  const sorted = applySort(media, ["补充设定占位。"], [{ paragraphs: [0], to: "fiction.extra" }])
+  assert.deepEqual(sorted.catalogs, media.catalogs)
+  assert.deepEqual(sorted.media, media.media)
   // 1. Generic MODEL=fake (`defaultAnswer(readStage(o))` with zero card-specific canned rows) produces 1 illustration!
   {
     const genericFake = fake((o) => {
       const doc = readStage(o)
-      if (doc.phase === "narrate") return { text: "第一段江风。\n\n第二段渔火。" }
+      if (doc.phase === "narrate") return { text: "第一段占位。\n\n第二段占位。" }
       return defaultAnswer(doc)
     })
     // a per-turn view guarded on the weather (a fixture: the shipped card has none) puts `node.state` on every node
     const guardedCard = {
-      ...ferry,
+      ...media,
       views: [
-        ...ferry.views,
+        ...media.views,
         {
           id: ProductId.make("letter"),
           consumes: [ProductId.make("inner")],
@@ -262,19 +264,19 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       ],
     }
     const S = makeSession({ card: guardedCard, rows: () => ({}), model: () => genericFake })
-    const root = laid(S, ferry.greetings[0]).node!
+    const root = laid(S, media.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(root).media, {
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }],
     })
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // the per-turn `letter` exposes `node.state`
-    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "上船歇脚。" } }))
+    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "进门。" } }))
     const turn1 = lastNode(events)
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // still read there by the per-turn `letter`
     const proj = S.projectTimeline(turn1)
     assert.deepEqual(proj.media?.illustrations, [
-      { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
+      { theaterId: "scene_cg", catalog: "scenes", id: "scene_base", afterParagraph: 1 },
     ])
-    assert.deepEqual(proj.media?.portraits, [{ id: "ferryman", catalog: "ferryman", item: "calm" }])
+    assert.deepEqual(proj.media?.portraits, [{ id: "figure", catalog: "figure", item: "figure_base" }])
   }
   // 2. Sunny vs Rainy branches, tide- and weather-driven portraits, checkout, and setField invalidation.
   {
@@ -306,82 +308,78 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       const doc = readStage(o)
       if (doc.phase === "narrate") {
         activePlan = plans.shift()
-        return { text: activePlan?.prose ?? "江声静默。" }
+        return { text: activePlan?.prose ?? "正文占位。" }
       }
       if (doc.phase === "record") {
-        if (doc.asked.includes("ferry_cg")) return defaultAnswer(doc, { ferry_cg: activePlan?.cg ?? [] })
+        if (doc.asked.includes("scene_cg")) return defaultAnswer(doc, { scene_cg: activePlan?.cg ?? [] })
         if (doc.asked.includes("score")) return defaultAnswer(doc, { score: activePlan?.score ?? [] })
         return defaultAnswer(doc, activePlan?.state ? { state: activePlan.state } : {})
       }
       return defaultAnswer(doc)
     })
 
-    const S = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
+    const S = makeSession({ card: media, rows: () => ({}), model: () => scripted, store })
 
-    // Sunny branch root (Greeting 0: 晴, 潮位=1)
-    const sunny0 = laid(S, ferry.greetings[0]).node!
+    // Sunny branch root (Greeting 0: 晴, 水位=1)
+    const sunny0 = laid(S, media.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(sunny0).media, {
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }],
     })
 
-    // Sunny Turn 1: tide rises 1 -> 2 and the passenger boards (`state.boat.aboard = true`); the ferryman takes up his pole.
+    // Sunny Turn 1: tide rises 1 -> 2 and the passenger boards (`state.gate.open = true`); the figure takes up his pole.
     plans.push({
-      prose: "晚潮漫上青石阶。\n\n沈寄舟抱匣踏上跳板入舱。",
-      state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "岸边" } },
-      cg: [{ afterParagraph: 1, id: "misty_pier" }],
-      score: [{ id: "clear_water" }],
+      prose: "水位上升。\n\n门开了。",
+      state: { 水位: 2, 天气: "晴", gate: { open: true, side: "近侧" } },
+      cg: [{ afterParagraph: 1, id: "scene_base" }],
+      score: [{ id: "track_clear" }],
     })
     const sunny1 = lastNode(
-      await collect(
-        S.perform({ kind: "advance", parent: sunny0.id, input: { text: "等潮水上来，请那位夜渡客一同登船。" } }),
-      ),
+      await collect(S.perform({ kind: "advance", parent: sunny0.id, input: { text: "等水位上来，打开门。" } })),
     )
     assert.deepEqual(S.projectTimeline(sunny1).media, {
-      illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
-      bgm: { catalog: "ferry_bgm", id: "clear_water" },
+      illustrations: [{ theaterId: "scene_cg", catalog: "scenes", id: "scene_base", afterParagraph: 1 }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_high" }],
+      bgm: { catalog: "tracks", id: "track_clear" },
     })
 
-    // Sunny Turn 2: crossing at high tide (`night_crossing` unlocked & placed after paragraph 2), `score: []` keeps sunny1's BGM!
+    // Sunny Turn 2: crossing at high tide (`scene_high` unlocked & placed after paragraph 2), `score: []` keeps sunny1's BGM!
     plans.push({
-      prose: "竹篙一点，乌篷船滑入中流。\n\n黄铜风灯映着深黑的夜潮，沙洲已在船腹之下。",
-      state: { boat: { aboard: true, moor: "江心" } },
-      cg: [{ afterParagraph: 2, id: "night_crossing" }],
+      prose: "第一段占位。\n\n第二段占位。",
+      state: { gate: { open: true, side: "中间" } },
+      cg: [{ afterParagraph: 2, id: "scene_high" }],
       score: [],
     })
     const sunny2 = lastNode(
-      await collect(S.perform({ kind: "advance", parent: sunny1.id, input: { text: "解缆过江。" } })),
+      await collect(S.perform({ kind: "advance", parent: sunny1.id, input: { text: "继续往前。" } })),
     )
     const sunny2Proj = S.projectTimeline(sunny2)
     assert.deepEqual(sunny2Proj.media, {
-      illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
+      illustrations: [{ theaterId: "scene_cg", catalog: "scenes", id: "scene_high", afterParagraph: 2 }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_high" }],
     })
     assert.equal("bgm" in sunny2Proj.media, false)
 
-    // Sunny Turn 3: tide ebbs on arrival (`2 -> 1`): the ferryman returns to `calm`, night_crossing stays on sunny2 in path!
+    // Sunny Turn 3: tide ebbs on arrival (`2 -> 1`): the figure returns to `figure_base`, scene_high stays on sunny2 in path!
     plans.push({
-      prose: "渡船拢向南岸青石镇埠头，晚潮渐退。",
-      state: { 潮位: 1, boat: { aboard: false, moor: "对岸" } },
+      prose: "水位回落。",
+      state: { 水位: 1, gate: { open: false, side: "远侧" } },
       cg: [],
       score: [],
     })
-    const sunny3 = lastNode(
-      await collect(S.perform({ kind: "advance", parent: sunny2.id, input: { text: "靠岸登阶。" } })),
-    )
+    const sunny3 = lastNode(await collect(S.perform({ kind: "advance", parent: sunny2.id, input: { text: "出门。" } })))
     assert.deepEqual(S.projectTimeline(sunny3).media, {
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }],
     })
 
     const sunnyPath = [sunny0.id, sunny1.id, sunny2.id, sunny3.id].map((id) => S.timelineNode(id))
     const sunnyBgmNode = sunnyPath.findLast((n) => n.media?.bgm)
     assert.ok(sunnyBgmNode?.media?.bgm)
     assert.equal(sunnyBgmNode.id, sunny1.id)
-    assert.deepEqual(sunnyBgmNode.media.bgm, { catalog: "ferry_bgm", id: "clear_water" })
-    const assets = Object.fromEntries(bundleAssetPaths(ferry.catalogs).map((p) => [p, `/__media/${p}`]))
+    assert.deepEqual(sunnyBgmNode.media.bgm, { catalog: "tracks", id: "track_clear" })
+    const assets = Object.fromEntries(bundleAssetPaths(media.catalogs).map((p) => [p, `/__media/${p}`]))
     assert.equal(
       resolveCatalogUrl(
-        ferry.catalogs,
+        media.catalogs,
         {
           kind: "bgm",
           nodeId: sunnyBgmNode.id,
@@ -390,29 +388,29 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
         },
         assets,
       ),
-      "/__media/audio/clear-water.mp3",
+      "/__media/audio/clear.mp3",
     )
 
-    // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 潮位=1 -> ferryman wears `rain_cape`)
-    const rainy0 = laid(S, ferry.greetings[1]).node!
+    // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 水位=1 -> figure wears `figure_rain`)
+    const rainy0 = laid(S, media.greetings[1]).node!
     assert.deepEqual(S.projectTimeline(rainy0).media, {
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_rain" }],
     })
     plans.push({
-      prose: "细雨敲打竹篾乌篷。\n\n船头风灯在雨雾里晕开暖黄光圈。",
-      cg: [{ afterParagraph: 2, id: "rain_lantern" }],
-      score: [{ id: "night_rain" }],
+      prose: "雨声占位。\n\n第二段占位。",
+      cg: [{ afterParagraph: 2, id: "scene_rain" }],
+      score: [{ id: "track_rain" }],
     })
     const rainy1 = lastNode(
-      await collect(S.perform({ kind: "advance", parent: rainy0.id, input: { text: "进船篷避雨喝茶。" } })),
+      await collect(S.perform({ kind: "advance", parent: rainy0.id, input: { text: "进门避雨。" } })),
     )
     assert.deepEqual(S.projectTimeline(rainy1).media, {
-      illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
-      portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      bgm: { catalog: "ferry_bgm", id: "night_rain" },
+      illustrations: [{ theaterId: "scene_cg", catalog: "scenes", id: "scene_rain", afterParagraph: 2 }],
+      portraits: [{ id: "figure", catalog: "figure", item: "figure_rain" }],
+      bgm: { catalog: "tracks", id: "track_rain" },
     })
 
-    // Checkout back to Sunny branch restores head = sunny3 and Sunny path's BGM source (`sunny1` -> `clear_water`).
+    // Checkout back to Sunny branch restores head = sunny3 and Sunny path's BGM source (`sunny1` -> `track_clear`).
     const checkedOut = committed(S.perform({ kind: "checkout", node: sunny0.id }))
     assert.equal(checkedOut.head, sunny3.id)
     const restoredIds = Log.chain(S.log, checkedOut.head).map((t) => t.id)
@@ -427,7 +425,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       html: "<div>lantern</div>",
     }
     const guarded = makeSession({
-      card: { ...ferry, views: [{ ...lantern, when: { path: "天气", is: "晴" } }] },
+      card: { ...media, views: [{ ...lantern, when: { path: "天气", is: "晴" } }] },
       rows: () => ({}),
       model: () => scripted,
       store,
@@ -441,19 +439,19 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.deepEqual(at(checkedOut.head).applicableViews, ["lantern"])
     assert.ok(at(checkedOut.head).state)
 
-    // Ancestor `setField` on `sunny0` (`潮位` 1 -> 0): invalidates descendants!
+    // Ancestor `setField` on `sunny0` (`水位` 1 -> 0): invalidates descendants!
     const amended = committed(
-      S.perform({ kind: "setField", node: sunny0.id, patches: [{ op: "replace", path: "/潮位", value: 0 }] }),
+      S.perform({ kind: "setField", node: sunny0.id, patches: [{ op: "replace", path: "/水位", value: 0 }] }),
     )
     assert.deepEqual(amended.invalidated, [sunny1.id, sunny2.id, sunny3.id])
     assert.deepEqual(S.timelineNode(sunny0.id).media?.portraits, [
-      { id: "ferryman", catalog: "ferryman", item: "calm" },
+      { id: "figure", catalog: "figure", item: "figure_base" },
     ])
 
     // Snapshot / reload equivalence across incremental `timelineNode` and a freshly opened session on `store`.
     // the revision is the holder's clock, not the story's: a reopened session counts its own
     const snap = { ...S.timeline(), revision: "", contentRevision: 0 }
-    const reopened = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
+    const reopened = makeSession({ card: media, rows: () => ({}), model: () => scripted, store })
     assert.deepEqual({ ...reopened.timeline(), revision: "", contentRevision: 0 }, snap)
     for (const node of snap.nodes) assert.deepEqual(S.timelineNode(node.id), node)
   }

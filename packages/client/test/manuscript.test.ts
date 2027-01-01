@@ -6,8 +6,10 @@ import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { parseCard, printCard } from "@effect-tavern/runtime/support/yaml.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
-import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
+import { bare as proseOnly, chat, full, logical, verbatim } from "../../runtime/test/cards/index.ts"
+import { dock, media, panels } from "../../runtime/test/cards/media.ts"
 import assert from "node:assert/strict"
 import {
   added,
@@ -65,12 +67,11 @@ test("the card's pipeline is read and written whole; a pipeline that declares no
   })
 })
 
-test("A card made elsewhere, opened and not touched: the same card, key for key", async () => {
+test("A card made elsewhere, opened and not touched: the same card, key for key", () => {
   // A card made elsewhere, opened and not touched: the same card, key for key, so nothing is saved for the opening of it.
-  for (const name of cardNames) {
-    const card = await loadCard(name)
+  for (const card of [proseOnly, chat, full, logical, verbatim, media, dock, panels]) {
     const m = manuscriptOf(card)
-    assert.equal(JSON.stringify(cardOf(card, m)), JSON.stringify(card), name)
+    assert.equal(JSON.stringify(cardOf(card, m)), JSON.stringify(card), card.id)
   }
 })
 
@@ -602,16 +603,12 @@ test("Media bindings, catalogs, and bound theaters survive untouched roundtrips 
   assert.deepEqual(edited.media, mediaCard.media)
 })
 
-test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key through the workshop manuscript", async () => {
-  const { readFileSync } = await import("node:fs")
-  const { resolve } = await import("node:path")
-  const { parseCard } = await import("@effect-tavern/runtime/support/author.ts")
-  const ferry = validateCard(
-    parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
-  ).card!
-  const m = manuscriptOf(ferry)
-  assert.ok(same(cardOf(ferry, m), ferry))
-  assert.deepEqual(errors(cardOf(ferry, m)), [])
+test("a card with views, catalogs and theaters, read from its file, comes back whole and without an error", () => {
+  const read = validateCard(parseCard(printCard(media))).card!
+  const m = manuscriptOf(read)
+  assert.deepEqual(read, media)
+  assert.ok(same(cardOf(read, m), read))
+  assert.deepEqual(errors(cardOf(read, m)), [])
 })
 
 test("cardHoles(m, card) also scans read-only card fields and state prompts", () => {

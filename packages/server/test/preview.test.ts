@@ -2,10 +2,9 @@ import { test } from "vite-plus/test"
 import { HatId, ModelId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText } from "@effect-tavern/provider"
-import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
-import { chat } from "../../runtime/test/cards/index.ts"
+import { chat, logical } from "../../runtime/test/cards/index.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Event as RuntimeEvent } from "@effect-tavern/runtime/src/session.ts"
@@ -14,7 +13,6 @@ import { library } from "../src/library.ts"
 import { shelf } from "../src/shelf.ts"
 import { parseSse, withServer } from "./helpers.ts"
 
-const lifeOfPi = await readCard(new URL("../../../samples/life-of-pi/life-of-pi.yaml", import.meta.url))
 const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
 
 const sse = (text: string) => parseSse<TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>>(text)
@@ -37,15 +35,12 @@ const post = (base: string, path: string, body: unknown, headers?: Record<string
 
 test("POST /preview card/hat facets, unsaved candidates, routing/connection meta, and 400/404 mappings", async () => {
   const data = open(":memory:")
-  shelf(data, { preparePure: bunPreparePure }).install(lifeOfPi, { via: "file" })
+  shelf(data, { preparePure: bunPreparePure }).install(logical, { via: "file" })
   const lib = library({ data, preparePure: bunPreparePure })
   await withServer(lib, async (base) => {
     const postPreview = (body: unknown, headers?: Record<string, string>) => post(base, "/preview", body, headers)
     // Card facet ignores stale x-tavern-story and creates zero stories; a card not on the shelf is a 404
-    const r2 = await postPreview(
-      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0 },
-      { "x-tavern-story": "99999" },
-    )
+    const r2 = await postPreview({ facet: "card", cardId: logical.id, greetingIndex: 0 }, { "x-tavern-story": "99999" })
     assert.equal(r2.status, 200)
     const p2 = as("card", (await r2.json()) as PreviewNarrateResult)
     assert.equal(p2.connection.routingSource, "none")
@@ -55,34 +50,34 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     const noGreeting = as(
       "card",
       (await (
-        await postPreview({ facet: "card", cardId: lifeOfPi.id, greetingIndex: null })
+        await postPreview({ facet: "card", cardId: logical.id, greetingIndex: null })
       ).json()) as PreviewNarrateResult,
     )
     assert.equal(noGreeting.opening.greetingIndex, null)
-    assert.equal(noGreeting.card.id, lifeOfPi.id)
+    assert.equal(noGreeting.card.id, logical.id)
 
     assert.equal((await postPreview({ facet: "card", cardId: "_free-chat" })).status, 404)
     // a world other than an opening's is a scene (preview-scene.test.ts)
-    for (const extra of [{ fields: { "/裂隙": 2 } }, { events: ["试探"] }])
-      assert.equal((await postPreview({ facet: "card", cardId: lifeOfPi.id, ...extra })).status, 400)
+    for (const extra of [{ fields: { "/doubt": 2 } }, { events: ["试探"] }])
+      assert.equal((await postPreview({ facet: "card", cardId: logical.id, ...extra })).status, 400)
 
     // Unsaved candidateCard reflects edits while GET /cards/:id and GET /cards/:id/whole stay untouched
-    const beforeView = await (await fetch(`${base}/cards/${lifeOfPi.id}`)).json()
-    const beforeWhole = (await (await fetch(`${base}/cards/${lifeOfPi.id}/whole`)).json()) as {
-      card: typeof lifeOfPi
+    const beforeView = await (await fetch(`${base}/cards/${logical.id}`)).json()
+    const beforeWhole = (await (await fetch(`${base}/cards/${logical.id}/whole`)).json()) as {
+      card: typeof logical
       rev: string
     }
     const candidateCard = {
       ...beforeWhole.card,
       lore: [...beforeWhole.card.lore, { activation: "always", id: "style", text: "UNSAVED-FRAME-MARKER" }],
     }
-    const candRes = await postPreview({ facet: "card", cardId: lifeOfPi.id, candidateCard })
+    const candRes = await postPreview({ facet: "card", cardId: logical.id, candidateCard })
     assert.equal(candRes.status, 200)
     assert.ok(
       JSON.stringify(((await candRes.json()) as PreviewNarrateResult).messages).includes("UNSAVED-FRAME-MARKER"),
     )
-    assert.deepEqual(await (await fetch(`${base}/cards/${lifeOfPi.id}`)).json(), beforeView)
-    assert.deepEqual(await (await fetch(`${base}/cards/${lifeOfPi.id}/whole`)).json(), beforeWhole)
+    assert.deepEqual(await (await fetch(`${base}/cards/${logical.id}`)).json(), beforeView)
+    assert.deepEqual(await (await fetch(`${base}/cards/${logical.id}/whole`)).json(), beforeWhole)
 
     // Routed disabled provider with no secret + unsaved candidateHat -> HTTP 200 + wireError + connection_unavailable
     lib.providers.put({
@@ -99,13 +94,13 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
 
     const hatRes = await postPreview({
       facet: "card",
-      cardId: lifeOfPi.id,
+      cardId: logical.id,
       candidateHat: {
         id: "unsaved-hat",
         name: "Unsaved Prefill Hat",
         narrate: { tail: [{ role: "assistant", text: "Story continues:" }] },
       },
-      input: { text: "早安小派" },
+      input: { text: "早安" },
     })
     assert.equal(hatRes.status, 200)
     const hatBody = (await hatRes.json()) as PreviewNarrateResult
@@ -130,12 +125,12 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       default: true,
       entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
-    assert.throws(() => lib.locals.write(lifeOfPi.id, { persona: "p-hero" }))
+    assert.throws(() => lib.locals.write(logical.id, { persona: "p-hero" }))
 
     const withSavedHat = (await (
       await postPreview({
         facet: "card",
-        cardId: lifeOfPi.id,
+        cardId: logical.id,
         choices: { persona: { kind: "persona", id: PersonaId.make("p-hero") } },
       })
     ).json()) as PreviewNarrateResult
@@ -152,7 +147,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(JSON.stringify(hatOnly.messages).includes("林远"), false)
 
     const forcedNoHat = (await (
-      await postPreview({ facet: "card", cardId: lifeOfPi.id, hatId: null })
+      await postPreview({ facet: "card", cardId: logical.id, hatId: null })
     ).json()) as PreviewNarrateResult
     assert.equal(forcedNoHat.connection.hatId, undefined)
     assert.equal(JSON.stringify(forcedNoHat.messages).includes("SAVED-HAT-TAIL"), false)
@@ -161,7 +156,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     data.agents.write("builtin:narrator", {
       works: { narrate: { model: { ...model, model: ModelId.make("removed") } } },
     })
-    const stale = (await (await postPreview({ facet: "card", cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
+    const stale = (await (await postPreview({ facet: "card", cardId: logical.id })).json()) as PreviewNarrateResult
     assert.ok(stale.diagnostics.some((d) => d.code === "connection_unavailable" && d.message.includes("removed")))
 
     // Clean 400 and 404 HTTP mappings
@@ -178,7 +173,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(((await badHatRes.json()) as { code?: string }).code, "invalid-candidate")
     assert.equal((await postPreview({ facet: "card", cardId: "nonexistent-card" })).status, 404)
     assert.equal((await postPreview({ facet: "story", storyId: 99999 })).status, 404)
-    assert.equal((await postPreview({ facet: "card", cardId: lifeOfPi.id, hatId: "nonexistent-hat" })).status, 404)
+    assert.equal((await postPreview({ facet: "card", cardId: logical.id, hatId: "nonexistent-hat" })).status, 404)
     assert.equal((await fetch(`${base}/preview`)).status, 404)
   })
 })
@@ -287,7 +282,7 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
 
 test("Env/pinned fallback and /hats PUT validation/normalization seam with /preview", async () => {
   const data = open(":memory:")
-  shelf(data, { preparePure: bunPreparePure }).install(lifeOfPi, { via: "file" })
+  shelf(data, { preparePure: bunPreparePure }).install(logical, { via: "file" })
   let llmCalls = 0
   const pinnedLib = library({
     data,
@@ -316,7 +311,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
   await withServer(pinnedLib, async (pinnedBase) => {
     const res = await post(pinnedBase, "/preview", {
       facet: "card",
-      cardId: lifeOfPi.id,
+      cardId: logical.id,
       greetingIndex: 0,
       candidateHat: {
         id: "env-hat",
@@ -377,7 +372,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
     )
 
     const prev = (await (
-      await post(base, "/preview", { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, hatId: "h-wrap" })
+      await post(base, "/preview", { facet: "card", cardId: logical.id, greetingIndex: 0, hatId: "h-wrap" })
     ).json()) as PreviewNarrateResult
     assert.equal(prev.connection.tools, false)
     assert.equal(prev.connection.wrap, true)
@@ -385,7 +380,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
 
     const candBad = await post(base, "/preview", {
       facet: "card",
-      cardId: lifeOfPi.id,
+      cardId: logical.id,
       candidateHat: { id: "unsaved-bad", ...wrapHat, tool: { name: "9lives" } },
     })
     assert.equal(candBad.status, 400)

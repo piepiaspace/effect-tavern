@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { PackId, ProductId } from "../src/ids.ts"
+import { CardId, PackId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -7,8 +7,9 @@ import { join } from "node:path"
 import { decodeCard, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
 import { view } from "../src/view.ts"
-import { checkCard, scaffold } from "../support/author.ts"
+import { checkCard, printCard, scaffold } from "../support/author.ts"
 import { runScenario } from "../support/scenario.ts"
+import { bare, full } from "./cards/index.ts"
 import { runCard } from "./command.ts"
 
 test("the card commands author, check, preview and run a card", async () => {
@@ -37,7 +38,9 @@ test("the card commands author, check, preview and run a card", async () => {
     }
     assert.equal((await run("init", "chat")).exitCode, 0)
     const original = readFileSync(join(dir, "chat.yaml"), "utf8")
-    assert.equal(decodeCard(Bun.YAML.parse(original)).persona, undefined)
+    // what init writes is the author's to fill: an id and a title, no sentence of the harness's own
+    const empty = { fiction: [], greetings: [], lore: [], guard: [] }
+    assert.deepEqual(decodeCard(Bun.YAML.parse(original)), { id: "chat", title: "chat", ...empty })
     const unnamedPreview = await run("view", "chat.yaml", "--persona", "河边的旅人")
     assert.equal(unnamedPreview.exitCode, 0)
     assert.match(unnamedPreview.stdout, /河边的旅人/)
@@ -120,7 +123,8 @@ test("the card commands author, check, preview and run a card", async () => {
     }
     assert.equal(JSON.parse((await run("check", "missing.yml", "--json")).stdout).diagnostics[0].rule, "io")
     const card: Card = {
-      ...decodeCard(Bun.YAML.parse(scaffold("contract"))),
+      ...bare,
+      id: CardId.make("contract"),
       state: {
         schema: {
           type: "object",
@@ -243,7 +247,8 @@ test("the card commands author, check, preview and run a card", async () => {
 
     writeFileSync(join(dir, "contract.yml"), Bun.YAML.stringify(card))
     writeFileSync(join(dir, "scenario.yaml"), Bun.YAML.stringify(scenario))
-    assert.equal((await run("check", new URL("./cards/wuxia.yaml", import.meta.url).pathname)).exitCode, 0)
+    writeFileSync(join(dir, "full.yaml"), printCard(full))
+    assert.equal((await run("check", "full.yaml")).exitCode, 0)
     const tested = await run("test", "contract.yml", "scenario.yaml")
     assert.equal(tested.exitCode, 0, tested.stderr.toString())
   } finally {
@@ -259,7 +264,7 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
   const { cardPaths, selectedText } = await import("../src/paths.ts")
   const { lint } = await import("../src/lint.ts")
 
-  const base = decodeCard(Bun.YAML.parse(scaffold("workshop")))
+  const base: Card = { ...bare, fiction: [{ id: "setting", text: "设定占位。" }] }
   const candidate = applyCompile(base, wiring)
   assert.equal(candidate.fiction[0].text, base.fiction[0].text)
   assert.deepEqual(candidate.state, wiring.state)

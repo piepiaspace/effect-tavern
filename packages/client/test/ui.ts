@@ -9,7 +9,7 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 import { Effect } from "effect"
 import { fake, type FakeCall } from "@effect-tavern/provider"
@@ -19,11 +19,11 @@ import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
-import { parseCard } from "@effect-tavern/runtime/support/author.ts"
-import { validateCard } from "@effect-tavern/runtime/src/author.ts"
+import { printCard } from "@effect-tavern/runtime/support/yaml.ts"
 import { packCardZip } from "@effect-tavern/runtime/src/bundle.ts"
 import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { open as openData } from "../../server/src/data.ts"
+import { media as mediaCard, mediaDir } from "../../runtime/test/cards/media.ts"
 import { memoryMediaCas, type MediaCas } from "../../server/src/media-cas.ts"
 import { serveMedia } from "../../server/src/serve-media.ts"
 import { app } from "../../server/src/listener.ts"
@@ -43,7 +43,7 @@ export type FixtureRoute = FixtureHandler | Blob | Uint8Array | string
 export type FixtureHost = {
   /** Real or custom server handler mounted under `/api` and `/api/*` (e.g. `app(tavern(...).handler, { bind: "127.0.0.1", hosts: [], lang: "en" })`). */
   api?: FixtureHandler
-  /** Extra routes keyed by pathname (e.g. `"/__fixture/custom.yaml": yamlText`). `GET /__fixture/ferry.zip` is built in. */
+  /** Extra routes keyed by pathname (e.g. `"/__fixture/custom.yaml": yamlText`). `GET /__fixture/media.zip` is built in. */
   routes?: Record<string, FixtureRoute>
   /** The pool the host's library installs bundle files into: `/__media/*` answers from it. */
   media?: MediaCas
@@ -58,11 +58,9 @@ export type FixtureEntry = [
   host?: FixtureSetup,
 ]
 
-const ferryDir = resolve(import.meta.dirname, "../../../samples/ferry")
-
 // ── Card bundles: the pictures reach the page through the real `/__media/<sha256>.<ext>` route ──
 
-/** What a pool object is in the fixtures' words: `<card dir>/<bundle path>` (e.g. `ferry/crossings/misty-pier.webp`)
+/** What a pool object is in the fixtures' words: `<card dir>/<bundle path>` (e.g. `media/scene/base.webp`)
  *  by its hash, so `/__media-control` holds, fails and logs by name. Each fixture file has bytes of its own. */
 const mediaNames = new Map<string, string>()
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
@@ -73,19 +71,16 @@ const cardZip = (dir: string, cardText: string, assets: readonly (readonly [stri
   return packCardZip({ cardText, assets })
 }
 
-/** `samples/ferry`: its card and every file its catalogs name, read beside it. */
-const ferryZip = async (): Promise<Uint8Array> => {
-  const cardText = await Bun.file(join(ferryDir, "ferry.yaml")).text()
-  const { card } = validateCard(parseCard(cardText))
-  if (!card) throw new Error("samples/ferry/ferry.yaml does not validate")
+/** The media card (runtime test/cards/media.ts) and every file its catalogs name: pictures Chrome decodes, sound it plays. */
+const mediaZip = async (): Promise<Uint8Array> => {
   const assets = await Promise.all(
-    bundleAssetPaths(card.catalogs).map(
-      async (path) => [path, new Uint8Array(await Bun.file(join(ferryDir, path)).arrayBuffer())] as const,
+    bundleAssetPaths(mediaCard.catalogs).map(
+      async (path) => [path, await Bun.file(join(mediaDir, path)).bytes()] as const,
     ),
   )
-  return cardZip("ferry", cardText, assets)
+  return cardZip("media", printCard(mediaCard), assets)
 }
-let ferryZipBytes: Promise<Uint8Array> | undefined
+let mediaZipBytes: Promise<Uint8Array> | undefined
 
 /** A 16x10 24-bit RGB PNG of one colour (`naturalWidth === 16, naturalHeight === 10`): a colour per file keeps each
  *  file's hash, and so its `/__media/` URL, its own. */
@@ -588,7 +583,7 @@ const fixtures: FixtureEntry[] = [
     async () => {
       const data = openData(":memory:")
       const media = memoryMediaCas()
-      const sound = Buffer.from(await Bun.file(join(ferryDir, "audio/clear-water.mp3")).arrayBuffer())
+      const sound = Buffer.from(await Bun.file(join(mediaDir, "audio/clear.mp3")).arrayBuffer())
       const picture = Buffer.from(png([0x3a, 0x5a, 0x6a]))
       const painted = {
         content: [
@@ -677,14 +672,14 @@ const fixtures: FixtureEntry[] = [
   [
     "test/media-ui.tsx",
     (s) =>
-      `ferry media card imports, plays, holds, branches, reloads and deduplicates custom theater on desktop (${s.length} controls)`,
+      `the media card imports, plays, holds, branches, reloads and deduplicates custom theater on desktop (${s.length} controls)`,
     ["--window-size=1280,800", FINE],
     createMediaUiHost,
   ],
   [
     "test/media-ui.tsx",
     (s) =>
-      `ferry media card imports, plays, holds, branches, reloads and deduplicates custom theater on mobile (${s.length} controls)`,
+      `the media card imports, plays, holds, branches, reloads and deduplicates custom theater on mobile (${s.length} controls)`,
     ["--window-size=390,844", COARSE],
     createMediaUiHost,
   ],
@@ -692,7 +687,7 @@ const fixtures: FixtureEntry[] = [
 
 type ScriptedTurnPlan = {
   prose?: string
-  boat?: { aboard: boolean; moor: "岸边" | "江心" | "对岸" }
+  gate?: { open: boolean; side: "近侧" | "中间" | "远侧" }
   cg?: { afterParagraph: number; id: string }[]
   tide?: "rise" | "hold" | "ebb"
   sky?: "clear" | "rain"
@@ -706,59 +701,59 @@ type ScriptedTurnPlan = {
 
 /** The sketch card's own files, a colour each. */
 const sketchZip = () =>
-  cardZip("sketch", SKETCH_FERRY_YAML, [
-    ["scenes/tide-sketch-1.png", png([0x3a, 0x5a, 0x6a])],
-    ["scenes/pier-sketch-1.png", png([0x6a, 0x5a, 0x3a])],
-    ["scenes/pier-sketch-2.png", png([0x5a, 0x3a, 0x6a])],
+  cardZip("sketch", SKETCH_MEDIA_YAML, [
+    ["scenes/high-sketch-1.png", png([0x3a, 0x5a, 0x6a])],
+    ["scenes/base-sketch-1.png", png([0x6a, 0x5a, 0x3a])],
+    ["scenes/base-sketch-2.png", png([0x5a, 0x3a, 0x6a])],
   ])
 
-const SKETCH_FERRY_YAML = `id: sketch_ferry
-title: 渡口速写
+const SKETCH_MEDIA_YAML = `id: sketch_media
+title: 速写测试卡
 summary: 验证自定义剧场 ID 的按需插图小剧场去重与重选。
 version: "1.0"
 source: hand
 fiction:
-  - id: ferryman
-    label: 老艄公
-    text: 守渡三十年的老艄公。
+  - id: figure
+    label: 看守
+    text: 看守的设定占位。
 greetings:
   - text: |-
-      北岸青石阶上风平浪静。
+      第一段开场占位。
 
-      老艄公坐在船尾温着热茶。
+      第二段开场占位。
 state:
   schema:
     type: object
     properties:
-      潮位: { type: integer, minimum: 0, maximum: 3, x-label: 潮位, x-group: 江面 }
-    required: [潮位]
+      水位: { type: integer, minimum: 0, maximum: 3, x-label: 水位, x-group: 环境 }
+    required: [水位]
   initial:
-    潮位: 1
+    水位: 1
 lore:
   - id: setting
-    title: 江岸
+    title: 地点
     activation: always
-    text: 沧江北岸青石埠头。
+    text: 常驻地点设定占位。
 guard: []
 views:
   - id: gauge
-    html: '<details data-open="latest"><summary>江面</summary><span data-text="state.潮位"></span></details>'
+    html: '<details data-open="latest"><summary>环境</summary><span data-text="state.水位"></span></details>'
 catalogs:
-  - id: crossings
+  - id: scenes
     kind: image
     baseUrl: scenes
     items:
-      - id: misty_pier
-        label: 涨潮速写
-        when: { path: 潮位, op: gte, value: 2 }
-        variants: [tide-sketch-1.png]
-      - id: pier_sketch
-        label: 埠头速写
-        variants: [pier-sketch-1.png, pier-sketch-2.png]
+      - id: scene_base
+        label: 高水位速写
+        when: { path: 水位, op: gte, value: 2 }
+        variants: [high-sketch-1.png]
+      - id: sketch_base
+        label: 默认速写
+        variants: [base-sketch-1.png, base-sketch-2.png]
 theaters:
   - id: custom_sketch
     trigger: demand
-    label: 江岸速写
+    label: 自定速写
     inputPhase: postState
     schema:
       type: array
@@ -767,12 +762,12 @@ theaters:
         type: object
         properties:
           afterParagraph: { type: integer }
-          id: { type: string, x-catalog: crossings }
+          id: { type: string, x-catalog: scenes }
         required: [afterParagraph, id]
-    text: 按需为当前段落配一张江岸速写。
+    text: 按需为当前段落配一张自定速写。
   - id: aside_memo
     trigger: demand
-    label: 渡客随笔
+    label: 随笔
     schema:
       type: array
       maxItems: 2
@@ -782,10 +777,10 @@ theaters:
           speaker: { type: string }
           line: { type: string }
         required: [speaker, line]
-    text: 记一笔岸边随感。
+    text: 记一笔随感。
 media:
   illustrations: [{ theater: custom_sketch }]
-  gallery: [crossings]
+  gallery: [scenes]
 `
 
 function createMediaUiHost(): FixtureHost {
@@ -802,7 +797,7 @@ function createMediaUiHost(): FixtureHost {
       currentTurn = turnPlans.shift()
       if (currentTurn?.fail) throw new Error(currentTurn.fail)
       return {
-        text: currentTurn?.prose ?? "第一段江风吹拂青石阶。\n\n第二段远浦渔火微明。",
+        text: currentTurn?.prose ?? "第一段正文占位。\n\n第二段正文占位。",
         ...(currentTurn?.narrateDelay ? { delay: currentTurn.narrateDelay } : {}),
       }
     }
@@ -818,7 +813,7 @@ function createMediaUiHost(): FixtureHost {
         const turn = currentTurn
         const canned: Record<string, unknown> = {
           ...turn?.canned,
-          ...(turn?.cg !== undefined && { ferry_cg: turn.cg }),
+          ...(turn?.cg !== undefined && { scene_cg: turn.cg }),
         }
         return defaultAnswer(doc, canned)
       }
@@ -826,9 +821,9 @@ function createMediaUiHost(): FixtureHost {
       if (!plan) return defaultAnswer(doc)
       const statePatch: Record<string, unknown> = {
         ...(plan.canned?.state as Record<string, unknown> | undefined),
-        ...(plan.tide !== undefined && { 潮位: plan.tide }),
+        ...(plan.tide !== undefined && { 水位: plan.tide }),
         ...(plan.sky !== undefined && { 天色: plan.sky }),
-        ...(plan.boat !== undefined && { boat: plan.boat }),
+        ...(plan.gate !== undefined && { gate: plan.gate }),
       }
       const canned: Record<string, unknown> = {
         ...plan.canned,
@@ -854,7 +849,7 @@ function createMediaUiHost(): FixtureHost {
     api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
     media,
     routes: {
-      "/__fixture/sketch-ferry.zip": sketchZip(),
+      "/__fixture/sketch-media.zip": sketchZip(),
       "/__fixture/model": async (req) => {
         if (req.method === "POST") {
           const body = (await req.json()) as {
@@ -1163,8 +1158,8 @@ async function runFixture(
       if (customRoute !== undefined) {
         return serveRoute(customRoute, req)
       }
-      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/ferry.zip") {
-        const bytes = await (ferryZipBytes ??= ferryZip())
+      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/media.zip") {
+        const bytes = await (mediaZipBytes ??= mediaZip())
         return new Response(req.method === "HEAD" ? null : new Uint8Array(bytes), {
           headers: { "content-type": "application/zip", "cache-control": "no-store" },
         })

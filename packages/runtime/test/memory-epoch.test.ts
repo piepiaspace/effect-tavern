@@ -34,10 +34,9 @@ const dawn = [
   { op: "replace" as const, path: "/clock", value: 7 },
   { op: "replace" as const, path: "/omen", value: "平静" },
 ]
-const { heading: _heading, ...noHeading } = chat
 const cardOf = (boundary: Boundary) =>
   decodeCard({
-    ...noHeading,
+    ...chat,
     state: {
       schema: {
         type: "object",

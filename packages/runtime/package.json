@@ -24,8 +24,7 @@
   },
   "scripts": {
     "test": "bun --bun vp test run --root ../.. --project runtime",
-    "verify": "bun run test",
-    "live": "bun test/live.ts"
+    "verify": "bun run test"
   },
   "dependencies": {
     "@effect-tavern/provider": "workspace:*",

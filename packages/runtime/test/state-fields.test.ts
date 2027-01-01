@@ -97,9 +97,8 @@ test("on a value the fields are those of the branch it is in, a list or a map on
   assert.equal(at[0].kind, "integer")
 })
 
-const { heading: _heading, ...plain } = chat
 const card = (s: Record<string, unknown>, extra: Partial<Card> = {}): Card => ({
-  ...plain,
+  ...chat,
   greetings: [{ text: "The hall." }],
   state: { schema: s, initial: {} },
   ...extra,

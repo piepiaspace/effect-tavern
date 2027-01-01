@@ -2,10 +2,13 @@ import { test } from "vite-plus/test"
 // A card's own files through the shelf and its anchor (#265 over #238): installed from a .zip, kept across workshop
 // saves, put back by a revert, trimmed by a pin, and gone with the card — pointers and pool bytes in step throughout.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { packCardZip, textSource, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
+import { media as mediaCard, mediaDir, writeMedia } from "../../runtime/test/cards/media.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
@@ -254,51 +257,41 @@ test("in-flight lease keeps a shared blob alive across concurrent remove + insta
   )
 })
 
-test("real ferry and ri bundles install, serve bundled MP3 BGM with 206 ranges, and roundtrip through .zip export", async () => {
+test("a card folder installs, serves its MP3s with 206 ranges, and comes back whole from the .zip export", async () => {
   const { data, media, lib } = setup()
   const wire = app(handle(lib), { media, bind: "127.0.0.1", hosts: [], lang: "en" })
-  const cases = [
-    {
-      id: CardId.make("ferry"),
-      dir: resolve(import.meta.dirname, "../../../samples/ferry"),
-      file: "ferry.yaml",
-      count: 8,
-      audio: ["audio/clear-water.mp3", "audio/night-rain.mp3"],
-    },
-    {
-      id: CardId.make("ri"),
-      dir: resolve(import.meta.dirname, "../../runtime/test/cards"),
-      file: "ri.yaml",
-      count: 9,
-      audio: ["ri/audio/chapel-sunlight.mp3", "ri/audio/evening-whisper.mp3"],
-    },
-  ] as const
+  const dir = mkdtempSync(join(tmpdir(), "media-card-"))
+  try {
+    writeMedia(dir)
+    await lib.cards.installFrom(dirSource(dir), { via: "file" })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  const named = bundleAssetPaths(mediaCard.catalogs)
+  assert.equal(data.media.of(mediaCard.id).length, named.length)
+  const assets = data.viewRows({ cardId: mediaCard.id, held: [] }).assets!
+  const exported = await wire(new Request(`http://localhost/api/cards/${mediaCard.id}/export`))
+  assert.equal(exported.status, 200)
+  const exportedZip = zipSource(new Uint8Array(await exported.arrayBuffer()))
 
-  for (const c of cases) {
-    await lib.cards.installFrom(dirSource(c.dir, c.file), { via: "file" })
-    assert.equal(data.media.of(c.id).length, c.count)
-    const assets = data.viewRows({ cardId: c.id, held: [] }).assets!
-    const exported = await wire(new Request(`http://localhost/api/cards/${c.id}/export`))
-    assert.equal(exported.status, 200)
-    const exportedZip = zipSource(new Uint8Array(await exported.arrayBuffer()))
+  for (const rel of named) {
+    const disk = new Uint8Array(readFileSync(join(mediaDir, rel)))
+    assert.deepEqual(await exportedZip.readAsset(rel), disk, rel)
+    if (!rel.endsWith(".mp3")) continue
+    const url = assets[rel]
+    assert.match(url, /^\/__media\/[0-9a-f]{64}\.mp3$/)
 
-    for (const rel of c.audio) {
-      const disk = new Uint8Array(readFileSync(resolve(c.dir, rel)))
-      const url = assets[rel]
-      assert.match(url, /^\/__media\/[0-9a-f]{64}\.mp3$/)
+    const full = await wire(new Request(`http://localhost${url}`))
+    assert.equal(full.status, 200)
+    assert.equal(full.headers.get("content-type"), "audio/mpeg")
+    assert.equal(full.headers.get("accept-ranges"), "bytes")
+    assert.deepEqual(new Uint8Array(await full.arrayBuffer()), disk)
 
-      const full = await wire(new Request(`http://localhost${url}`))
-      assert.equal(full.status, 200)
-      assert.equal(full.headers.get("content-type"), "audio/mpeg")
-      assert.equal(full.headers.get("accept-ranges"), "bytes")
-      assert.deepEqual(new Uint8Array(await full.arrayBuffer()), disk)
-
-      const partial = await wire(new Request(`http://localhost${url}`, { headers: { Range: "bytes=0-1023" } }))
-      assert.equal(partial.status, 206)
-      assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${disk.byteLength}`)
-      assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), disk.subarray(0, 1024))
-
-      assert.deepEqual(await exportedZip.readAsset(rel), disk)
-    }
+    // a range is a part of the file, not the whole of it
+    assert.ok(disk.byteLength >= 2048, rel)
+    const partial = await wire(new Request(`http://localhost${url}`, { headers: { Range: "bytes=0-1023" } }))
+    assert.equal(partial.status, 206)
+    assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${disk.byteLength}`)
+    assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), disk.subarray(0, 1024))
   }
 })

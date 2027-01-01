@@ -11,10 +11,10 @@ import { until } from "./settle.ts"
 
 runBrowserFixture(
   async () => {
-    // the ferry bundle, its pictures served from the library's pool through /__media/
-    const bundle = await fetch("/__fixture/ferry.zip").then((r) => r.arrayBuffer())
+    // the media card, its pictures served from the library's pool through /__media/
+    const bundle = await fetch("/__fixture/media.zip").then((r) => r.arrayBuffer())
     const installed = await fetch("/api/cards", { method: "POST", body: bundle })
-    if (!installed.ok) throw new Error(`ferry.zip did not install: HTTP ${installed.status} ${await installed.text()}`)
+    if (!installed.ok) throw new Error(`media.zip did not install: HTTP ${installed.status} ${await installed.text()}`)
     const { card } = (await installed.json()) as { card: { id: string } }
     await fetchCardOf(card.id)
     const dispose = render(
@@ -32,7 +32,7 @@ runBrowserFixture(
       if (!tab.ok) throw new Error(tab.error?.message)
       if (!(await until(() => document.querySelector('.gallery-frame[data-state="ready"]'))))
         throw new Error("Gallery image did not load")
-      const opened = await agent.act({ steps: [{ ref: "渡口薄雾", action: "press" }] })
+      const opened = await agent.act({ steps: [{ ref: "场景·默认", action: "press" }] })
       if (!opened.ok) throw new Error(opened.error?.message)
       if (!(await until(() => document.querySelector('.lightbox-img[data-state="ready"]'))))
         throw new Error("Lightbox did not load")

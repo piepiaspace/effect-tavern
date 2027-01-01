@@ -1,12 +1,12 @@
 import { test } from "vite-plus/test"
-import { HatId, ModelId, ProductId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, ModelId, ProductId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
-import { scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { Effect } from "effect"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { resolveAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import { bare } from "../../runtime/test/cards/index.ts"
 import { author } from "../src/author.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
@@ -20,7 +20,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
-const card = decodeCard(Bun.YAML.parse(scaffold("workshop")))
+const card = {
+  ...bare,
+  id: CardId.make("workshop"),
+  title: "workshop",
+  fiction: [{ id: "setting", text: "设定占位。" }],
+}
 
 const input = { card, select: ["fiction.setting"], intent: "mechanism" }
 const state = {

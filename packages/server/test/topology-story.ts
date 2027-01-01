@@ -93,7 +93,7 @@ const STORY: Card = {
   logic: "export function normalize(next) { return { ...next, fate: next.bond + 1 } }",
   theaters: PRODUCTS,
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" }],
-  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)), // always one to look up
+  lore: full.lore.map((e) => (e.id === "secret" ? { ...e, offer: { all: [] } } : e)), // always one to look up
 }
 const SCENE = `城门不是开着而是关着。${"雨声压着竹叶，他没有回头。".repeat(30)}`
 const OPTIONS = ["「你认得这把剑？」", "收起短剑，转身下山。"]
@@ -227,7 +227,7 @@ export const perform = async (lab: Lab, troupe: Troupe, direct?: Structured) => 
           Object.fromEntries([...raw.matchAll(/<target id=\\"(hit-\d+)\\"/g)].map(([, id]) => [id, "城门紧闭。"])),
         )
       case "lookup":
-        return answered(body, { deliver: ["card:li"] })
+        return answered(body, { deliver: ["card:secret"] })
       case "record":
         // an Agent looks before it settles
         return direct || raw.includes("look_")

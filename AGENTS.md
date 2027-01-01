@@ -48,4 +48,4 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 - `packages/client` — Solid 2.0 + `@ui-sdk` web client
 - `packages/app` — desktop/mobile webview app (Go / MyGo)
 - `site/` — docs site (follow `site/AGENT.md`)
-- `skills/`, `samples/`, `tools/` — agent skills, exemplar cards, repo scripts
+- `skills/`, `tools/` — agent skills and their example cards, repo scripts

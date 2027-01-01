@@ -2,10 +2,9 @@
 // with all its tools, free chat, the workshop, a story's turn in loops and in single requests. The grids put each vendor at each effort in each place; the walks draw their shape
 // from a seed, printed, and `TOPOLOGY_SEED=<it>` plays the same walks again.
 import assert from "node:assert/strict"
-import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
-import { ModelId } from "@effect-tavern/runtime/src/ids.ts"
-import { scaffold } from "@effect-tavern/runtime/support/author.ts"
+import { CardId, ModelId } from "@effect-tavern/runtime/src/ids.ts"
 import { describe, test } from "vite-plus/test"
+import { bare } from "../../runtime/test/cards/index.ts"
 import { post } from "./chat-driver.ts"
 import { choices, converse, EFFORTS, FORMATS, NESTED, TOOLS, type Move, type Tool } from "./topology.ts"
 import { aside, perform } from "./topology-story.ts"
@@ -149,7 +148,12 @@ describe.concurrent("a story", () => {
     })
 })
 
-const card = decodeCard(Bun.YAML.parse(scaffold("workshop")))
+const card = {
+  ...bare,
+  id: CardId.make("workshop"),
+  title: "workshop",
+  fiction: [{ id: "setting", text: "设定占位。" }],
+}
 const state = {
   schema: { type: "object", properties: { a: { type: "integer", minimum: 0, maximum: 10 } }, required: ["a"] },
   initial: { a: 2 },

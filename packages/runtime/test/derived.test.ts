@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { NodeId, ResourceId } from "../src/ids.ts"
-// Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on the self-check card. No model,
+// Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on `full`. No model,
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
 import { assemble, prepareCard } from "../src/assembly.ts"
@@ -89,14 +89,14 @@ test("Unlock is shared by model resources and player catalog, while permissions 
   const a = add(add([], bond(4)), bond(8))
   const b = add(a, bond(3))
   assert.equal((D.at(b).state as { bond: number }).bond, 3)
-  assert.equal((D.at(add([], bond(4))).gated().lore as Record<string, { floor: number }>).li.floor, 1)
+  assert.equal((D.at(add([], bond(4))).gated().lore as Record<string, { floor: number }>).secret.floor, 1)
   // the floor is a high-water mark: bond fell back under 8, layer 2 stays unlocked
-  assert.equal((D.at(b).gated().lore as Record<string, { floor: number }>).li.floor, 2)
+  assert.equal((D.at(b).gated().lore as Record<string, { floor: number }>).secret.floor, 2)
   assert.ok(
     D.at(b)
       .resources()
-      .find((r) => r.resourceId === "card:li")!
-      .text.includes(full.lore.find((e) => e.id === "li")!.layers![1]),
+      .find((r) => r.resourceId === "card:secret")!
+      .text.includes(full.lore.find((e) => e.id === "secret")!.layers![1]),
   )
 })
 

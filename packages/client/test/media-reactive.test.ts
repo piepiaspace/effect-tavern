@@ -3,9 +3,8 @@ import { test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { CLOCKED } from "./clocked.ts"
 import assert from "node:assert/strict"
-import { assetsOf, customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { assetsOf, customSketch, mediaShelf, storyRow } from "./media-fixtures.ts"
+import { media as mediaCard } from "../../runtime/test/cards/media.ts"
 
 test("activePortraits() and the prose buckets stay stable while a turn streams and settles", async () => {
   // `decode-named-character-reference`'s browser condition creates a detached `<i>` at module init.
@@ -27,9 +26,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
   }
   const [
     L,
-    { validateCard },
     { cardView },
-    { parseCard },
     { captureArtifact, expectNoDiagnostics },
     { createMemo, createRoot, flush },
     { blocks },
@@ -44,9 +41,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     { timelineNode },
   ] = await Promise.all([
     import("@effect-tavern/runtime/src/log.ts"),
-    import("@effect-tavern/runtime/src/author.ts"),
     import("@effect-tavern/runtime/src/session.ts"),
-    import("@effect-tavern/runtime/support/author.ts"),
     import("@solidjs/diagnostics"),
     import("solid-js"),
     import("../src/markdown.ts"),
@@ -61,36 +56,34 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     import("./fixtures.ts"),
   ])
 
-  const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
-  const ferryCard = validateCard(parseCard(ferryYaml)).card!
-  const { meta, ...proj } = cardView(ferryCard)
+  const { meta, ...proj } = cardView(mediaCard)
   const view = {
     ...meta,
     ...proj,
-    ...ferryShelf,
-    assets: assetsOf(ferryCard.catalogs),
+    ...mediaShelf,
+    assets: assetsOf(mediaCard.catalogs),
   }
 
   const n0 = {
     ...timelineNode(1, null, "开场。"),
-    media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
+    media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }] },
   }
   const n1Same = {
     ...timelineNode(2, 1, "水势未变。"),
-    media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
+    media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }] },
   }
   const n2High = {
     ...timelineNode(3, 2, "晚潮涨起。"),
-    media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }] },
+    media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_high" }] },
   }
   const rainySibling = {
     ...timelineNode(4, 1, "细雨落篷。"),
-    media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }] },
+    media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_rain" }] },
   }
 
   const runScenario = () => {
     registry.set(card, view)
-    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "ferry"), storyRow(20, "other")] })
+    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "media"), storyRow(20, "other")] })
     registry.set(log, L.of({ nodes: [n0], head: NodeId.make(1) }))
     registry.set(draft, null)
     flush()
@@ -104,7 +97,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
 
     const first = scope.readReader()
     assert.equal(first.length, 1)
-    assert.equal(first[0].item, "calm")
+    assert.equal(first[0].item, "figure_base")
     assert.equal(first, scope.readStatus())
 
     // Streaming draft on a sibling branch does NOT alter committed `path().at(-1)` portraits!
@@ -112,7 +105,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     flush()
     assert.equal(scope.readReader(), first)
 
-    // Turn 2 commits with unchanged `(ferryman, calm)` -> exact same reference `=== first` (zero flicker!).
+    // Turn 2 commits with unchanged `(figure, calm)` -> exact same reference `=== first` (zero flicker!).
     apply({ kind: "change", revision: "r.1", node: n1Same, head: NodeId.make(2) })
     flush()
     assert.equal(scope.readReader(), first)
@@ -123,37 +116,37 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     flush()
     const high = scope.readReader()
     assert.equal(high.length, 1)
-    assert.equal(high[0].item, "high_tide")
+    assert.equal(high[0].item, "figure_high")
     assert.equal(high, scope.readStatus())
 
-    // Checkout to rainy sibling branch -> updates to `rain_cape`.
+    // Checkout to rainy sibling branch -> updates to `figure_rain`.
     apply({ kind: "change", revision: "r.1", node: rainySibling, head: NodeId.make(4) })
     flush()
     assert.equal(scope.readReader().length, 1)
-    assert.equal(scope.readReader()[0].item, "rain_cape")
+    assert.equal(scope.readReader()[0].item, "figure_rain")
 
     // Ancestor `setField` broadcasts `updated` nodes on active path -> updates reactively!
     apply({ kind: "change", revision: "r.1", head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 1)
-    assert.equal(scope.readReader()[0].item, "high_tide")
+    assert.equal(scope.readReader()[0].item, "figure_high")
     const invalidatedN2 = {
       ...n2High,
-      media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
+      media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }] },
     }
     apply({ kind: "change", revision: "r.1", node: n0, updated: [invalidatedN2], head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 1)
-    assert.equal(scope.readReader()[0].item, "calm")
+    assert.equal(scope.readReader()[0].item, "figure_base")
 
-    // Browsing another card while story 10 (`ferry`) stays open in background: the covered reader keeps its own
+    // Browsing another card while story 10 (`media`) stays open in background: the covered reader keeps its own
     // story's portraits, the same array, and never reads the other card's media.
     const kept = scope.readReader()
     registry.set(card, { ...view, id: CardId.make("other_card"), media: { portraits: [] } })
     flush()
     assert.equal(scope.readReader(), kept)
-    // the story moves to another card: nothing of `ferry` is drawn
-    registry.set(stories, { current: StoryId.make(20), stories: [storyRow(10, "ferry"), storyRow(20, "other")] })
+    // the story moves to another card: nothing of `media` is drawn
+    registry.set(stories, { current: StoryId.make(20), stories: [storyRow(10, "media"), storyRow(20, "other")] })
     flush()
     assert.deepEqual(scope.readReader(), [])
 
@@ -162,7 +155,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     // Late `record` / `demand` illustration amendment keeps block text memos untouched (selection stability).
     const sketchView = {
       ...view,
-      media: { ...view.media, illustrations: [{ theater: "ferry_cg" }, { theater: "player_custom_sketch" }] },
+      media: { ...view.media, illustrations: [{ theater: "scene_cg" }, { theater: "player_custom_sketch" }] },
       layer: {
         ...view.layer,
         theaters: [...view.layer.theaters, { ...customSketch, from: "card" as const, mode: "manual" as const }],
@@ -170,7 +163,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     }
     const pendingTurn = timelineNode(20, 1, "第一段渡口晚风。\n\n第二段芦苇摇晃。")
     registry.set(card, sketchView)
-    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "ferry")] })
+    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "media")] })
     registry.set(log, L.of({ nodes: [n0, pendingTurn], head: NodeId.make(20) }))
     flush()
 
@@ -202,15 +195,15 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
         ...pendingTurn,
         stages: { record: { status: "committed" as const } },
         media: {
-          illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
+          illustrations: [{ theaterId: "scene_cg", catalog: "scenes", id: "scene_base", afterParagraph: 1 }],
         },
       },
       head: NodeId.make(20),
     })
     flush()
     assert.equal(blockParses, 2)
-    assert.equal(proseScope.readBuckets().get(1)?.[0]?.id, "misty_pier")
-    assert.equal(proseScope.readBuckets().get(1)?.[0]?.theaterId, "ferry_cg")
+    assert.equal(proseScope.readBuckets().get(1)?.[0]?.id, "scene_base")
+    assert.equal(proseScope.readBuckets().get(1)?.[0]?.theaterId, "scene_cg")
 
     // Subsequent `demand` amends node 20 with custom theater illustration; block text memo STILL does NOT re-run!
     apply({
@@ -221,11 +214,11 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
         stages: { record: { status: "committed" as const } },
         media: {
           illustrations: [
-            { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
-            { theaterId: "player_custom_sketch", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
+            { theaterId: "scene_cg", catalog: "scenes", id: "scene_base", afterParagraph: 1 },
+            { theaterId: "player_custom_sketch", catalog: "scenes", id: "scene_high", afterParagraph: 2 },
           ],
         },
-        theater: { player_custom_sketch: [{ afterParagraph: 2, id: "night_crossing" }] },
+        theater: { player_custom_sketch: [{ afterParagraph: 2, id: "scene_high" }] },
       },
       head: NodeId.make(20),
     })

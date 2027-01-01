@@ -17,10 +17,11 @@ import type { Call } from "../../runtime/src/session.ts"
 import { runInNewContext } from "node:vm"
 import { beforeAll, test } from "vite-plus/test"
 import { bundleGuard, bundleServer, withServer } from "../web/bundle.ts"
-import { verbatim } from "../../runtime/test/cards/index.ts"
+import { full, verbatim } from "../../runtime/test/cards/index.ts"
 import { packCardZip, zipSource } from "../../runtime/src/bundle.ts"
 import { MEDIA_FORMATS } from "../../runtime/src/media.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../../runtime/support/sandbox.ts"
+import { printCard } from "../../runtime/support/yaml.ts"
 import { latest } from "../../server/src/sqlite-schema.ts"
 
 let code: string
@@ -46,7 +47,7 @@ beforeAll(async () => {
   }
 })
 
-const card = await Bun.file(new URL("../../runtime/test/cards/wuxia.yaml", import.meta.url)).text()
+const card = printCard(full)
 const cardBytes = new TextEncoder().encode(card)
 const quickjsWasm = await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer()
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64")
@@ -295,7 +296,7 @@ const makeMyGo = (
       parts.end()
       return
     }
-    if (req.url === "https://cards.example/wuxia.yaml") {
+    if (req.url === "https://cards.example/fixture.yaml") {
       const mid = Math.floor(cardBytes.byteLength / 2)
       parts.push({ status: 200, statusText: "OK", headers: [["content-type", "application/yaml"]], url: req.url })
       parts.push({ chunk: toBase64(cardBytes.subarray(0, mid)) })
@@ -539,14 +540,14 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal((await fullApi("")).status, 404) // `/api` bare rewrites to `/` (POST-only)
   assert.equal((await api("/cards", { method: "POST", body: card })).status, 200) // Bun.YAML, SHA-256, relative /api
   assert.equal((await fullApi("/cards?replace=1", { method: "POST", body: card })).status, 200) // full origin /api
-  const exported = await api("/cards/wuxia/export.yaml")
-  assert.match(exported.headers.get("content-disposition") ?? "", new RegExp(encodeURIComponent("竹林.yaml")))
-  assert.match(await exported.text(), /^id: wuxia$/m)
+  const exported = await api("/cards/fixture/export.yaml")
+  assert.match(exported.headers.get("content-disposition") ?? "", new RegExp(encodeURIComponent(`${full.title}.yaml`)))
+  assert.match(await exported.text(), /^id: fixture$/m)
   assert.equal(tavernHost.insetsHandled, schemeOrigin === "https://mygo.localhost")
-  const whole = (await (await api("/cards/wuxia/whole")).json()) as { rev: string }
+  const whole = (await (await api("/cards/fixture/whole")).json()) as { rev: string }
   assert.match(whole.rev, /^[0-9a-f]{64}$/)
   // The page's SQLite bridge sees the same independent shelf and assembly writes as the server.
-  const localPath = "/cards/wuxia/local"
+  const localPath = "/cards/fixture/local"
   const putLocal = async (body: object) => {
     const response = await api(localPath, { method: "PUT", body: JSON.stringify(body) })
     assert.equal(response.status, 200)
@@ -727,14 +728,14 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const linked = await api("/cards/link", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ url: "https://cards.example/wuxia.yaml", replace: true }),
+    body: JSON.stringify({ url: "https://cards.example/fixture.yaml", replace: true }),
   })
   assert.equal(linked.status, 200)
-  const cardRequest = outbound.find((c) => c.url === "https://cards.example/wuxia.yaml")!
+  const cardRequest = outbound.find((c) => c.url === "https://cards.example/fixture.yaml")!
   assert.equal(new Headers(cardRequest.headers).get("x-tavern-fetch-proxy"), proxy)
   assert.deepEqual(((await linked.json()) as { card: { origin: unknown } }).card.origin, {
     via: "link",
-    url: "https://cards.example/wuxia.yaml",
+    url: "https://cards.example/fixture.yaml",
   })
 
   // External http(s) calls bypass `new Request()` so player-configured forbidden headers survive intact; non-http(s)
@@ -857,7 +858,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   }
 
   const made = (await (
-    await fullApi("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+    await fullApi("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "fixture" }) })
   ).json()) as { current: number }
   const told = await api("/", {
     method: "POST",
@@ -877,7 +878,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     200,
   )
   const other = (await (
-    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "fixture" }) })
   ).json()) as { current: number }
   await (
     await api("/", {
@@ -937,7 +938,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   }
   const patched = (await (await api("/stories")).json()) as { stories: Row[] }
   // GET /stories/search: single /__db crossing for both >=3-char FTS5 and 1-char scan paths
-  for (const q of ["雨夜", "竹林深"]) {
+  for (const q of ["雨夜", "测试卡"]) {
     before = bridgeRequests
     const searched = await api(`/stories/search?q=${encodeURIComponent(q)}`)
     assert.equal(searched.status, 200, q)
@@ -959,7 +960,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(bridgeRequests - before, 1)
   assert.deepEqual([view.choices.pack, view.choices.persona], ["starter", { kind: "persona", id: "wanderer" }])
   before = bridgeRequests
-  assert.equal((await api("/cards/wuxia")).status, 200)
+  assert.equal((await api("/cards/fixture")).status, 200)
   assert.equal(bridgeRequests - before, 1)
   // a palette change leaves the story's session, the pack and the shelf where they are
   await (await api("/nodes", { headers: story })).json() // the story's session is resident
@@ -978,7 +979,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   // Editing an ancestor's field on a 100-node story projects all descendants under one Assembly and one read:
   // /__db crossings must stay O(1) instead of scaling 4N + 8 (previously 408 crossings at N = 100).
   const deep = (await (
-    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "fixture" }) })
   ).json()) as { current: number }
   const deepStory = { ...json, "x-tavern-story": String(deep.current) }
   await api(`/stories/${deep.current}`, {
@@ -1036,7 +1037,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal((await api(`/stories/${other.current}`, { method: "DELETE" })).status, 200)
 
   // every card's local row in one answer, as the client's cold start asks (wire.ts `fetchLocals`)
-  assert.deepEqual(await (await api("/locals")).json(), { wuxia: { id: "local", name: "wuxia", card: "wuxia" } })
+  assert.deepEqual(await (await api("/locals")).json(), { fixture: { id: "local", name: "fixture", card: "fixture" } })
 
   // A card's own files (#265): the .zip's bytes go to Go's pool (media.go) as bytes, the library keeps pointers only,
   // the card's view names /__media URLs that load from Go, and the export reads the bytes back into a .zip.
@@ -1086,10 +1087,10 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   // tavernHost.save: bytes to Go (a Blob gets no body through WebKit's custom scheme), and the outcome from the body
   // of an answer that began before the picker opened: saved, cancelled, or why not. A failure before the picker has
   // its own status; an answer cut short is said in plain words, not as a parse error.
-  const file = new Blob(["id: wuxia\n"])
+  const file = new Blob(["id: fixture\n"])
   assert.equal(await tavernHost.save(file, "古风/武侠.yaml"), true)
   assert.equal(posted[0].name, "古风/武侠.yaml")
-  assert.ok(posted[0].body instanceof ArrayBuffer && new TextDecoder().decode(posted[0].body) === "id: wuxia\n")
+  assert.ok(posted[0].body instanceof ArrayBuffer && new TextDecoder().decode(posted[0].body) === "id: fixture\n")
   saveAnswer = () => Response.json({ saved: false })
   assert.equal(await tavernHost.save(file, "a.yaml"), false)
   saveAnswer = () => Response.json({ saved: false, error: "The file could not be saved: disk full" })
@@ -1241,7 +1242,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     [made.current],
   )
   const again = (await (
-    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "fixture" }) })
   ).json()) as { current: number }
   const reopened = await api("/", {
     method: "POST",

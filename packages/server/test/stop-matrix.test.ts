@@ -20,7 +20,7 @@ import { collect, parseSse, withServer } from "./helpers.ts"
 
 const card: Card = {
   ...full,
-  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
+  lore: full.lore.map((e) => (e.id === "secret" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
   theaters: [
     ...(full.theaters ?? []),

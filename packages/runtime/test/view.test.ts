@@ -1,5 +1,5 @@
 import { committed, laid } from "../support/perform.ts"
-import { beforeAll, test } from "vite-plus/test"
+import { afterAll, beforeAll, test } from "vite-plus/test"
 import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 // src/view.ts against the real thing: the documents a session sends for a turn, captured off a scripted model, hold
 // exactly the head fragments, the lookup index and the record asks view prints for the same state. Then bin/card.ts's
@@ -7,7 +7,7 @@ import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Card } from "../src/card.ts"
@@ -16,18 +16,96 @@ import { makeSession } from "../src/session.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { fields, openings, view } from "../src/view.ts"
-import { cardFile, cardNames, loadCard, starter as player } from "./cards/index.ts"
+import { printCard } from "../support/yaml.ts"
+import { bare, chat, full, logical, starter as player, verbatim } from "./cards/index.ts"
+import { dock, panels, writeMedia } from "./cards/media.ts"
 import { runCard } from "./command.ts"
 
-// A real turn on 盐道 from its second greeting, with 局势 set on the greeting node: every call's messages kept.
-const yandao = await loadCard("yandao")
+/** A card nobody is named in: prose gated by a number and by an enum, a standing entry, and a second opening whose
+ *  patches set both and whose event opens the entry's second layer on turn 1. */
+const branching: Card = {
+  id: CardId.make("branching"),
+  title: "分支测试卡",
+  fiction: [
+    { id: "style", label: "文风", text: "文风占位。" },
+    {
+      id: "tense",
+      label: "紧张",
+      condition: "局势到 6 以后",
+      when: { path: "局势", op: "gte", value: 6 },
+      text: "局势紧张占位。",
+    },
+    {
+      id: "late",
+      label: "事后",
+      condition: "故事从事后讲起时",
+      when: { path: "起点", is: "事后" },
+      text: "事后起点占位。",
+    },
+  ],
+  greetings: [
+    { text: "第一个开场占位。" },
+    {
+      patches: [
+        { op: "replace", path: "/局势", value: 7 },
+        { op: "replace", path: "/起点", value: "事后" },
+      ],
+      events: ["冲突:升级"],
+      text: "第二个开场占位。",
+    },
+  ],
+  state: {
+    schema: {
+      type: "object",
+      properties: {
+        局势: {
+          type: "integer",
+          minimum: 0,
+          maximum: 10,
+          "x-start": true,
+          "x-prompt": "局势紧张加 2，缓和减 2，没有变化不变",
+        },
+        起点: { enum: ["平静", "事后"], "x-start": true },
+        记事: {
+          type: "array",
+          "x-fold": "append",
+          "x-prompt": "发生的事实，一两句话；没有则不写",
+          items: { type: "string" },
+        },
+      },
+      required: ["局势", "起点", "记事"],
+    },
+    initial: { 局势: 2, 起点: "平静", 记事: [] },
+  },
+  lore: [
+    { id: "perspective", title: "叙述视角", activation: "always", text: "叙述视角占位。" },
+    {
+      id: "rumour",
+      layers: ["公开的传闻。", "背后的交易。"],
+      condition: "传闻一开始就有；冲突升级时露出背后的交易",
+      unlock: { all: [] },
+      offer: { event: "冲突:升级" },
+    },
+  ],
+  guard: [],
+}
+const dir = mkdtempSync(join(tmpdir(), "view-"))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+/** The card as an author keeps it, for the commands that read a file. */
+const fileOf = (card: Card) => {
+  const file = join(dir, `${card.id}.yaml`)
+  writeFileSync(file, printCard(card))
+  return file
+}
+
+// A real turn on it from its second greeting, with 局势 set on the greeting node: every call's messages kept.
 const scripted = fake((o) => {
   const doc = readStage(o)
   return doc.phase === "narrate" ? { text: "PROSE" } : defaultAnswer(doc, { state: {}, events: [] })
 })
 const model = () => scripted
-const S = makeSession({ card: yandao, rows: () => player, model, runCodeModeEffect: bunRunCodeModeEffect })
-const root = laid(S, yandao.greetings[1]).node!.id
+const S = makeSession({ card: branching, rows: () => player, model, runCodeModeEffect: bunRunCodeModeEffect })
+const root = laid(S, branching.greetings[1]).node!.id
 const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
   committed(S.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/局势", value: 8 }] }))
@@ -43,13 +121,13 @@ const text = (m: Message) =>
   typeof m.content === "string" ? m.content : m.content.map((p) => ("text" in p ? p.text : "")).join("")
 const sent = (phase: string) => calls.get(phase)!.map(text)
 const at = (stage: "narrate" | "lookup" | "record") =>
-  view(yandao, player, { greeting: 1, state: { 局势: "8" }, note: "继续", stage })
+  view(branching, player, { greeting: 1, state: { 局势: "8" }, note: "继续", stage })
 
 // narrate: the document is the one the session sends, made by the turn's own preparation, and every active fragment
 // printed in `head` is in it
 const n = at("narrate")
 test("the view shows the narrate document the session sends", () => {
-  assert.deepEqual(n.state, { 局势: 8, 起点: "血案", 记事: [] })
+  assert.deepEqual(n.state, { 局势: 8, 起点: "事后", 记事: [] })
   assert.deepEqual(n.doc.map(text), sent("narrate"))
   assert.match(n.text, /── narrate document: \d+ messages, ~\d+ tokens ──/)
   const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !f.split("\n")[0].endsWith("(off)"))
@@ -62,45 +140,42 @@ test("the view shows the narrate document the session sends", () => {
   )
   const prefix = sent("narrate").slice(0, 2).join("\n")
   for (const body of head) assert.ok(prefix.includes(body), body)
-  assert.match(sent("narrate")[0], /<standing_context>.*全知第三人称/s)
-  assert.match(sent("narrate")[1], /<fiction>.*白描/s)
+  assert.match(sent("narrate")[0], /<standing_context>.*叙述视角占位/s)
+  assert.match(sent("narrate")[1], /<fiction>.*文风占位/s)
 })
 
 test("the lookup view is the document the turn sends, and none when the turn may recall nothing", async () => {
   assert.deepEqual(sent("lookup"), at("lookup").doc.map(text))
   // a turn with no line and nothing told asks lookup nothing: the view says so rather than list plain entries
-  const quiet = view(yandao, player, { greeting: 1, stage: "lookup" })
+  const quiet = view(branching, player, { greeting: 1, stage: "lookup" })
   assert.deepEqual(quiet.doc, [])
   assert.match(quiet.text, /── lookup document: none, the turn asks no model \(nothing it may recall\) ──/)
-  const shown = await run("view", cardFile("yandao").pathname, "--stage", "lookup", "--greeting", "1")
+  const shown = await run("view", fileOf(branching), "--stage", "lookup", "--greeting", "1")
   assert.equal(shown.exitCode, 0, shown.stderr)
   assert.match(shown.stdout, /lookup document: none/)
   assert.doesNotMatch(shown.stdout, /Available \(/)
 })
 
 test("the catalog view, the same block in the preview and the turn (#168)", async () => {
-  assert.match(sent("lookup").join("\n"), /\nAvailable \(1, complete\):\ncard:yandao\n/)
+  assert.match(sent("lookup").join("\n"), /\nAvailable \(1, complete\):\ncard:rumour\n/)
   const r = at("record")
-  assert.doesNotMatch(r.sections[0].text, /冷峻白描|全知群像视角/)
+  assert.doesNotMatch(r.sections[0].text, /文风占位/)
   assert.deepEqual(sent("record").slice(0, -1), r.doc.map(text).slice(0, -1))
-  // openings: one line per greeting with what its `patches` put in play. ri's third opening sits on the confession
+  // openings: one line per greeting with what its `patches` put in play. dock's third opening sits on the confession
   // threshold: the window is open on turn 1, before the player has said a word (#83, read here, not live).
-  const church =
-    '"church":{"place":"教堂","time":"午后","attire":"圣女礼装","note":"彩绘玻璃映出温暖光影，空气里有淡淡的熏香与茶香。"}'
-  assert.deepEqual(openings(await loadCard("ri"), player), [
-    `greeting 0  {"好感度":15,"恋人":false,"哥哥":false,${church}}  bands: band--100  windows: -`,
-    `greeting 1  {"好感度":0,"恋人":false,"哥哥":false,${church}}  bands: band--100  windows: -`,
-    `greeting 2  {"好感度":60,"恋人":false,"哥哥":false,${church}}  bands: band-60  windows: kokuhaku→2`,
+  const room = '"room":{"place":"门厅","note":""}'
+  assert.deepEqual(openings(dock, player), [
+    `greeting 0  {"好感":15,"已告白":false,${room}}  bands: known  windows: -`,
+    `greeting 1  {"好感":0,"已告白":false,${room}}  bands: known  windows: -`,
+    `greeting 2  {"好感":60,"已告白":false,${room}}  bands: close  windows: confession→2`,
   ])
-  // fields: what the client draws each shown field as; ri's 好感度 is a scale cut by its six bands, hidden switches stay out
-  assert.deepEqual(fields(await loadCard("ri")), [
-    "field /好感度  scale -30..100  cuts 0 20 40 60 80 90",
-    "field /church/place  steps 教堂 | 小镇街道 | 面包房 | 市场 | 诊所 | 池边",
-    "field /church/time  steps 清晨 | 午后 | 黄昏 | 夜晚",
-    "field /church/attire  steps 圣女礼装 | 米色针织私服 | 淡粉约会连衣裙",
-    "field /church/note  value",
+  // fields: what the client draws each shown field as; dock's 好感 is a scale cut by its bands, the hidden switch stays out
+  assert.deepEqual(fields(dock), [
+    "field /好感  scale -30..100  cuts 0 60",
+    "field /room/place  steps 门厅 | 庭院",
+    "field /room/note  value",
   ])
-  assert.deepEqual(fields(await loadCard("wuxia")), [
+  assert.deepEqual(fields(full), [
     "field /hp  gauge 0..100",
     "field /foe  value",
     "field /bond  scale -30..100  cuts 0 8",
@@ -110,18 +185,18 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     "field /people/*/name  value",
     "field /people/*/note  value",
   ])
-  assert.deepEqual(fields(await loadCard("yandao")), [
+  assert.deepEqual(fields(branching), [
     "field /局势  gauge 0..10  cuts 6",
-    "field /起点  steps 平静 | 血案",
+    "field /起点  steps 平静 | 事后",
     "field /记事/*  value",
   ])
-  assert.deepEqual(openings(await loadCard("banxing"), player), ["greeting 0  {}  bands: -  windows: -"])
-  assert.throws(() => view(yandao, player, { state: { 起点: "fight" } }))
-  assert.throws(() => view(yandao, player, { greeting: 5 }), /greeting 5/)
-  for (const name of cardNames) assert.equal((await run("check", cardFile(name).pathname)).exitCode, 0, name)
+  assert.deepEqual(openings(bare, player), ["greeting 0  {}  bands: -  windows: -"])
+  assert.throws(() => view(branching, player, { state: { 起点: "别处" } }))
+  assert.throws(() => view(branching, player, { greeting: 5 }), /greeting 5/)
+  for (const card of [bare, chat, full, verbatim]) assert.equal((await run("check", fileOf(card))).exitCode, 0, card.id)
   assert.match(
-    (await run("check", cardFile("yandao").pathname)).stdout,
-    /^greeting 1 {2}\{"局势":7,"起点":"血案","记事":\[\]\} {2}bands: tense, blood/m,
+    (await run("check", fileOf(branching))).stdout,
+    /^greeting 1 {2}\{"局势":7,"起点":"事后","记事":\[\]\} {2}bands: tense, late/m,
   )
   const bad: Card = {
     id: CardId.make("bad"),
@@ -130,9 +205,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     lore: [{ id: "x", layers: ["一层。"], unlock: { all: [] }, offer: { path: "/ghost", is: 1 } }],
     guard: [],
   }
-  const file = join(mkdtempSync(join(tmpdir(), "card-")), "bad.yaml")
-  writeFileSync(file, Bun.YAML.stringify(bad))
-  const failed = await run("check", file)
+  const failed = await run("check", fileOf(bad))
   assert.equal(failed.exitCode, 1)
   assert.match(failed.stdout, /error state-path lore\.x\.offer/)
   const missing = await run("view", "nope")
@@ -141,16 +214,16 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   // Lore noise: an entry fully unlocked with no window is one count line, its constant gates are not explained, and a
   // stage that reads no lore (record) prints neither the list nor the lore gates.
   const open: Card = {
-    ...yandao,
-    lore: [...yandao.lore, { id: "plain", layers: ["常识。"], unlock: { all: [] }, offer: { any: [] } }],
+    ...branching,
+    lore: [...branching.lore, { id: "plain", layers: ["常识。"], unlock: { all: [] }, offer: { any: [] } }],
   }
   const narrated = view(open, player)
   assert.match(
     section(narrated, "lore")!,
-    /^yandao {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)(?:\n|$)/m,
+    /^rumour {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)(?:\n|$)/m,
   )
   assert.match(section(view(open, player, { lore: true }), "lore")!, /\nplain {2}layer 1\/1/)
-  assert.match(section(narrated, "gates")!, /lore\.yandao\./)
+  assert.match(section(narrated, "gates")!, /lore\.rumour\./)
   assert.doesNotMatch(section(narrated, "gates")!, /lore\.plain\./)
   const recorded = view(open, player, { stage: "record" })
   assert.equal(section(recorded, "lore"), undefined)
@@ -159,7 +232,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   // session does, the narrate preview never.
   {
     const card: Card = {
-      ...yandao,
+      ...branching,
       lore: [
         {
           id: "keeper",
@@ -224,12 +297,12 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   }
   // Empty-history preview uses the same state, permissions and state-expanded asks as a real turn.
   {
-    const baseProps = (yandao.state!.schema as { properties: Record<string, unknown> }).properties
+    const baseProps = (branching.state!.schema as { properties: Record<string, unknown> }).properties
     const card: Card = {
-      ...yandao,
+      ...branching,
       state: {
         schema: {
-          ...yandao.state!.schema,
+          ...branching.state!.schema,
           properties: {
             ...baseProps,
             scene: {
@@ -240,7 +313,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
           },
           required: ["局势", "起点", "记事", "scene"],
         },
-        initial: { ...(yandao.state!.initial as Record<string, unknown>), scene: { place: "inn" } },
+        initial: { ...(branching.state!.initial as Record<string, unknown>), scene: { place: "inn" } },
       },
       theaters: [
         {
@@ -329,7 +402,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       tool: { name: "actual_content" },
       narrate: { lead: [{ role: "system", text: "SHELL" }] },
     }
-    const v = view(yandao, player, { hat: { id: HatId.make("w"), ...hat } })
+    const v = view(branching, player, { hat: { id: HatId.make("w"), ...hat } })
     assert.deepEqual(
       v.doc.map((m) => m.role),
       ["system", "user"],
@@ -339,65 +412,60 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       /── delivery tool actual_content, wrapping \d+ messages \(prefix cache off\) ──\ndescription:\nDeliver the complete scene narration\.\n\n<message role="system">/,
     )
     assert.match(v.text, /text parameter: The full reply, nothing omitted\./)
-    const hatFile = join(mkdtempSync(join(tmpdir(), "hat-")), "wrap.hat.json")
+    const hatFile = join(dir, "wrap.hat.json")
     writeFileSync(hatFile, JSON.stringify(hat))
-    const shown = await run("view", cardFile("yandao").pathname, "--hat", hatFile)
+    const shown = await run("view", fileOf(branching), "--hat", hatFile)
     assert.equal(shown.exitCode, 0, shown.stderr)
     assert.match(shown.stdout, /── delivery tool actual_content, wrapping/)
     writeFileSync(hatFile, JSON.stringify({ ...hat, tool: { name: "no spaces allowed" } }))
-    const badHat = await run("view", cardFile("yandao").pathname, "--hat", hatFile)
+    const badHat = await run("view", fileOf(branching), "--hat", hatFile)
     assert.equal(badHat.exitCode, 1)
     assert.match(badHat.stderr, /is not one every model accepts/)
   }
-  // `view --views` on the shipped sample 渡口: the opening by default, a scenario's step, JSON, the page.
+  // `view --views` on a card folder: the opening by default, a scenario's step, JSON, the page.
   {
-    const ferry = new URL("../../../samples/ferry/ferry.yaml", import.meta.url).pathname
-    const opening = await run("view", ferry, "--views")
+    const file = writeMedia(join(dir, "media"))
+    const opening = await run("view", file, "--views")
     assert.equal(opening.exitCode, 0, opening.stderr)
     assert.match(
       opening.stdout,
-      /^ferry at \{"潮位":1,"天气":"晴","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 0 \(node 0\)\n/,
+      /^media at \{"水位":1,"天气":"晴","gate":\{"open":false,"side":"近侧"\}\}, opening 0 \(node 0\)\n/,
     )
-    assert.match(opening.stdout, /\nferry_hud \(沧江渡口风物栏\) \[inline\/latest, height 124px\]: mounted$/m)
+    assert.match(opening.stdout, /\nstatus_hud \(状态栏\) \[inline\/latest, height 124px\]: mounted$/m)
     // each view's place and resolved box: a side dock (no residency), a per-turn box waiting for its theater
-    const hut = await run(
-      "view",
-      new URL("../../../skills/card-author/examples/status-view.yaml", import.meta.url).pathname,
-      "--views",
-    )
-    assert.equal(hut.exitCode, 0, hut.stderr)
-    assert.match(hut.stdout, /\nhud \(小屋状态\) \[side dock, width 300px, weight 1\]: mounted consumes=\[options\]\n/)
-    assert.match(hut.stdout, /\nradio \(电台\) \[inline\/turn, height 168px\]: not mounted \(turn-nothing\)$/m)
+    const both = await run("view", fileOf(panels), "--views")
+    assert.equal(both.exitCode, 0, both.stderr)
+    assert.match(both.stdout, /\nhud \(状态\) \[side dock, width 300px, weight 1\]: mounted consumes=\[options\]\n/)
+    assert.match(both.stdout, /\nradio \(声音\) \[inline\/turn, height 168px\]: not mounted \(turn-nothing\)$/m)
     // the second opening and a field set on it, as the player's 改数值 would
-    const rain = await run("view", ferry, "--views", "--greeting", "1", "--state", "潮位=3")
-    assert.match(rain.stdout, /^ferry at \{"潮位":3,"天气":"雨","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 1/)
+    const rain = await run("view", file, "--views", "--greeting", "1", "--state", "水位=3")
+    assert.match(rain.stdout, /^media at \{"水位":3,"天气":"雨","gate":\{"open":false,"side":"近侧"\}\}, opening 1/)
     // a scenario: the state after its turns; --step reads an earlier node
-    const dir = mkdtempSync(join(tmpdir(), "views-"))
-    const scenario = join(dir, "ferry.scenario.yaml")
+    const scenario = join(dir, "media.scenario.yaml")
     writeFileSync(
       scenario,
       Bun.YAML.stringify({
         greeting: 0,
         steps: [
-          { text: "等潮" },
-          { text: "上船", replies: { record: [{ state: { 潮位: 2, boat: { aboard: true, moor: "江心" } } }] } },
+          { text: "第一步。" },
+          { text: "第二步。", replies: { record: [{ state: { 水位: 2, gate: { open: true, side: "中间" } } }] } },
         ],
       }),
     )
-    const played = await run("view", ferry, "--views", "--scenario", scenario)
+    const played = await run("view", file, "--views", "--scenario", scenario)
     assert.equal(played.exitCode, 0, played.stderr)
     assert.match(played.stdout, /after scenario step 2 of 2 \(node 2\)/)
-    assert.match(played.stdout, /"aboard":true/)
-    const first = await run("view", ferry, "--views", "--scenario", scenario, "--step", "1")
+    assert.match(played.stdout, /"open":true/)
+    const first = await run("view", file, "--views", "--scenario", scenario, "--step", "1")
     assert.match(first.stdout, /after scenario step 1 of 2 \(node 1\)/)
-    assert.match(first.stdout, /"aboard":false/)
+    assert.match(first.stdout, /"open":false/)
     // JSON: the same report, stable keys
-    const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
+    const json = JSON.parse((await run("view", file, "--views", "--json")).stdout)
     assert.deepEqual(Object.keys(json), ["card", "node", "at", "views", "empty"])
     // before its opening the story is empty, and an inline view waits for a turn
     assert.deepEqual(
       json.empty.map((v: { id: string; mounted: boolean; reason?: string }) => [v.id, v.mounted, v.reason]),
-      [["ferry_hud", false, "not-on-empty"]],
+      [["status_hud", false, "not-on-empty"]],
     )
     assert.deepEqual(
       json.views.map((v: { id: string; frame: unknown; residency?: string; mounted: boolean; reason?: string }) => [
@@ -407,9 +475,9 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
         v.mounted,
         v.reason,
       ]),
-      [["ferry_hud", { surface: "inline", height: 124 }, "latest", true, undefined]],
+      [["status_hud", { surface: "inline", height: 124 }, "latest", true, undefined]],
     )
-    assert.equal(json.views[0].snapshot.state.boat.moor, "岸边")
+    assert.equal(json.views[0].snapshot.state.gate.side, "近侧")
     // refusals: stage flags with --views, views flags without it, a step out of range, a greeting with a scenario
     for (const [args, said] of [
       [["--views", "--stage", "record"], /--stage shapes a stage's document/],
@@ -421,11 +489,11 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       [["--views", "--greeting", "5"], /--greeting 5: the card has 2 opening\(s\)/],
       [["--views", "--scenario", join(dir, "none.yaml")], /--scenario .*none\.yaml/],
     ] as const) {
-      const r = await run("view", ferry, ...args)
+      const r = await run("view", file, ...args)
       assert.equal(r.exitCode, 1, args.join(" "))
       assert.match(r.stderr, said)
     }
-    const noViews = await run("view", cardFile("yandao").pathname, "--views")
+    const noViews = await run("view", fileOf(branching), "--views")
     assert.equal(noViews.exitCode, 1)
     assert.match(noViews.stderr, /declares no views/)
   }
@@ -435,9 +503,9 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
 })
 
 test("card check forwards the pure sandbox to greeting previews when card.logic is present", async () => {
-  const checked = await run("check", new URL("../../../samples/life-of-pi/life-of-pi.yaml", import.meta.url).pathname)
+  const checked = await run("check", fileOf(logical))
   assert.equal(checked.exitCode, 0, checked.stderr)
-  assert.match(checked.stdout, /^greeting 0 {2}\{"钟点":7/m)
+  assert.match(checked.stdout, /^greeting 0 {2}\{"hour":7/m)
 })
 
 // the commands, as `tavern card` runs them: exit codes and output

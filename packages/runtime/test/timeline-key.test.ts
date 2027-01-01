@@ -3,12 +3,9 @@ import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-// `timelineKey` (session.ts) against `timeline()` itself: a story tree is played once on 渡口 (world, media-bound
+// `timelineKey` (session.ts) against `timeline()` itself: a story tree is played once on the media card (world, media-bound
 // chronicles, a theater product, a `latest` view, readouts, lore) under a pack with an invocable standing entry, then
 // replayed on mutated cards and rows. What the key strips must leave every node as it was; what it keeps must move it.
-import { validateCard } from "../src/author.ts"
 import type { Card } from "../src/card.ts"
 import { PackId, ProductId, ResourceId } from "../src/ids.ts"
 import type { Rows } from "../src/layer.ts"
@@ -16,16 +13,13 @@ import * as Log from "../src/log.ts"
 import type { Theater } from "../src/theater.ts"
 import { timelineKey } from "../src/assembly.ts"
 import { makeSession, outcome } from "../src/session.ts"
-import { parseCard } from "../support/author.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
+import { media } from "./cards/media.ts"
 
-const ferry = validateCard(
-  parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
-).card!
 // the theater on, so turns carry it; banned words of its own
 const card: Card = {
-  ...ferry,
-  theaters: ferry.theaters!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
+  ...media,
+  theaters: media.theaters!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
   lexicon: [{ id: "sigh", pattern: "不由得.{0,8}" }],
 }
 const pin = ResourceId.make("pack:starter/pin")
@@ -57,19 +51,19 @@ const rows: Rows = {
     snippets: [{ id: "look", name: "环顾", text: "我环顾{{place}}" }],
   },
 }
-const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options: ["上船", "等潮"] }))
+const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options: ["进门", "等待"] }))
 
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
 const root = laid(played, card.greetings[0]).node!
 const first = await Effect.runPromise(
-  outcome(played.perform({ kind: "advance", parent: root.id, input: { text: "上船" } })),
+  outcome(played.perform({ kind: "advance", parent: root.id, input: { text: "进门" } })),
 )
 const invoked = await Effect.runPromise(
   outcome(played.perform({ kind: "advance", parent: first.id, input: { text: "讲讲规矩", invoke: [pin] } })),
 )
 const swiped = await Effect.runPromise(outcome(played.perform({ kind: "swipe", node: invoked.id })))
-await Effect.runPromise(outcome(played.perform({ kind: "advance", parent: swiped.id, input: { text: "开船" } })))
+await Effect.runPromise(outcome(played.perform({ kind: "advance", parent: swiped.id, input: { text: "出门" } })))
 const story = Log.snapshot(played.log)
 const replay = (c: Card, r: Rows) =>
   makeSession({ card: c, rows: () => r, model: () => model, store: { read: () => story, write: () => {} } })
@@ -81,7 +75,7 @@ const base = { key: timelineKey(card, rows), timeline: told(replay(card, rows)) 
 it("the played story exercises what the timeline projects", () => {
   const nodes = base.timeline.nodes
   assert.equal(nodes.length, 5)
-  assert.ok(nodes.some((n) => n.invocations.some((c) => c.resourceId === pin && c.title === "老艄公的规矩")))
+  assert.ok(nodes.some((n) => n.invocations.some((c) => c.resourceId === pin && c.title === "看守的规矩")))
   assert.ok(nodes.some((n) => n.theater.inner === "心声"))
   assert.ok(nodes.some((n) => n.media?.illustrations?.length))
   assert.ok(nodes.some((n) => n.state))
@@ -189,23 +183,23 @@ const kept: Record<string, (c: Card, r: Rows) => { card: Card; rows: Rows }> = {
       ...c,
       state: {
         ...c.state!,
-        initial: { ...(c.state!.initial as Record<string, unknown>), boat: { aboard: true, moor: "江心" } },
+        initial: { ...(c.state!.initial as Record<string, unknown>), gate: { open: true, side: "中间" } },
       },
     },
     rows: r,
   }),
   "lore enabled": (c, r) => ({
-    card: { ...c, lore: c.lore.map((e) => (e.id === "baishadu" ? { ...e, enabled: false } : e)) },
+    card: { ...c, lore: c.lore.map((e) => (e.id === "place" ? { ...e, enabled: false } : e)) },
     rows: r,
   }),
   "lore unlock": (c, r) => ({
     card: {
       ...c,
-      lore: c.lore.map((e) => (e.id === "baishadu" ? { ...e, unlock: { path: "潮位", op: "gte", value: 3 } } : e)),
+      lore: c.lore.map((e) => (e.id === "place" ? { ...e, unlock: { path: "水位", op: "gte", value: 3 } } : e)),
     },
     rows: r,
   }),
-  "card names": (c, r) => ({ card: { ...c, names: { char: "船老大" } }, rows: r }),
+  "card names": (c, r) => ({ card: { ...c, names: { char: "门房" } }, rows: r }),
   "pack names": (c, r) => ({ card: c, rows: { pack: { ...r.pack!, names: { place: "南岸" } } } }),
   catalogs: (c, r) => ({
     card: {
@@ -217,7 +211,7 @@ const kept: Record<string, (c: Card, r: Rows) => { card: Card; rows: Rows }> = {
     rows: r,
   }),
   heading: (c, r) => ({ card: { ...c, heading: "天气" }, rows: r }),
-  "the title of an invoked pack entry": (c, r) => ({ card: c, rows: withPin(r, "渡口规矩") }),
+  "the title of an invoked pack entry": (c, r) => ({ card: c, rows: withPin(r, "这里的规矩") }),
 }
 
 it("a change the timeline reads moves the key, on a card with views and on one without", () => {
@@ -234,7 +228,7 @@ it("a change the timeline reads moves the key, on a card with views and on one w
     timelineKey(
       {
         ...c,
-        theaters: c.theaters!.map((p) => (p.id === "ferry_cg" ? { ...p, schema: { ...p.schema, maxItems: 1 } } : p)),
+        theaters: c.theaters!.map((p) => (p.id === "scene_cg" ? { ...p, schema: { ...p.schema, maxItems: 1 } } : p)),
       },
       rows,
     )
@@ -247,7 +241,7 @@ it("an invoked pack entry turned off keeps its chip title on past turns", () => 
     pack: { ...rows.pack!, entries: rows.pack!.entries!.map((e) => (e.id === "pin" ? { ...e, enabled: false } : e)) },
   }
   const chip = (r: Rows) => replay(card, r).timelineNode(invoked.id).invocations
-  assert.deepEqual(chip(off), [{ resourceId: pin, title: "老艄公的规矩", source: "pack" }])
+  assert.deepEqual(chip(off), [{ resourceId: pin, title: "看守的规矩", source: "pack" }])
   assert.deepEqual(chip(off), chip(rows))
   // the names in force spell it, as they did when it was on
   assert.equal(chip({ ...off, names: { char: "阿公" } })[0].title, "阿公的规矩")

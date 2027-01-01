@@ -3,7 +3,8 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Schema } from "effect"
 import { cuts, drawn, Greeting, decodeCard } from "../src/card.ts"
-import { full, loadCard, plain } from "./cards/index.ts"
+import { bare, full, plain } from "./cards/index.ts"
+import { readCard } from "../support/author.ts"
 import { facets } from "../src/assembly.ts"
 import { cardView } from "../src/session.ts"
 import { holds, lookup } from "../src/cond.ts"
@@ -82,8 +83,8 @@ const pics = {
   },
 }
 
-test("a card is a YAML file by name: a missing one fails naming the file", async () => {
-  await assert.rejects(loadCard("nowhere"), /nowhere\.yaml/)
+test("a card is a YAML file by path: a missing one fails naming the file", async () => {
+  await assert.rejects(readCard(new URL("nowhere.yaml", import.meta.url)), /nowhere\.yaml/)
 })
 
 test("What a client draws a field as", () => {
@@ -157,10 +158,10 @@ const intNode = (prop: Record<string, unknown>) =>
   }).resolvePointer("/x")!
 
 test("facets (assembly.ts): what a card is, off its structure", async () => {
-  // facets: what a card is, off its structure. 竹林 has state, lore and more than one opening; 伴星 (no state, no
-  // lore) has none. `tokens` is the head estimate cardView reports too.
-  const { tokens: head, ...wuxia } = facets(full)
-  assert.deepEqual(wuxia, {
+  // facets: what a card is, off its structure. `full` has state, lore and more than one opening; `bare` has
+  // none. `tokens` is the head estimate cardView reports too.
+  const { tokens: head, ...structure } = facets(full)
+  assert.deepEqual(structure, {
     fields: true,
     logic: false,
     theaters: false,
@@ -168,9 +169,8 @@ test("facets (assembly.ts): what a card is, off its structure", async () => {
     openings: true,
   })
   assert.equal(head, cardView(full, plain).meta.tokens.head)
-  const banxing = await loadCard("banxing")
   assert.deepEqual(
-    { ...facets(banxing), tokens: 0 },
+    { ...facets(bare), tokens: 0 },
     {
       fields: false,
       logic: false,

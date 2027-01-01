@@ -285,10 +285,10 @@ test("the HTTP API over a real listener", () =>
         0,
         { entries: 0, layers: 0 },
         [
-          { id: "pei", label: "裴青舟" },
-          { id: "pei-cool", label: "裴青舟（戒备）", when: { path: "bond", op: "lt", value: 8 } },
-          { id: "pei-warm", label: "裴青舟（松动）", when: { path: "bond", op: "gte", value: 8 } },
-          { id: "style", label: "传统白话武侠" },
+          { id: "host", label: "角色" },
+          { id: "host-guarded", label: "角色（戒备）", when: { path: "bond", op: "lt", value: 8 } },
+          { id: "host-open", label: "角色（信任）", when: { path: "bond", op: "gte", value: 8 } },
+          { id: "style", label: "文风" },
         ],
       ],
     )

@@ -763,24 +763,15 @@ describe("frontend/dts", () => {
 })
 
 describe("frontend/dts & card types CLI", () => {
-  it("generates valid tavern.d.ts for all migrated sample cards and typechecks their view scripts with tsc --noEmit", async () => {
-    const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs")
+  it("generates valid tavern.d.ts for cards with views and typechecks their scripts with tsc --noEmit", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs")
     const { tmpdir } = await import("node:os")
-    const { join, resolve } = await import("node:path")
-    const { parseCard } = await import("../support/author.ts")
-    const { decodeCard } = await import("../src/card.ts")
-
-    const samplePaths = [
-      resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"),
-      resolve(import.meta.dirname, "../test/cards/ri.yaml"),
-      resolve(import.meta.dirname, "../../../skills/card-author/examples/status-view.yaml"),
-      resolve(import.meta.dirname, "../../../skills/card-author/examples/inline-strip.yaml"),
-    ]
+    const { join } = await import("node:path")
+    const { dock, media, panels } = await import("./cards/media.ts")
 
     const dir = mkdtempSync(join(tmpdir(), "tavern-dts-"))
     try {
-      for (const p of samplePaths) {
-        const card = decodeCard(parseCard(readFileSync(p, "utf8")))
+      for (const card of [media, dock, panels]) {
         const dts = renderFrontendDts(card)
         const cardDir = join(dir, card.id)
         const { mkdirSync } = await import("node:fs")

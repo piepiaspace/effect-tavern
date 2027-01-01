@@ -3,36 +3,20 @@ import { it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/canonical-json.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { compileState, type StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import { parseCard } from "@effect-tavern/runtime/support/author.ts"
-import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
+import { bare, chat, full, logical, verbatim } from "../../runtime/test/cards/index.ts"
+import { dock, media, panels } from "../../runtime/test/cards/media.ts"
 import { cardOf, manuscriptOf, same } from "../src/manuscript.ts"
 import { stateFields, takesPrompt, wordedState, type StateField } from "../src/state-fields.ts"
 
 type Json = Record<string, unknown>
-const root = resolve(import.meta.dirname, "../../..")
-const shipped = [
-  "samples/ferry/ferry.yaml",
-  "samples/life-of-pi/life-of-pi.yaml",
-  ...["starter", "interlude", "inline-strip", "status-view", "stream-letters", "stage-caravan"].map(
-    (name) => `skills/card-author/examples/${name}.yaml`,
-  ),
-]
-const cards = async (): Promise<[string, Card][]> => [
-  ...shipped.map((path): [string, Card] => {
-    const { card, diagnostics } = validateCard(parseCard(readFileSync(resolve(root, path), "utf8")))
-    assert.ok(card, `${path}: ${JSON.stringify(diagnostics)}`)
-    return [path, card]
-  }),
-  ...(await Promise.all(cardNames.map(async (name): Promise<[string, Card]> => [name, await loadCard(name)]))),
-]
+/** One of every kind of card: no state, a flat one, objects, lists of objects, bands, switches, fields of `logic`. */
+const cards: readonly Card[] = [bare, chat, full, logical, verbatim, media, dock, panels]
 
 /** Every shape a schema may take, its words and marks in odd places. */
 const spec: StateSpec = {
@@ -90,17 +74,16 @@ const field = (id: string, state = spec): StateField => {
 const slice = (f: StateField) => JSON.parse(f.source) as { key?: string; schema: Json; initial?: unknown; $defs?: Json }
 const asRead = (f: StateField) => ({ label: f.label ?? f.name, prompt: f.prompt ?? "" })
 
-test("a card's state is its top entries, in the schema's order, and nothing under them", async () => {
-  for (const [name, card] of await cards())
+test("a card's state is its top entries, in the schema's order, and nothing under them", () => {
+  for (const card of cards)
     assert.deepEqual(
       stateFields(card.state).map((f) => f.path),
       Object.keys(card.state?.schema.properties ?? {}),
-      name,
+      card.id,
     )
-  const byName = new Map(await cards())
-  const names = (name: string) => stateFields(byName.get(name)!.state).map((f) => f.name)
-  assert.deepEqual(names("ri"), ["好感度", "恋人", "哥哥", "教堂景况"])
-  assert.deepEqual(names("samples/ferry/ferry.yaml"), ["潮位", "天气", "渡船状态"])
+  const names = ({ state }: Card) => stateFields(state).map((f) => f.name)
+  assert.deepEqual(names(dock), ["好感", "已告白", "房间"])
+  assert.deepEqual(names(media), ["水位", "天气", "门"])
 })
 
 test("an entry says its name, its shape, its start and who writes it", () => {
@@ -169,21 +152,19 @@ test("a state behind a reference is its definition's entries, and one with no pr
   assert.equal(wordedState(trust, whole, { label: "", prompt: "Deeds." }).schema["x-prompt"], "Deeds.")
 })
 
-test("an entry's source is the rest of it: its key, its schema without its own two texts, its start, what it refers to", async () => {
-  const { state } = await loadCard("ri")
-  assert.deepEqual(slice(field("/church", state)), {
-    key: "church",
+test("an entry's source is the rest of it: its key, its schema without its own two texts, its start, what it refers to", () => {
+  const { state } = dock
+  assert.deepEqual(slice(field("/room", state)), {
+    key: "room",
     schema: {
       type: "object",
       properties: {
-        place: { enum: ["教堂", "小镇街道", "面包房", "市场", "诊所", "池边"], "x-label": "地点" },
-        time: { enum: ["清晨", "午后", "黄昏", "夜晚"], "x-label": "时段" },
-        attire: { enum: ["圣女礼装", "米色针织私服", "淡粉约会连衣裙"], "x-label": "着装" },
-        note: { type: "string", "x-label": "氛围摘记" },
+        place: { enum: ["门厅", "庭院"], "x-label": "地点" },
+        note: { type: "string", "x-label": "备注" },
       },
-      required: ["place", "time", "attire", "note"],
+      required: ["place", "note"],
     },
-    initial: (state!.initial as Json).church,
+    initial: (state!.initial as Json).room,
   })
   const defs = spec.schema.$defs as Record<string, Json>
   // a reference's own texts are its definition's, and go from there
@@ -213,20 +194,20 @@ test("an entry card.logic alone writes takes no new guidance, for record is neve
   assert.ok(stateFields(sealed).every((f) => f.logic))
 })
 
-test("a state left as it was read is the same state, entry by entry and card by card", async () => {
+test("a state left as it was read is the same state, entry by entry and card by card", () => {
   for (const f of stateFields(spec)) assert.equal(wordedState(spec, f, asRead(f)), spec)
-  for (const [name, card] of await cards()) {
+  for (const card of cards) {
     const m = manuscriptOf(card)
-    assert.ok(same(cardOf(card, m), card), name)
+    assert.ok(same(cardOf(card, m), card), card.id)
     for (const f of stateFields(card.state)) {
       const state = wordedState(m.state!, f, asRead(f))
-      assert.ok(same(cardOf(card, { ...m, state }), card), `${name}: ${f.path}`)
+      assert.ok(same(cardOf(card, { ...m, state }), card), `${card.id}: ${f.path}`)
     }
   }
 })
 
-test("a word edited on any shipped card moves that word alone, and put back gives the card back", async () => {
-  for (const [name, card] of await cards()) {
+test("a word edited on a card moves that word alone, and put back gives the card back", () => {
+  for (const card of cards) {
     const m = manuscriptOf(card)
     for (const f of stateFields(card.state).filter((f) => f.prompt !== undefined)) {
       const state = wordedState(m.state!, f, { ...asRead(f), prompt: "Another rule." })
@@ -234,11 +215,11 @@ test("a word edited on any shipped card moves that word alone, and put back give
       assert.equal(
         JSON.stringify(next),
         JSON.stringify(card).replace(`"x-prompt":${JSON.stringify(f.prompt)}`, '"x-prompt":"Another rule."'),
-        `${name}: ${f.path}`,
+        `${card.id}: ${f.path}`,
       )
       assert.deepEqual(validateCard(next).diagnostics, validateCard(card).diagnostics)
       const back = wordedState(state, field(f.id, state), asRead(f))
-      assert.ok(same(cardOf(card, { ...m, state: back }), card), `${name}: ${f.path}`)
+      assert.ok(same(cardOf(card, { ...m, state: back }), card), `${card.id}: ${f.path}`)
     }
   }
 })

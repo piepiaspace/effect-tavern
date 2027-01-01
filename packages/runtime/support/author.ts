@@ -84,14 +84,15 @@ export const checkSource = async (
   }
 }
 
+/** What `card init` writes: an empty card, as the shelf's own blank one (server shelf.ts), under a note of its fields. */
 export const scaffold = (id: string) => {
   const idError = cardIdError(id)
   if (idError) throw new Error(idError)
   const card: Card = {
     id: CardId.make(id),
     title: id,
-    fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],
-    greetings: [{ text: "门被轻轻推开。" }],
+    fiction: [],
+    greetings: [],
     lore: [],
     guard: [],
   }

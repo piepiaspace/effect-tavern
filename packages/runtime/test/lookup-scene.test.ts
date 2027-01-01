@@ -20,10 +20,10 @@ import { routed } from "../src/capabilities/router.ts"
 import { chat, full, recordingPlayer } from "./cards/index.ts"
 
 const SCENE = "院中只剩风声，同伴靠在廊柱下。"
-/** The wuxia card, its lore offered on every turn, and a walk whose steps tell what they found. */
+/** `full`, its lore offered on every turn, and a walk whose steps tell what they found. */
 const walker: Card = {
   ...full,
-  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
+  lore: full.lore.map((e) => (e.id === "secret" ? { ...e, offer: { all: [] } } : e)),
   logic: `
     export function act(state, action) {
       const n = action.payload

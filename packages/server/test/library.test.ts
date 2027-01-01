@@ -21,7 +21,7 @@ import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { makeSession, type Call, type Store } from "@effect-tavern/runtime/src/session.ts"
-import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
+import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect, Fiber, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -54,7 +54,7 @@ const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: 
 // A card-owned theater can be enabled on a single story without mutating the card or drifting its checkpoint.
 test("A card-owned theater can be enabled per story with no pack and leaves the card clean", async () => {
   const card: Card = {
-    ...(await loadCard("yandao")),
+    ...chat,
     theaters: [{ id: ProductId.make("notes"), text: "Summarize.", on: false }],
   }
   const lib = library({

@@ -155,9 +155,8 @@ test("a truncation's continuation stands on the same window, the prose written g
 
 test("a passage's opening carries no history, and says so", async () => {
   const clock = (value: number) => ({ op: "replace" as const, path: "/clock", value })
-  const { heading: _heading, ...bare } = chat
   const card: Card = {
-    ...bare,
+    ...chat,
     state: {
       schema: { type: "object", properties: { clock: { type: "integer", minimum: 0 } }, required: ["clock"] },
       initial: { clock: 0 },

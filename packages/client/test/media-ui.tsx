@@ -3,17 +3,17 @@ import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // End-to-end browser verification of the PR 2 media experience (#228):
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
 // `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake`, its pictures from the library's own pool
-// through the real `/__media/*` route (gated by `/__media-control`). Exercises the `samples/ferry` bundle install -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual
+// through the real `/__media/*` route (gated by `/__media-control`). Exercises the media card's bundle install -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual
 // `显示全部` toggle, Lightbox + `history.back()`) -> `location.reload()` (a fresh document: the gallery decoded every
-// picture, and a document reuses the images it holds) -> Sunny story Turn 0 (`ferryman/calm` in the desktop HUD,
+// picture, and a document reuses the images it holds) -> Sunny story Turn 0 (`figure/figure_base` in the desktop HUD,
 // phone `.strip-portraits` -> `PlaySheet` `.play-portraits` -> nested Lightbox + `history.back()`, and `StatusPage`
 // standing `.portraits`) -> Turn 1 state-first / illustration-later (`mediaControl({ hold })` + delayed `record`, proving
 // active prose `Selection` and `.scroll` position remain intact before AND after `record` amendment and image decode) ->
-// shelf other-card gallery isolation -> Turn 2 (`night_crossing` after paragraph 2, flicker-free portrait DOM identity) ->
-// Turn 3 (`tide: ebb` -> ferryman back to `calm` while `night_crossing` stays unlocked in mid-story Gallery) ->
-// Rainy sibling branch (`rain_cape` revealed via `fetchContext(head)` despite `high_tide` portrait first-match; `rain_lantern`
-// unlocked; `checkout` back to Sunny re-masks `rain_lantern` while keeping `night_crossing`) -> ancestor `setField` on
-// `sunny1` (`潮位 = 0` invalidates descendants and returns ferryman to `calm` on `sunny2` and live Reader) -> `location.reload()` +
+// shelf other-card gallery isolation -> Turn 2 (`scene_high` after paragraph 2, flicker-free portrait DOM identity) ->
+// Turn 3 (`tide: ebb` -> figure back to `figure_base` while `scene_high` stays unlocked in mid-story Gallery) ->
+// Rainy sibling branch (`figure_rain` revealed via `fetchContext(head)` despite `figure_high` portrait first-match; `scene_rain`
+// unlocked; `checkout` back to Sunny re-masks `scene_rain` while keeping `scene_high`) -> ancestor `setField` on
+// `sunny1` (`水位 = 0` invalidates descendants and returns figure to `figure_base` on `sunny2` and live Reader) -> `location.reload()` +
 // controllable `404` broken image (`mediaControl({ fail })` -> calm alt-text fallback) -> custom-ID `theater` product
 // (`custom_sketch` deduplicated out of generic `<Theater>`, initial `Demand` menu, `<Die />` re-roll, empty `[]` and
 // out-of-range rows returning to `Demand`) -> zero unnamed controls.
@@ -50,7 +50,7 @@ const STATE_KEY = "media-ui-reload-state"
 
 type ScriptedTurnPlan = {
   prose?: string
-  boat?: { aboard: boolean; moor: "岸边" | "江心" | "对岸" }
+  gate?: { open: boolean; side: "近侧" | "中间" | "远侧" }
   cg?: { afterParagraph: number; id: string }[]
   tide?: "rise" | "hold" | "ebb"
   sky?: "clear" | "rain"
@@ -265,15 +265,15 @@ const runGallery = async (isDesktop: boolean) => {
     `a rejected empty product preserves the original text, label and trigger: ${JSON.stringify(savedProduct)}`,
   )
 
-  // ── (a) Install the ferry bundle (+ the sketch bundle) -> static `CardPage` Gallery ──
+  // ── (a) Install the media card's bundle (+ the sketch bundle) -> static `CardPage` Gallery ──
   openSettings("cards")
   check(await until(() => Boolean(document.querySelector(".settings"))), "Settings cards page opens")
   await quiet()
   if (!isDesktop && findButton(`${t("cards.installed")}0`)) {
     await press(`${t("cards.installed")}0`)
   }
-  await installBundle("/__fixture/ferry.zip")
-  await installBundle("/__fixture/sketch-ferry.zip")
+  await installBundle("/__fixture/media.zip")
+  await installBundle("/__fixture/sketch-media.zip")
   if (!isDesktop && findButton(t("controls.backToList"))) {
     await press(t("controls.backToList"))
   }
@@ -298,8 +298,8 @@ const runGallery = async (isDesktop: boolean) => {
   }
 
   await mediaControl({ clear: true })
-  await pickShelfCard("渡口", isDesktop)
-  check(await until(() => registry.get(page) === "card"), "shelf click on 渡口 opens static CardPage")
+  await pickShelfCard("媒体测试卡", isDesktop)
+  check(await until(() => registry.get(page) === "card"), "shelf click on the media card opens static CardPage")
   await quiet()
 
   await mediaControl({ clear: "requests" })
@@ -315,14 +315,14 @@ const runGallery = async (isDesktop: boolean) => {
   )
 
   const unconditional = [
-    ["crossings", "misty_pier", "渡口薄雾"],
-    ["ferryman", "calm", "船夫·静候渡客"],
+    ["scenes", "scene_base", "场景·默认"],
+    ["figure", "figure_base", "人像·默认"],
   ] as const
   const gated = [
-    ["crossings", "night_crossing", "night-crossing"],
-    ["crossings", "rain_lantern", "rain-lantern"],
-    ["ferryman", "high_tide", "high-tide"],
-    ["ferryman", "rain_cape", "rain-cape"],
+    ["scenes", "scene_high", "scene/high"],
+    ["scenes", "scene_rain", "scene/rain"],
+    ["figure", "figure_high", "figure/high"],
+    ["figure", "figure_rain", "figure/rain"],
   ] as const
 
   for (const [cat, item, label] of unconditional) {
@@ -352,15 +352,14 @@ const runGallery = async (isDesktop: boolean) => {
   }
 
   // Tap-to-peek on a single masked tile reveals only that item without requesting the other gated items!
-  galleryTile("crossings", "night_crossing")?.querySelector<HTMLButtonElement>(".media-peek")?.click()
+  galleryTile("scenes", "scene_high")?.querySelector<HTMLButtonElement>(".media-peek")?.click()
   check(
     await until(
       () =>
-        galleryTile("crossings", "night_crossing")?.dataset.state === "revealed" &&
-        galleryTile("crossings", "night_crossing")?.querySelector(".gallery-frame")?.getAttribute("data-state") ===
-          "ready",
+        galleryTile("scenes", "scene_high")?.dataset.state === "revealed" &&
+        galleryTile("scenes", "scene_high")?.querySelector(".gallery-frame")?.getAttribute("data-state") === "ready",
     ),
-    "tap-to-peek unmasks and decodes crossings/night_crossing",
+    "tap-to-peek unmasks and decodes scenes/scene_high",
   )
   check(
     document.querySelector(".gallery-count")?.textContent?.trim() === "2 / 6",
@@ -368,10 +367,10 @@ const runGallery = async (isDesktop: boolean) => {
   )
   const afterPeekState = await mediaControl({ requests: true })
   for (const [, item, slug] of gated) {
-    if (item === "night_crossing") continue
+    if (item === "scene_high") continue
     check(
-      galleryTile("crossings", item)?.dataset.state !== "revealed" &&
-        galleryTile("ferryman", item)?.dataset.state !== "revealed" &&
+      galleryTile("scenes", item)?.dataset.state !== "revealed" &&
+        galleryTile("figure", item)?.dataset.state !== "revealed" &&
         !afterPeekState.requests.some((r) => r.path.includes(slug)),
       `tap-to-peek leaves ${slug} masked with zero /__media/* prefetch`,
     )
@@ -436,7 +435,7 @@ const runGallery = async (isDesktop: boolean) => {
   // Lightbox opens on revealed gallery tile click and closes via `history.back()` (system Back)
   touch()
   await quiet()
-  galleryTile("crossings", "misty_pier")?.querySelector<HTMLButtonElement>(".media-hit")?.click()
+  galleryTile("scenes", "scene_base")?.querySelector<HTMLButtonElement>(".media-hit")?.click()
   check(
     await until(
       () =>
@@ -446,8 +445,8 @@ const runGallery = async (isDesktop: boolean) => {
     "clicking gallery tile opens Lightbox and decodes image",
   )
   check(
-    document.querySelector(".lightbox-title")?.textContent === "渡口薄雾",
-    "Lightbox title shows card item label 渡口薄雾",
+    document.querySelector(".lightbox-title")?.textContent === "场景·默认",
+    "Lightbox title shows card item label 场景·默认",
   )
   visibleControlsHaveNames("card-gallery-lightbox")
   await systemBack(2)
@@ -467,11 +466,11 @@ const runGallery = async (isDesktop: boolean) => {
 const runStory = async (isDesktop: boolean) => {
   sessionStorage.removeItem(STATE_KEY)
   touch()
-  await showCard(CardId.make("ferry"))
-  check(await until(() => registry.get(page) === "card"), "the reloaded page opens 渡口's CardPage")
+  await showCard(CardId.make("media"))
+  check(await until(() => registry.get(page) === "card"), "the reloaded page opens the media card's CardPage")
   await quiet()
 
-  // ── (b) Start sunny story -> Turn 0 (`ferryman/calm` across desktop, phone strip -> PlaySheet -> nested Lightbox, StatusPage) ──
+  // ── (b) Start sunny story -> Turn 0 (`figure/figure_base` across desktop, phone strip -> PlaySheet -> nested Lightbox, StatusPage) ──
   const switchToOpening = await agent.act({
     steps: [{ ref: t("common.view"), action: "setValue", args: [t("card.opening")] }],
   })
@@ -483,8 +482,8 @@ const runStory = async (isDesktop: boolean) => {
   await waitTurnSettled(0)
   check(registry.get(page) === "reader", "Begin lands in Reader on sunny0 (#0)")
 
-  const hud = () => document.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="ferry_hud"] iframe')
-  check(await until(() => !!hud() && hud()!.srcdoc.includes("白沙渡")), "Greeting mounts its projected HUD")
+  const hud = () => document.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="status_hud"] iframe')
+  check(await until(() => !!hud() && hud()!.srcdoc.includes("状态栏占位")), "Greeting mounts its projected HUD")
   if (isDesktop) {
     check(!document.querySelector(".reader-portraits"), "desktop leaves the reader margin empty")
   } else {
@@ -497,7 +496,7 @@ const runStory = async (isDesktop: boolean) => {
           document.querySelectorAll(".strip-avatar").length === 1 &&
           document.querySelector(".strip-avatar")?.getAttribute("data-state") === "ready",
       ),
-      "mobile .strip-portraits shows 1 ready avatar (ferryman/calm)",
+      "mobile .strip-portraits shows 1 ready avatar (figure/figure_base)",
     )
     stripPortraits?.click()
     check(
@@ -514,8 +513,8 @@ const runStory = async (isDesktop: boolean) => {
       "PlaySheet .play-portraits shows 1 ready portrait",
     )
     check(
-      document.querySelector(".play-portrait-slot")?.textContent === "船夫" &&
-        document.querySelector(".play-portrait-item")?.textContent === "船夫·静候渡客",
+      document.querySelector(".play-portrait-slot")?.textContent === "人像" &&
+        document.querySelector(".play-portrait-item")?.textContent === "人像·默认",
       "PlaySheet portrait displays slot & item labels",
     )
     document.querySelector<HTMLButtonElement>(".play-portrait-frame .media-hit")?.click()
@@ -560,29 +559,29 @@ const runStory = async (isDesktop: boolean) => {
   const mainBefore = document.querySelector("main")!.getBoundingClientRect()
   await mediaControl({
     clear: "requests",
-    hold: "ferry/crossings/misty-pier.webp",
+    hold: "media/scene/base.webp",
   })
   await modelControl({
     clear: true,
     turns: [
       {
         prose: [
-          "第一段：海口顶上来的晚潮涌入回水湾。",
-          "第二段：沈寄舟背着油布长匣踏上跳板入舱。",
-          "第三段：老艄公递过一盏温热的粗梗老茶。",
+          `第一段正文占位，水位上升。${"这一句只为凑足一段的长度。".repeat(3)}`,
+          `第二段正文占位，门已打开。${"这一句只为凑足一段的长度。".repeat(3)}`,
+          `第三段正文占位。${"这一句只为凑足一段的长度。".repeat(3)}`,
         ].join("\n\n"),
-        canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "岸边" } } },
-        // Occurrence 0 (`afterParagraph: 99`) is skipped as out-of-range; occurrence 1 is this document's first request for `misty-pier.webp`!
+        canned: { state: { 水位: 2, 天气: "晴", gate: { open: true, side: "近侧" } } },
+        // Occurrence 0 (`afterParagraph: 99`) is skipped as out-of-range; occurrence 1 is this document's first request for `scene/base.webp`!
         cg: [
-          { afterParagraph: 99, id: "misty_pier" },
-          { afterParagraph: 1, id: "misty_pier" },
+          { afterParagraph: 99, id: "scene_base" },
+          { afterParagraph: 1, id: "scene_base" },
         ],
         holdRecord: true,
       },
     ],
   })
 
-  await sendLine("等晚潮上来，请那位夜渡客一同登船。")
+  await sendLine("等水位上来，打开门。")
   // Wait for Turn 1 prose (`#node-1`) to land BEFORE `record` finishes!
   check(
     await until(() => {
@@ -616,22 +615,22 @@ const runStory = async (isDesktop: boolean) => {
   check(selectedBefore.length === 11, `created active prose Selection "${selectedBefore}"`)
 
   await modelControl({ releaseRecord: true })
-  // Wait for `record` to commit the state (ferryman/high_tide) + held `misty_pier` illustration!
+  // Wait for `record` to commit the state (figure/figure_high) + held `scene_base` illustration!
   check(
     await until(() => registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed"),
     "Turn 1 record settlement commits",
   )
   const heldState = await waitForMedia((s) => s.pending.length === 1)
-  check(Boolean(heldState), "misty_pier image request is suspended on mediaControl hold gate")
+  check(Boolean(heldState), "scene_base image request is suspended on mediaControl hold gate")
 
-  // The tide's portrait (`ferryman/high_tide`) commits immediately while `misty_pier` is held!
+  // The tide's portrait (`figure/figure_high`) commits immediately while `scene_base` is held!
   if (isDesktop) {
     check(
       await until(() => {
         const portraits = registry.get(log).nodes.get(NodeId.make(1))?.media?.portraits ?? []
-        return portraits.length === 1 && portraits[0]?.item === "high_tide" && Boolean(hud())
+        return portraits.length === 1 && portraits[0]?.item === "figure_high" && Boolean(hud())
       }),
-      "desktop portrait high_tide commits while illustration is held",
+      "desktop portrait figure_high commits while illustration is held",
     )
     const mainAfterPortraits = document.querySelector("main")!.getBoundingClientRect()
     check(
@@ -646,10 +645,10 @@ const runStory = async (isDesktop: boolean) => {
         return (
           avatars.length === 1 &&
           avatars[0].getAttribute("data-state") === "ready" &&
-          avatars[0].querySelector("img")?.getAttribute("alt") === "船夫·涨潮撑篙"
+          avatars[0].querySelector("img")?.getAttribute("alt") === "人像·高水位"
         )
       }),
-      "mobile .strip-portraits updates to the ready high_tide avatar immediately while illustration is held",
+      "mobile .strip-portraits updates to the ready figure_high avatar immediately while illustration is held",
     )
   }
 
@@ -678,22 +677,22 @@ const runStory = async (isDesktop: boolean) => {
     `selected text stays in place while image held (before=${topBefore}, now=${selectionTop()})`,
   )
 
-  // Now release `misty_pier` image and assert the selected text stays in place after decode!
+  // Now release `scene_base` image and assert the selected text stays in place after decode!
   await mediaControl({ release: true })
   check(
     await until(() => {
       const img = illustsNode2[0]?.querySelector<HTMLImageElement>("img.media-img")
       return illustsNode2[0]?.getAttribute("data-state") === "ready" && (img?.naturalWidth ?? 0) > 0
     }),
-    "released misty_pier .illust decodes to ready",
+    "released scene_base .illust decodes to ready",
   )
   check(
     document.getSelection()?.toString() === selectedBefore && document.getSelection()?.anchorNode === p2TextNode,
-    `Selection intact after misty_pier decode (got "${document.getSelection()?.toString()}")`,
+    `Selection intact after scene_base decode (got "${document.getSelection()?.toString()}")`,
   )
   check(
     Math.abs(selectionTop() - topBefore) <= 1,
-    `selected text stays in place after misty_pier decode (before=${topBefore}, now=${selectionTop()})`,
+    `selected text stays in place after scene_base decode (before=${topBefore}, now=${selectionTop()})`,
   )
   sel.removeAllRanges()
 
@@ -706,67 +705,69 @@ const runStory = async (isDesktop: boolean) => {
   check(await until(() => Boolean(sec2.querySelector(".illust"))), "cancelling inline Editor restores .illust")
   await quiet()
 
-  // Shelf other-card isolation: browsing `sketch_ferry` (`0` stories) while `ferry` is open at `潮位 = 2`!
+  // Shelf other-card isolation: browsing `sketch_media` (`0` stories) while the media card's story is open at `水位 = 2`!
   await mediaControl({ clear: "requests" })
-  await showCard(CardId.make("sketch_ferry"))
+  await showCard(CardId.make("sketch_media"))
   check(
     await until(() => registry.get(page) === "card"),
-    "browsing 渡口速写 opens its CardPage over running ferry story",
+    "browsing 速写测试卡 opens its CardPage over the running story",
   )
   await quiet()
   const switchSketchGallery = await agent.act({
     steps: [{ ref: t("common.view"), action: "setValue", args: [t("card.gallery")] }],
   })
-  check(switchSketchGallery.ok, "switch 渡口速写 to Gallery")
+  check(switchSketchGallery.ok, "switch 速写测试卡 to Gallery")
   await quiet()
   check(
     document.querySelector(".gallery-head .gallery-count")?.textContent?.trim() === "1 / 2",
-    `other-card shelf browse isolates gallery from background ferry story (got ${document.querySelector(".gallery-head .gallery-count")?.textContent})`,
+    `other-card shelf browse isolates gallery from the background story (got ${document.querySelector(".gallery-head .gallery-count")?.textContent})`,
   )
   check(
-    galleryTile("crossings", "misty_pier")?.dataset.state === "masked",
-    "other-card misty_pier (潮位 >= 2) stays masked despite background ferry story having 潮位=2",
+    galleryTile("scenes", "scene_base")?.dataset.state === "masked",
+    "other-card scene_base (水位 >= 2) stays masked despite the background story having 水位=2",
   )
   const requests = (await mediaControl({})).requests
   check(
-    !requests.some((r) => r.path.includes("tide-sketch")),
+    !requests.some((r) => r.path.includes("high-sketch")),
     "hidden story never requests the browsed card's gated image",
   )
   // Restore this tab's story and its own catalogs.
   toReader()
-  check(await until(() => registry.get(page) === "reader"), "returning to 渡口 resumes Reader")
+  check(await until(() => registry.get(page) === "reader"), "returning to the media card resumes Reader")
   await quiet()
 
-  // ── (d) Turn 2 (`night_crossing` after p2, flicker-free portrait DOM) -> Turn 3 (`tide: ebb`, ferryman back to `calm`, `night_crossing` kept in Gallery) ──
+  // ── (d) Turn 2 (`scene_high` after p2, flicker-free portrait DOM) -> Turn 3 (`tide: ebb`, figure back to `figure_base`, `scene_high` kept in Gallery) ──
   const portraitImgBeforeTurn2 = document.querySelector<HTMLImageElement>(".strip-avatar img")
   check(isDesktop || Boolean(portraitImgBeforeTurn2), "captured portrait <img> before Turn 2")
 
   await modelControl({
     turns: [
       {
-        prose: "竹篙一点，乌篷船滑入中流。\n\n黄铜风灯映着深黑的夜潮，沙洲已在船腹之下。",
-        canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "江心" } } },
-        cg: [{ afterParagraph: 2, id: "night_crossing" }],
+        prose: "第一段正文占位。\n\n第二段正文占位。",
+        canned: { state: { 水位: 2, 天气: "晴", gate: { open: true, side: "中间" } } },
+        cg: [{ afterParagraph: 2, id: "scene_high" }],
       },
       {
-        prose: Array.from({ length: 18 }, () => "渡船拢向南岸青石镇埠头，晚潮渐退。").join("\n\n"),
-        canned: { state: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "对岸" } } },
+        prose: Array.from({ length: 18 }, () => `水位回落的正文占位。${"这一句只为凑足一段的长度。".repeat(3)}`).join(
+          "\n\n",
+        ),
+        canned: { state: { 水位: 1, 天气: "晴", gate: { open: false, side: "远侧" } } },
         cg: [],
       },
     ],
   })
 
-  await sendLine("解缆过江。")
+  await sendLine("继续往前。")
   await waitTurnSettled(2)
   const sec3 = document.getElementById("node-2")!
   check(
     await until(() => sec3.querySelector(".illust")?.getAttribute("data-state") === "ready"),
-    "Turn 2 night_crossing .illust decodes to ready",
+    "Turn 2 scene_high .illust decodes to ready",
   )
   const sec3Paras = [...sec3.querySelectorAll(":scope > .md > p")]
   check(
     sec3.querySelector(".illust")?.previousElementSibling === sec3Paras[1],
-    "Turn 2 night_crossing renders after paragraph 2",
+    "Turn 2 scene_high renders after paragraph 2",
   )
   const portraitImgOnTurn2 = document.querySelector<HTMLImageElement>(".strip-avatar img")
   check(
@@ -785,18 +786,18 @@ const runStory = async (isDesktop: boolean) => {
     check(
       await until(() => {
         const portraits = registry.get(log).nodes.get(NodeId.make(3))?.media?.portraits ?? []
-        return portraits.length === 1 && portraits[0]?.item === "calm" && Boolean(hud())
+        return portraits.length === 1 && portraits[0]?.item === "figure_base" && Boolean(hud())
       }),
-      "Turn 3 ebb tide returns ferryman to calm on desktop",
+      "Turn 3 ebb tide returns figure to calm on desktop",
     )
   } else {
     check(
       await until(
         () =>
           document.querySelectorAll(".strip-avatar").length === 1 &&
-          document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·静候渡客",
+          document.querySelector(".strip-avatar img")?.getAttribute("alt") === "人像·默认",
       ),
-      "Turn 3 ebb tide returns ferryman to calm on mobile",
+      "Turn 3 ebb tide returns figure to calm on mobile",
     )
   }
 
@@ -805,34 +806,34 @@ const runStory = async (isDesktop: boolean) => {
   await openMidStoryGallery(isDesktop, "playsheet")
   check(
     document.querySelector(".gallery-count")?.textContent?.trim() === "4 / 6",
-    `Turn 3 Gallery keeps night_crossing & high_tide unlocked on path (4 / 6, got ${document.querySelector(".gallery-count")?.textContent})`,
+    `Turn 3 Gallery keeps scene_high & figure_high unlocked on path (4 / 6, got ${document.querySelector(".gallery-count")?.textContent})`,
   )
   check(
-    galleryTile("crossings", "night_crossing")?.dataset.state === "revealed" &&
-      galleryTile("ferryman", "high_tide")?.dataset.state === "revealed",
-    "night_crossing and high_tide remain revealed after tide ebbs on Turn 3",
+    galleryTile("scenes", "scene_high")?.dataset.state === "revealed" &&
+      galleryTile("figure", "figure_high")?.dataset.state === "revealed",
+    "scene_high and figure_high remain revealed after tide ebbs on Turn 3",
   )
   check(
-    galleryTile("crossings", "rain_lantern")?.dataset.state === "masked" &&
-      galleryTile("ferryman", "rain_cape")?.dataset.state === "masked",
-    "rain_lantern and rain_cape stay masked on Sunny branch",
+    galleryTile("scenes", "scene_rain")?.dataset.state === "masked" &&
+      galleryTile("figure", "figure_rain")?.dataset.state === "masked",
+    "scene_rain and figure_rain stay masked on Sunny branch",
   )
   await systemBack(1)
   check(await until(() => registry.get(page) === "reader"), "history.back() returns from mid-story Gallery to Reader")
   await quiet()
 
-  // ── (e) Rainy sibling branch (`rain_cape` + `high_tide` -> `fetchContext(head)` reveals `rain_cape`; `checkout` back to Sunny re-masks!) ──
+  // ── (e) Rainy sibling branch (`figure_rain` + `figure_high` -> `fetchContext(head)` reveals `figure_rain`; `checkout` back to Sunny re-masks!) ──
   await modelControl({
     turns: [
       {
-        prose: "暮雨忽然斜斜掠过芦苇荡，晚潮同时漫过青石阶。",
-        canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
+        prose: "下雨了，水位同时上升。",
+        canned: { state: { 水位: 2, 天气: "雨", gate: { open: false, side: "近侧" } } },
         cg: [],
       },
       {
-        prose: "细雨敲打竹篾乌篷。\n\n船头黄铜风灯在雨雾里晕开暖黄光圈。",
-        canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
-        cg: [{ afterParagraph: 2, id: "rain_lantern" }],
+        prose: "第一段雨中正文占位。\n\n第二段雨中正文占位。",
+        canned: { state: { 水位: 2, 天气: "雨", gate: { open: false, side: "近侧" } } },
+        cg: [{ afterParagraph: 2, id: "scene_rain" }],
       },
     ],
   })
@@ -841,19 +842,19 @@ const runStory = async (isDesktop: boolean) => {
     .querySelector<HTMLButtonElement>(`button[aria-label="${t("app.reviseLine")}"]`)
     ?.click()
   await quiet()
-  await sendLine("冒着江雨在埠头候潮。")
+  await sendLine("在雨里等水位上来。")
   await waitTurnSettled(4)
-  await sendLine("进船篷避雨看灯。")
+  await sendLine("进门避雨。")
   await waitTurnSettled(5)
   check(
     await until(() => document.querySelector("#node-5 .illust")?.getAttribute("data-state") === "ready"),
-    "Rainy branch (#5) rain_lantern .illust decodes to ready",
+    "Rainy branch (#5) scene_rain .illust decodes to ready",
   )
-  // Verify `high_tide` won portrait first-match on `#4` and `#5` so `rain_cape` is NOT in `path()`'s `media.portraits`!
+  // Verify `figure_high` won portrait first-match on `#4` and `#5` so `figure_rain` is NOT in `path()`'s `media.portraits`!
   const rainyPathPortraits = registry.get(path).flatMap((n) => n.media?.portraits?.map((p) => p.item) ?? [])
   check(
-    rainyPathPortraits.includes("high_tide") && !rainyPathPortraits.includes("rain_cape"),
-    `high_tide wins portrait first-match over rain_cape on rainy high-tide path: ${JSON.stringify(rainyPathPortraits)}`,
+    rainyPathPortraits.includes("figure_high") && !rainyPathPortraits.includes("figure_rain"),
+    `figure_high wins portrait first-match over figure_rain on rainy high-tide path: ${JSON.stringify(rainyPathPortraits)}`,
   )
 
   await openMidStoryGallery(isDesktop, "drawer")
@@ -861,10 +862,10 @@ const runStory = async (isDesktop: boolean) => {
     await until(
       () =>
         document.querySelector(".gallery-count")?.textContent?.trim() === "6 / 6" &&
-        galleryTile("ferryman", "rain_cape")?.dataset.state === "revealed" &&
-        galleryTile("crossings", "rain_lantern")?.dataset.state === "revealed",
+        galleryTile("figure", "figure_rain")?.dataset.state === "revealed" &&
+        galleryTile("scenes", "scene_rain")?.dataset.state === "revealed",
     ),
-    `fetchContext(head) reveals rain_cape (and rain_lantern) in Gallery even when high_tide won portrait first-match (count=${document.querySelector(".gallery-count")?.textContent?.trim()}, rain_cape=${galleryTile("ferryman", "rain_cape")?.dataset.state}, rain_lantern=${galleryTile("crossings", "rain_lantern")?.dataset.state}, head=${registry.get(log).head})`,
+    `fetchContext(head) reveals figure_rain (and scene_rain) in Gallery even when figure_high won portrait first-match (count=${document.querySelector(".gallery-count")?.textContent?.trim()}, figure_rain=${galleryTile("figure", "figure_rain")?.dataset.state}, scene_rain=${galleryTile("scenes", "scene_rain")?.dataset.state}, head=${registry.get(log).head})`,
   )
   await systemBack(1)
   check(await until(() => registry.get(page) === "reader"), "history.back() returns to Reader from Rainy Gallery")
@@ -886,18 +887,18 @@ const runStory = async (isDesktop: boolean) => {
     await until(
       () =>
         document.querySelector(".gallery-count")?.textContent?.trim() === "4 / 6" &&
-        galleryTile("crossings", "rain_lantern")?.dataset.state === "masked" &&
-        galleryTile("ferryman", "rain_cape")?.dataset.state === "masked" &&
-        galleryTile("crossings", "night_crossing")?.dataset.state === "revealed",
+        galleryTile("scenes", "scene_rain")?.dataset.state === "masked" &&
+        galleryTile("figure", "figure_rain")?.dataset.state === "masked" &&
+        galleryTile("scenes", "scene_high")?.dataset.state === "revealed",
     ),
-    "checkout back to Sunny branch re-masks rain_lantern & rain_cape while keeping night_crossing unlocked!",
+    "checkout back to Sunny branch re-masks scene_rain & figure_rain while keeping scene_high unlocked!",
   )
   await systemBack(1)
   check(await until(() => registry.get(page) === "reader"), "history.back() returns to Reader")
   await quiet()
 
-  // ── (f) Ancestor `setField` on `sunny1` (`潮位 = 0`) -> invalidates descendant `sunny2` & updates the portrait (ferryman back to `calm`) ──
-  // Drop `#3` (`sunny3`) via Timeline UI and checkout `#2` (`sunny2`, currently showing `ferryman/high_tide`)
+  // ── (f) Ancestor `setField` on `sunny1` (`水位 = 0`) -> invalidates descendant `sunny2` & updates the portrait (figure back to `figure_base`) ──
+  // Drop `#3` (`sunny3`) via Timeline UI and checkout `#2` (`sunny2`, currently showing `figure/figure_high`)
   await press(t("common.timeline"))
   check(await until(() => registry.get(page) === "timeline"), "Timeline page opens")
   await quiet()
@@ -925,22 +926,24 @@ const runStory = async (isDesktop: boolean) => {
           .get(log)
           .nodes.get(NodeId.make(2))
           ?.media?.portraits?.map((p) => p.item)
-          .join() === "high_tide"
-      : document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·涨潮撑篙",
-    "before setField, active path shows ferryman/high_tide",
+          .join() === "figure_high"
+      : document.querySelector(".strip-avatar img")?.getAttribute("alt") === "人像·高水位",
+    "before setField, active path shows figure/figure_high",
   )
   const beforeEditFrame = hud()
-  turn.setField(NodeId.make(1), [{ op: "replace", path: "/潮位", value: 0 }])
+  turn.setField(NodeId.make(1), [{ op: "replace", path: "/水位", value: 0 }])
   check(
     await until(() => {
       const sunny2Portraits = registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits ?? []
       const domCalm =
         isDesktop ||
         (document.querySelectorAll(".strip-avatar").length === 1 &&
-          document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·静候渡客")
-      return sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "calm" && domCalm && !registry.get(working)
+          document.querySelector(".strip-avatar img")?.getAttribute("alt") === "人像·默认")
+      return (
+        sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "figure_base" && domCalm && !registry.get(working)
+      )
     }),
-    "ancestor setField(sunny1, 潮位=0) invalidates sunny2, updating ferryman to calm!",
+    "ancestor setField(sunny1, 水位=0) invalidates sunny2, updating figure to calm!",
   )
   await quiet()
 
@@ -951,7 +954,7 @@ const runStory = async (isDesktop: boolean) => {
 
   await mediaControl({
     clear: "requests",
-    fail: "ferry/crossings/night-crossing.webp",
+    fail: "media/scene/high.webp",
   })
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ phase: "reloaded", failures }))
   location.reload()
@@ -964,7 +967,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // ── (g) After `location.reload()` + controllable `404` broken image URL -> calm alt-text fallback ──
   check(
     await until(() => registry.get(page) === "reader" && Boolean(document.getElementById("node-2"))),
-    "location.reload() restores active ferry story in Reader",
+    "location.reload() restores the active story in Reader",
   )
   await quiet()
 
@@ -972,31 +975,31 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   const reloadedIllust3 = document.querySelector<HTMLElement>("#node-2 .illust")
   check(
     await until(() => reloadedIllust2?.getAttribute("data-state") === "ready"),
-    "reloaded node-1 misty_pier (HTTP 200) decodes to ready",
+    "reloaded node-1 scene_base (HTTP 200) decodes to ready",
   )
   check(
     await until(() => reloadedIllust3?.getAttribute("data-state") === "error"),
-    "reloaded node-2 night_crossing (HTTP 404) settles to error state",
+    "reloaded node-2 scene_high (HTTP 404) settles to error state",
   )
   check(
     !reloadedIllust3?.querySelector("img") &&
       !reloadedIllust3?.querySelector(".media-hit") &&
-      reloadedIllust3?.querySelector(".media-fallback")?.textContent === "夜航潮涨",
-    `404 broken image renders calm alt-text fallback "夜航潮涨" inside frame (got "${reloadedIllust3?.querySelector(".media-fallback")?.textContent}")`,
+      reloadedIllust3?.querySelector(".media-fallback")?.textContent === "场景·高水位",
+    `404 broken image renders calm alt-text fallback "场景·高水位" inside frame (got "${reloadedIllust3?.querySelector(".media-fallback")?.textContent}")`,
   )
 
   // Clear 404 fail rule for subsequent checks
   await mediaControl({ fail: false })
 
   // ── (h) Custom-ID `theater` product (`custom_sketch`) deduplication, initial Demand, `<Die />` re-roll, empty `[]` & out-of-range return ──
-  await pickShelfCard("渡口速写", isDesktop)
-  check(await until(() => registry.get(page) === "card"), "picked 渡口速写 on shelf")
+  await pickShelfCard("速写测试卡", isDesktop)
+  check(await until(() => registry.get(page) === "card"), "picked 速写测试卡 on shelf")
   await quiet()
   const sketchBeginBtn = document.querySelector<HTMLButtonElement>(".manifest button.begin")
-  check(Boolean(sketchBeginBtn), "渡口速写 CardPage renders .begin button")
+  check(Boolean(sketchBeginBtn), "速写测试卡 CardPage renders .begin button")
   sketchBeginBtn?.click()
   await waitTurnSettled(0)
-  check(registry.get(page) === "reader", "started story on 渡口速写")
+  check(registry.get(page) === "reader", "started story on 速写测试卡")
 
   const sec1 = document.getElementById("node-0")!
   const sec1Actions = () =>
@@ -1010,18 +1013,18 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // picked is in the box at once; sending waits for the turn.
   await modelControl({
     clear: true,
-    turns: [{ prose: "船家抬手，示意你上船。", canned: { options: ["招呼船家", "点灯"] }, holdRecord: "settlement" }],
+    turns: [{ prose: "看守示意你过来。", canned: { options: ["招呼看守", "点灯"] }, holdRecord: "settlement" }],
   })
   const chips = () => [...document.querySelectorAll<HTMLButtonElement>(".options button")]
   const chip = (text: string) => chips().find((el) => el.textContent?.includes(text))
   const settling = () => registry.get(working) && !registry.get(log).nodes.get(NodeId.make(1))?.stages?.record
   await sendLine("我走上埠头。")
-  check(await until(() => chip("招呼船家")), "the choices are offered over the box before the state settles")
+  check(await until(() => chip("招呼看守")), "the choices are offered over the box before the state settles")
   check(settling(), "while the settlement still runs")
   await quiet()
-  chip("招呼船家")?.click()
+  chip("招呼看守")?.click()
   const box = () => document.querySelector<HTMLTextAreaElement>(".composer textarea:not(.note)")
-  check(await until(() => box()?.value.includes("招呼船家")), `one picked is in the box at once: ${box()?.value}`)
+  check(await until(() => box()?.value.includes("招呼看守")), `one picked is in the box at once: ${box()?.value}`)
   check(settling(), "with the settlement still under way")
   await modelControl({ releaseRecord: true })
   await waitTurnSettled(1)
@@ -1047,7 +1050,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   await quiet()
   scroll.scrollTop = scroll.scrollHeight
   await quiet()
-  const withChoices = { ...longTurn, theater: { options: ["招呼船家", "点灯", "登岸", "等候"] } }
+  const withChoices = { ...longTurn, theater: { options: ["招呼看守", "点灯", "离开", "等候"] } }
   apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: withChoices })
   await quiet()
   check(
@@ -1096,24 +1099,24 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "reloaded the opening after the scripted turn",
   )
 
-  // 1. Demand ordinary non-media theater product `aside_memo` ("渡客随笔") -> renders in generic `<Theater>`!
+  // 1. Demand ordinary non-media theater product `aside_memo` ("随笔") -> renders in generic `<Theater>`!
   await modelControl({
     clear: true,
-    demands: [{ aside_memo: [{ speaker: "老艄公", line: "江平水暖，且饮热茶。" }] }],
+    demands: [{ aside_memo: [{ speaker: "看守", line: "一切如常。" }] }],
   })
-  const askAside = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["渡客随笔"] }] })
-  check(askAside.ok, `Demand press 渡客随笔: ${askAside.error?.message}`)
+  const askAside = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["随笔"] }] })
+  check(askAside.ok, `Demand press 随笔: ${askAside.error?.message}`)
   check(
     await until(() => sec1.querySelectorAll(".product.theater").length === 1 && !registry.get(working)),
-    "ordinary theater product 渡客随笔 renders in generic <Theater>",
+    "ordinary theater product 随笔 renders in generic <Theater>",
   )
   await quiet()
-  check(sec1.querySelector(".product.theater .plabel")?.textContent === "渡客随笔", "generic <Theater> shows 渡客随笔")
-  check(Boolean(findButton(demandLabel, sec1Actions())), "custom_sketch (江岸速写) still remains in Demand menu")
+  check(sec1.querySelector(".product.theater .plabel")?.textContent === "随笔", "generic <Theater> shows 随笔")
+  check(Boolean(findButton(demandLabel, sec1Actions())), "custom_sketch (自定速写) still remains in Demand menu")
 
-  // 2. Demand custom-ID media theater `custom_sketch` ("江岸速写") with empty queue -> `defaultAnswer(doc)` synthesizes 1 row!
-  const askSketch = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["江岸速写"] }] })
-  check(askSketch.ok, `Demand press 江岸速写: ${askSketch.error?.message}`)
+  // 2. Demand custom-ID media theater `custom_sketch` ("自定速写") with empty queue -> `defaultAnswer(doc)` synthesizes 1 row!
+  const askSketch = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["自定速写"] }] })
+  check(askSketch.ok, `Demand press 自定速写: ${askSketch.error?.message}`)
   check(
     await until(
       () =>
@@ -1126,7 +1129,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   await quiet()
   check(
     sec1.querySelectorAll(".product.theater").length === 1 &&
-      ![...sec1.querySelectorAll(".product.theater .plabel")].some((el) => el.textContent === "江岸速写"),
+      ![...sec1.querySelectorAll(".product.theater .plabel")].some((el) => el.textContent === "自定速写"),
     "custom_sketch is deduplicated out of generic <Theater> (zero product-name hardcoding)",
   )
   check(
@@ -1157,14 +1160,14 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   )
 
   // 4. Out-of-range row (`afterParagraph: 99`) -> 0 effective rows -> stays in `Demand` menu!
-  await modelControl({ demands: [{ custom_sketch: [{ afterParagraph: 99, id: "pier_sketch" }] }] })
-  const askOutOfRange = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["江岸速写"] }] })
-  check(askOutOfRange.ok, `Demand out-of-range 江岸速写: ${askOutOfRange.error?.message}`)
+  await modelControl({ demands: [{ custom_sketch: [{ afterParagraph: 99, id: "sketch_base" }] }] })
+  const askOutOfRange = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["自定速写"] }] })
+  check(askOutOfRange.ok, `Demand out-of-range 自定速写: ${askOutOfRange.error?.message}`)
   await until(() => !registry.get(working))
   await quiet()
   check(
     sec1.querySelectorAll(".illust").length === 0 && Boolean(findButton(demandLabel, sec1Actions())),
-    "out-of-range row has 0 effective illustrations and keeps 江岸速写 in Demand menu",
+    "out-of-range row has 0 effective illustrations and keeps 自定速写 in Demand menu",
   )
 
   // 5. Re-demand 2 valid rows on paragraph 2 (`occurrence` 0 & 1) -> renders both in row order and leaves `Demand` menu!
@@ -1172,14 +1175,14 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     demands: [
       {
         custom_sketch: [
-          { afterParagraph: 2, id: "pier_sketch" },
-          { afterParagraph: 2, id: "pier_sketch" },
+          { afterParagraph: 2, id: "sketch_base" },
+          { afterParagraph: 2, id: "sketch_base" },
         ],
       },
     ],
   })
-  const askTwo = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["江岸速写"] }] })
-  check(askTwo.ok, `Demand 2-row 江岸速写: ${askTwo.error?.message}`)
+  const askTwo = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["自定速写"] }] })
+  check(askTwo.ok, `Demand 2-row 自定速写: ${askTwo.error?.message}`)
   check(
     await until(() => {
       const ills = [...sec1.querySelectorAll(".illust")]

@@ -3,7 +3,7 @@ import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // Every call a stage makes is reported by exactly one `call` event, landed or failed: a failed one carries the fault
-// (provider fault.ts `readFault`) and the model's id, and comes before the stream fails. One turn on the self-check card
+// (provider fault.ts `readFault`) and the model's id, and comes before the stream fails. One turn on `full`
 // with a lexicon (lookup, narrate, polish and record go out), then the same turn failing at each stage in turn, and a demand.
 import assert from "node:assert/strict"
 import { bind, fake, type FakeCall, type Model } from "@effect-tavern/provider"
@@ -13,12 +13,11 @@ import { makeSession, type Event, type Phase } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { emitting } from "../src/pipeline/events.ts"
-import { loadCard, chat, theatersOff } from "./cards/index.ts"
+import { chat, full, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
-const base = await loadCard("wuxia")
 const card = {
-  ...base,
+  ...full,
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
 }
 const canned = { notes: "N", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }

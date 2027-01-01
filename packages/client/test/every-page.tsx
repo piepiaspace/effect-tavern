@@ -37,7 +37,7 @@ import { missized, offAxis, offGrid, overflown, overreach, pointerCursors, ragge
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const FERRY = CardId.make("ferry")
+const MEDIA = CardId.make("media")
 const visited: string[] = []
 
 runBrowserFixture(
@@ -52,8 +52,8 @@ runBrowserFixture(
       if (!res.ok) throw new Error(`${path}: ${text}`)
       return text
     }
-    await send("/cards", await (await post("/__fixture/ferry.zip")).arrayBuffer())
-    const { current: story } = JSON.parse(await send("/stories", JSON.stringify({ card: FERRY }))) as {
+    await send("/cards", await (await post("/__fixture/media.zip")).arrayBuffer())
+    const { current: story } = JSON.parse(await send("/stories", JSON.stringify({ card: MEDIA }))) as {
       current: StoryId
     }
     await send("/", JSON.stringify({ kind: "greet" }), story)
@@ -99,8 +99,8 @@ runBrowserFixture(
         openCalls(registry.get(held)!.log.head!)
       },
       inspect: () => open({ inspect: registry.get(log).head! }),
-      manuscript: () => editCard(FERRY),
-      "prompt-tree": () => openPromptTree({ owner: "play", cardId: FERRY, storyId: story }),
+      manuscript: () => editCard(MEDIA),
+      "prompt-tree": () => openPromptTree({ owner: "play", cardId: MEDIA, storyId: story }),
     }
     /** `root`: a sheet over the page, measured by itself. */
     const measure = (name: string, root: ParentNode = document) => {
@@ -151,7 +151,7 @@ runBrowserFixture(
       await visit("settings", `settings/packs/${tab}`, () => openSettings("packs", "tour", { tab }))
       check(document.querySelector('.pack-tabs [aria-selected="true"]')?.textContent === t(key), `pack tab ${tab}`)
     }
-    for (const tab of WORKSHOP_TABS) await visit("manuscript", `manuscript/${tab}`, () => editCard(FERRY, tab))
+    for (const tab of WORKSHOP_TABS) await visit("manuscript", `manuscript/${tab}`, () => editCard(MEDIA, tab))
     for (const tab of CARD_TABS)
       await visit("card", `card/${tab}`, () => {
         requestCardTab(tab)
@@ -161,7 +161,7 @@ runBrowserFixture(
     // neither moves a row or takes the page past its screen
     {
       const name = "manuscript/flow"
-      await visit("manuscript", name, () => editCard(FERRY))
+      await visit("manuscript", name, () => editCard(MEDIA))
       const key = (label: string) =>
         document.querySelector<HTMLButtonElement>(`.stage-card [aria-label="${t("policy.title")} · ${label}"]`)
       const press = async (label: string) => {
@@ -243,7 +243,7 @@ runBrowserFixture(
     const up = (el: HTMLElement) => el.querySelector<HTMLElement>(".back-shelf")
     const onShelf = (el: HTMLElement) =>
       [...el.querySelectorAll<HTMLElement>(".shelf-item")].find((b) => b.textContent?.includes(shelfName()))
-    const shelfName = () => registry.get(cards).find((c) => c.id === FERRY)!.title
+    const shelfName = () => registry.get(cards).find((c) => c.id === MEDIA)!.title
     /** Home from wherever the tab is: one level up beside the stage, two over it, where the first leaves it alone. */
     const goHome = async (from: string) => {
       await press("a way up", up)
@@ -316,13 +316,13 @@ runBrowserFixture(
     await lands("chat", "the free chat")
     check(layer() === (wide() ? "chat" : undefined), `its space stands beside it: ${layer()}`)
     await goHome("the free chat")
-    await showCard(FERRY)
+    await showCard(MEDIA)
     await quiet()
     await play("card", "play/card")
     pageBack(t("common.backToHome"))?.click()
     await lands("home", "Back from a card's page with no story")
     // an edit saves itself, and says so by nothing: no part of the page moves from the edit to the shelf holding it
-    await visit("manuscript", "manuscript/autosave", () => editCard(FERRY))
+    await visit("manuscript", "manuscript/autosave", () => editCard(MEDIA))
     const parts = [".workshop-page > header", ".workshop-end", ".wtabs", ".policy-scope"]
     const places = () =>
       JSON.stringify(parts.map((part) => document.querySelector(part)?.getBoundingClientRect().toJSON() as unknown))

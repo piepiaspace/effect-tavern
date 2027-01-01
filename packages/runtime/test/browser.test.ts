@@ -3,7 +3,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { runInNewContext } from "node:vm"
 import { checkValue } from "../src/author.ts"
-import { loadCard, starter as player } from "./cards/index.ts"
+import { full, starter as player } from "./cards/index.ts"
 
 test("SHA-256 of the canonical UTF-8 JSON, shared by installed and browser-authored cards", async () => {
   const built = await Bun.build({
@@ -36,7 +36,7 @@ test("SHA-256 of the canonical UTF-8 JSON, shared by installed and browser-autho
     browser.hashUtf8(browser.canonicalJson({ missing: undefined })),
     "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
   )
-  const card = await loadCard("wuxia")
+  const card = full
   // Cross-realm objects have different prototypes; compare their wire value.
   assert.equal(JSON.stringify(browser.checkValue(card, player)), JSON.stringify(checkValue(card, player)))
   assert.ok(browser.checkValue({ ...card, state: null }).diagnostics.some((d) => d.level === "error"))

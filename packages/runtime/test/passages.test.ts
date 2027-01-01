@@ -15,9 +15,8 @@ import { chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const clock = (value: number) => ({ op: "replace" as const, path: "/clock", value })
-const { heading: _heading, ...chatNoHeading } = chat
 const card: Card = {
-  ...chatNoHeading,
+  ...chat,
   fiction: [],
   greetings: [{ text: "old dawn" }],
   state: {

@@ -2,10 +2,9 @@
 // opaque sandbox has no base), remote https catalogs unchanged.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { media as mediaCard } from "../../runtime/test/cards/media.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
-import { assetsOf, ferryShelf } from "./media-fixtures.ts"
+import { assetsOf, mediaShelf } from "./media-fixtures.ts"
 
 test("bundle media reach the sandbox snapshot as absolute URLs on the page's href, https as is", async () => {
   // `decode-named-character-reference`'s browser condition creates a detached `<i>` at module init.
@@ -15,16 +14,8 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
     querySelectorAll: () => [],
     createElement: () => ({ innerHTML: "", textContent: "" }),
   }
-  const [
-    { validateCard },
-    { cardView },
-    { parseCard },
-    { toAbsoluteMediaUrl, buildNodeSnapshot, enlarged },
-    { timelineNode },
-  ] = await Promise.all([
-    import("@effect-tavern/runtime/src/author.ts"),
+  const [{ cardView }, { toAbsoluteMediaUrl, buildNodeSnapshot, enlarged }, { timelineNode }] = await Promise.all([
     import("@effect-tavern/runtime/src/session.ts"),
-    import("@effect-tavern/runtime/support/author.ts"),
     import("../src/frontend/snapshot.ts"),
     import("./fixtures.ts"),
   ])
@@ -39,15 +30,12 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
     assert.equal(toAbsoluteMediaUrl("https://media.example.org/a.webp"), "https://media.example.org/a.webp")
     assert.equal(toAbsoluteMediaUrl(undefined), undefined)
 
-    const ferry = validateCard(
-      parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
-    ).card!
-    const { meta, ...proj } = cardView(ferry)
-    const assets = assetsOf(ferry.catalogs)
-    const card = { ...meta, ...proj, ...ferryShelf, assets }
+    const { meta, ...proj } = cardView(mediaCard)
+    const assets = assetsOf(mediaCard.catalogs)
+    const card = { ...meta, ...proj, ...mediaShelf, assets }
     const node = {
-      ...timelineNode(1, 0, "渡口。"),
-      media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
+      ...timelineNode(1, 0, "正文。"),
+      media: { portraits: [{ id: "figure", catalog: "figure", item: "figure_base" }] },
     }
     const snapshot = buildNodeSnapshot({
       view: { id: "hud", html: "<div></div>" } as ViewSpec,
@@ -60,12 +48,12 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
     const src = Object.values(snapshot.media.portraits)[0]?.src
     assert.equal(
       src,
-      `mygo://localhost${assets["portraits/ferryman/calm.webp"]}`,
-      "ferryman portrait reaches the sandbox from the bundle",
+      `mygo://localhost${assets["figure/base.webp"]}`,
+      "figure portrait reaches the sandbox from the bundle",
     )
 
-    assert.equal(enlarged(snapshot, "ferryman", "calm")?.src, src, "a catalog's item is enlarged")
-    assert.equal(enlarged(snapshot, "ferryman", "missing"), undefined, "unknown catalog item returns undefined")
+    assert.equal(enlarged(snapshot, "figure", "figure_base")?.src, src, "a catalog's item is enlarged")
+    assert.equal(enlarged(snapshot, "figure", "missing"), undefined, "unknown catalog item returns undefined")
   } finally {
     if (had) Object.defineProperty(globalThis, "window", had)
     else delete (globalThis as { window?: unknown }).window

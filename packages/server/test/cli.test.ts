@@ -3,11 +3,15 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { scaffold } from "@effect-tavern/runtime/support/author.ts"
+import { printCard } from "@effect-tavern/runtime/support/author.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Schema } from "effect"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
+import { bare as plain } from "../../runtime/test/cards/index.ts"
+import { writeMedia } from "../../runtime/test/cards/media.ts"
 import { run as tavern } from "../bin/tavern.ts"
 import { config, type World } from "../src/cli/config.ts"
 import { readEvents } from "../src/cli-host.ts"
@@ -15,6 +19,10 @@ import type { CliEvent } from "../src/cli-host.ts"
 import { staticRoot } from "../src/start.ts"
 import { app } from "../src/listener.ts"
 import { node } from "../src/wire.ts"
+
+/** A card file to play: one opening, under the id and with the parts a test gives it. */
+const playable = (id: string, own: Partial<Card> = {}) =>
+  printCard({ ...plain, id: CardId.make(id), title: id, ...own })
 
 const bin = new URL("../bin/tavern.ts", import.meta.url).pathname
 
@@ -82,16 +90,16 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.match(await done("card", "--help"), /unroll/)
     // card view --views through the whole tree: offline, no library opened or written
     {
-      const ferry = new URL("../../../samples/ferry/ferry.yaml", import.meta.url).pathname
+      const file = writeMedia(join(inProcess, "media"))
       const library = join(inProcess, "views-library")
-      const viewed = await run(["card", "view", ferry, "--views"], { DATA: library })
+      const viewed = await run(["card", "view", file, "--views"], { DATA: library })
       assert.equal(viewed.code, 0, viewed.err)
-      assert.match(viewed.out, /ferry_hud \(沧江渡口风物栏\) \[inline\/latest, height 124px\]: mounted/)
+      assert.match(viewed.out, /status_hud \(状态栏\) \[inline\/latest, height 124px\]: mounted/)
       assert.ok(!existsSync(library))
-      const refused = await run(["card", "view", ferry, "--views", "--stage", "record"])
+      const refused = await run(["card", "view", file, "--views", "--stage", "record"])
       assert.deepEqual([refused.code, refused.out], [1, ""])
       assert.match(refused.err, /✗ --stage shapes a stage's document, which --views does not print/)
-      assert.equal((await run(["card", "view", ferry, "--views", "--step", "x"])).code, 2)
+      assert.equal((await run(["card", "view", file, "--views", "--step", "x"])).code, 2)
       const helped = await done("card", "view", "--help")
       for (const flag of ["--views", "--scenario", "--step"]) assert.ok(helped.includes(flag), flag)
     }
@@ -209,7 +217,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     return result.out
   }
   const file = join(dir, "cli.yaml")
-  writeFileSync(file, scaffold("cli"))
+  writeFileSync(file, playable("cli"))
   let server: ReturnType<typeof Bun.spawn> | undefined
   /** The address a starting server's banner names on stderr (its 地址 row). */
   const announced = async (child: ReturnType<typeof Bun.spawn>) => {
@@ -231,7 +239,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const { id: story } = JSON.parse(await ok("story", "new", "cli", "--json"))
     assert.equal(JSON.parse(await ok("story", "list", "--json"))[0].id, story)
     const numericFile = join(dir, "numeric.yaml")
-    writeFileSync(numericFile, scaffold(String(story)))
+    writeFileSync(numericFile, playable(String(story)))
     await ok("card", "install", numericFile)
     const numericEvents = (await ok("play", String(story), "--card", "--user", "阿青", "--input", "/greet", "--jsonl"))
       .trim()
@@ -319,7 +327,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(found.err, `经由正在运行的酒馆 ${address.url}\n`)
     assert.equal(JSON.parse(found.out)[0].id, story)
     const second = join(dir, "second.yaml")
-    writeFileSync(second, scaffold("second"))
+    writeFileSync(second, playable("second"))
     await ok("card", "install", second)
     assert.ok(((await (await fetch(`${url}/cards`)).json()) as { id: string }[]).some((c) => c.id === "second"))
     const foundInProcess = await run(["card", "list", "--json"], { DATA: dir })
@@ -462,9 +470,8 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
         .map((s) => JSON.parse(s))
         .some((e) => e.kind === "tree"),
     )
-    const cliCard = Bun.YAML.parse(scaffold("cli")) as Record<string, unknown>
-    cliCard.lore = [{ id: "guide", text: "Follow the river.", access: { model: false, player: true } }]
-    writeFileSync(file, Bun.YAML.stringify(cliCard))
+    const lore = [{ id: "guide", text: "Follow the river.", access: { model: false, player: true } }]
+    writeFileSync(file, playable("cli", { lore }))
     await ok("card", "install", file)
     await ok("play", String(story), "--input", "/pin card:guide Follow  the river", "--jsonl")
     const pinned = JSON.parse(await ok("story", "export", String(story), "--json"))
