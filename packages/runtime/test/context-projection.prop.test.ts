@@ -249,10 +249,13 @@ it.prop(
 )
 
 // ───────── P2 & P3: what is told of the turns that left ─────────
-/** Every entry kept on `path`; one a second dream answered again word for word, once. */
-const kept = (path: readonly Turn[]) => [
-  ...new Map(path.flatMap((t) => t.chronicle ?? []).map((e) => [JSON.stringify([e.turnRefs, e.text]), e])).values(),
-]
+/** Every distinct entry in the order its events finished, then began. A fork can leave overlapping dreams. */
+const kept = (path: readonly Turn[]) =>
+  [
+    ...new Map(path.flatMap((t) => t.chronicle ?? []).map((e) => [JSON.stringify([e.turnRefs, e.text]), e])).values(),
+  ].sort(
+    (a, b) => Math.max(...a.turnRefs) - Math.max(...b.turnRefs) || Math.min(...a.turnRefs) - Math.min(...b.turnRefs),
+  )
 /** What `entries` cost a request, the tag they stand in counted. */
 const weightOf = (entries: readonly ChronicleEntry[]) =>
   entries.length && CHRONICLE_WRAPPER_TOKENS + entries.reduce((n, e) => n + chronicleEntryTokens(e), 0)
@@ -288,19 +291,22 @@ it.prop(
     for (const id of log.nodes.keys()) {
       const path = Log.chain(log, id)
       const { absolute, entries: window } = at(ceiling).at(path).window()
-      const { entries: told, tokens: weight } = chronicleAt(path, absolute, () => true, undefined, budget)
+      const {
+        entries: told,
+        tokens: weight,
+        omittedByBudget,
+      } = chronicleAt(path, absolute, () => true, undefined, budget)
       const read = new Set(window.flatMap((e) => (e.kind === "exchange" ? [e.nodeId] : [e.fromNode, e.toNode])))
-      const remembered = new Set(memoryEpoch(path).map((t) => t.id))
+      const memory = memoryEpoch(path)
+      const remembered = new Set(memory.map((t) => t.id))
       for (const entry of told) {
         assert.ok(entry.turnRefs.length > 0)
         for (const ref of entry.turnRefs) assert.ok(remembered.has(ref) && !read.has(ref), `#${ref} at #${id}`)
       }
-      for (const [i, later] of told.entries())
-        for (const earlier of told.slice(0, i))
-          assert.ok(
-            Math.max(...later.turnRefs) >= Math.min(...earlier.turnRefs),
-            `#${later.turnRefs.join()} is told after #${earlier.turnRefs.join()}`,
-          )
+      const retired = new Set(path.slice(0, absolute).map((t) => t.id))
+      const eligible = kept(memory).filter((e) => e.turnRefs.every((ref) => retired.has(ref)))
+      assert.deepEqual(told, eligible.slice(omittedByBudget), `at #${id}`)
+      if (omittedByBudget) assert.ok(weightOf(eligible.slice(omittedByBudget - 1)) > budget)
       assert.equal(weight, weightOf(told))
       assert.ok(weight <= budget)
     }

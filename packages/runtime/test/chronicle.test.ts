@@ -5,7 +5,12 @@ import { test } from "vite-plus/test"
 import { CHRONICLE_BUDGET_TOKENS, windowBudget } from "../src/budget.ts"
 import type { Card } from "../src/card.ts"
 import { historyOf } from "../src/capabilities/engine.ts"
-import { projectChronicle } from "../src/context-engine/chronicle.ts"
+import {
+  CHRONICLE_WRAPPER_TOKENS,
+  chronicleAt,
+  chronicleEntryTokens,
+  projectChronicle,
+} from "../src/context-engine/chronicle.ts"
 import { dreamReference, planDream, validateDreamCommit } from "../src/context-engine/dream.ts"
 import { makeNoteFold } from "../src/context-engine/notes.ts"
 import { stageView } from "../src/context-engine/stage-view.ts"
@@ -198,6 +203,22 @@ test("projectChronicle enforces strict retired-window eligibility, budget packin
   const allRetired = projectChronicle([t0, t1, t2, t3], new Set(), new Set([NodeId.make(3)]), CHRONICLE_BUDGET_TOKENS)
   assert.equal(allRetired.entries.length, 3)
   assert.equal(allRetired.undreamtTurns, 1)
+})
+
+test("a later dream on an ancestor cannot reverse the chronicle or evict the newer entry", () => {
+  const early = { text: "Fog fell.", turnRefs: [NodeId.make(0)] }
+  const late = { text: "Fog rose.", turnRefs: [NodeId.make(1)] }
+  // The dream on #2 cited #0. A fork then dreamt the shared prefix through #1, citing #1.
+  const path = [
+    makeTurn(0, null),
+    makeTurn(1, 0, { dreamt: true, chronicle: [late] }),
+    makeTurn(2, 1, { dreamt: true, chronicle: [early] }),
+  ]
+  const project = (budget?: number) => chronicleAt(path, path.length, () => true, undefined, budget)
+  const tight = project(CHRONICLE_WRAPPER_TOKENS + chronicleEntryTokens(late))
+  assert.deepEqual(tight.entries, [late])
+  assert.equal(tight.omittedByBudget, 1)
+  assert.deepEqual(project().entries, [early, late])
 })
 
 test("Zone 2 <chronicle> surfaces across boundary: chapter (even with no cutAfter), clears on reset, and matches previewNarrate", async () => {

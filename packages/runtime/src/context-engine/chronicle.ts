@@ -14,6 +14,14 @@ export interface ChronicleEntry {
   readonly turnRefs: readonly NodeId[]
 }
 
+/** Dream orders each entry's references along the branch. Tell entries by the turn they completed, then began,
+ *  keeping their original order for equal spans. References outside the branch fall out at window selection. */
+export const chronicleOrder = (order: ReadonlyMap<number, number>) => {
+  const at = (id: NodeId | undefined) => (id === undefined ? -1 : (order.get(id) ?? -1))
+  return (a: ChronicleEntry, b: ChronicleEntry) =>
+    at(a.turnRefs.at(-1)) - at(b.turnRefs.at(-1)) || at(a.turnRefs[0]) - at(b.turnRefs[0])
+}
+
 /** Pure retired-window projection of a story's chronicle at a path position, shared by Zone 2 rendering, Prompt Tree
  *  preview, and Inspector's read-only view. */
 export interface ChronicleProjection {
@@ -69,6 +77,11 @@ export const projectChronicle = (
       seen.add(dedupKey)
       candidates.push({ entry, nodeIds: entry.turnRefs, tokens: chronicleEntryTokens(entry, withRefs) })
     }
+  }
+  // A fork can dream an ancestor after its child. Their slices overlap, so order across anchors before packing.
+  if (candidates.length > 1) {
+    const compare = chronicleOrder(new Map(memoryPath.map((t, i) => [t.id, i])))
+    candidates.sort((a, b) => compare(a.entry, b.entry))
   }
   const selection = selectRetiredSummaries(candidates, retired, Math.max(0, maxTokens - CHRONICLE_WRAPPER_TOKENS))
   let undreamtTurns = 0

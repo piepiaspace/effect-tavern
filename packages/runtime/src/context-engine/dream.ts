@@ -9,7 +9,7 @@ import { turnTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { tag, worldInterlude } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
-import type { ChronicleEntry } from "./chronicle.ts"
+import { type ChronicleEntry, chronicleOrder } from "./chronicle.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
 import { MAX_LISTED_NOTES, noteDirectory } from "./notes-host.ts"
 import {
@@ -176,9 +176,7 @@ const planChronicle = (
     const turnRefs = [...seen].sort((a, b) => order.get(a)! - order.get(b)!).map((id) => NodeId.make(id))
     chronicle.push({ text, turnRefs })
   }
-  // told in the order it came about, whatever order it was answered in: by the turn an entry was complete, then begun
-  const at = (id: NodeId | undefined) => order.get(id!)!
-  chronicle.sort((a, b) => at(a.turnRefs.at(-1)) - at(b.turnRefs.at(-1)) || at(a.turnRefs[0]) - at(b.turnRefs[0]))
+  chronicle.sort(chronicleOrder(order))
   return { chronicle, refused }
 }
 
