@@ -158,15 +158,13 @@ export default {
   checks: { "hard-string": "error", glossary: "error", "unused-key": "error", "missing-translation": "error" },
   extract: {
     keygen: "empty",
-    // not words of the chrome: selectors, icon paths, HTTP verbs, storage keys; glyph marks (HEAD, →leaf, a count's
+    // not words of the chrome: selectors, icon paths, HTTP verbs, storage keys; glyph marks (a count's
     // unit letter), the automation banner, the vault's two protocol names, the header a key goes in, and ago()'s "刚刚" (locale-driven already)
     ignore: [
       "/^[.#\\[]/",
       "/^~icons\\//",
       "/^(GET|POST|PUT|DELETE|PATCH)$/",
       "/^(theme|locale)$/",
-      "HEAD",
-      "→leaf",
       "v",
       "c",
       "T",
