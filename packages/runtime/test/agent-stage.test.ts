@@ -266,12 +266,12 @@ test("Truncated generations never execute even an otherwise parseable mutation",
 })
 
 it.effect.each([
-  { slow: "the model call", stepTimeoutMs: 60_000, timeoutMs: 90_000 },
-  { slow: "a tool", stepTimeoutMs: 60_000, timeoutMs: 90_000 },
-  { slow: "a tool", stepTimeoutMs: 90_000, timeoutMs: 60_000 },
+  { slow: "the model call", stepTimeoutMs: 60_000, maxActiveComputeMs: 90_000 },
+  { slow: "a tool", stepTimeoutMs: 60_000, maxActiveComputeMs: 90_000 },
+  { slow: "a tool", stepTimeoutMs: 90_000, maxActiveComputeMs: 60_000 },
 ])(
   "a timeout ends $slow on the deadline, aborts it, and never finishes a late attempt",
-  ({ slow: what, stepTimeoutMs, timeoutMs }) =>
+  ({ slow: what, stepTimeoutMs, maxActiveComputeMs }) =>
     Effect.gen(function* () {
       const slowTool = what === "a tool"
       let aborted = false
@@ -292,7 +292,7 @@ it.effect.each([
         slowTool ? [calls(call("s", "slow"), call("f", "finish"))] : [async (r) => slow(r.abortSignal!)],
       )
       const o = options()
-      o.budget = { maxSteps: 3, timeoutMs, stepTimeoutMs }
+      o.budget = { maxSteps: 3, maxActiveComputeMs, stepTimeoutMs }
       o.tools = { ...o.tools, slow: loopTool(empty, "Slow", async (_, c) => slow(c.signal)) }
       const fiber = yield* drive(model, input, o).pipe(Effect.forkChild)
       yield* Effect.promise(() => entered.promise)
@@ -313,7 +313,7 @@ it.effect("a tool that ignores abort and returns late changes nothing", () =>
     const events: AgentEvent[] = []
     const { model } = script([calls(call("f", "finish"))])
     const o = options()
-    o.budget.timeoutMs = 1000
+    o.budget.maxActiveComputeMs = 1000
     o.tools = {
       finish: loopTool(empty, "Finish", async () => {
         entered.resolve()
@@ -566,7 +566,7 @@ it.effect("a new step gets a fresh timeout without resetting the whole deadline"
     const fiber = yield* drive(model, input, {
       tools: { read: tool, finish: tool },
       completion: { kind: "tool", tool: "finish", explorationSteps: 1 },
-      budget: { maxSteps: 2, stepTimeoutMs: 60000, timeoutMs: 90000 },
+      budget: { maxSteps: 2, stepTimeoutMs: 60000, maxActiveComputeMs: 90000 },
     }).pipe(Effect.forkChild)
     yield* Effect.promise(() => waits[0].entered.promise)
     yield* TestClock.adjust(50000)

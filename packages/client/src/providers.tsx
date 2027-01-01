@@ -62,8 +62,8 @@ import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
 import { wide } from "./viewport.ts"
-import { type Key as I18nKey, t, type Words, words } from "./i18n.ts"
-import { errorText } from "./response.ts"
+import { t, type Words, words } from "./i18n.ts"
+import { CONNECTION_REFUSED, errorText } from "./response.ts"
 import { createTyped } from "./typed.ts"
 import {
   addSecret,
@@ -80,16 +80,6 @@ import {
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
-const REFUSED: Record<UrlCode, I18nKey> = {
-  "url-empty": "providers.urlEmpty",
-  "url-invalid": "providers.urlInvalid",
-  "url-scheme": "providers.urlScheme",
-  "url-credentials": "providers.urlCredentials",
-  "url-fragment": "providers.urlFragment",
-  "url-query": "providers.urlQuery",
-  "url-operation": "providers.urlOperation",
-  "url-origin": "providers.urlOrigin",
-}
 const isUrlError = (e: unknown): e is Error & { _tag: "tavern/UrlError"; code: UrlCode } =>
   e instanceof Error && "_tag" in e && e._tag === "tavern/UrlError" && "code" in e && typeof e.code === "string"
 const preview = (format: Format, url: string, exact: boolean | undefined, model = "{model}") => {
@@ -97,7 +87,7 @@ const preview = (format: Format, url: string, exact: boolean | undefined, model 
     return { ok: true, text: plan(format, normalize(format, url, exact ? "exact-prefix" : "infer"), model).stream }
   } catch (e) {
     if (!isUrlError(e)) throw e
-    return { ok: false, text: t(REFUSED[e.code]) }
+    return { ok: false, text: t(CONNECTION_REFUSED[e.code]) }
   }
 }
 

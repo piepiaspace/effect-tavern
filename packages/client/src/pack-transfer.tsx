@@ -1,7 +1,14 @@
 import { Button } from "@ui-sdk/solid/button"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Menu as SdkMenu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/solid/menu"
-import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import {
+  createPopoverController,
+  Popover,
+  PopoverContent,
+  type PopoverController,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@ui-sdk/solid/popover"
 import { type JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
@@ -290,6 +297,53 @@ export const TabTransferMenu = (props: {
   )
 }
 
+const TransferPopover = (props: {
+  controller: PopoverController
+  label: string
+  icon: JSX.Element
+  disabled: boolean
+  targets: readonly Layer[]
+  error: Words | null
+  onOpenChange: (open: boolean) => void
+  onSelect: (targetId: string) => void
+}) => (
+  <Popover controller={props.controller} onOpenChange={(open) => props.onOpenChange(open)}>
+    <PopoverTrigger class="icon sm" disabled={props.disabled} aria-label={props.label} data-tip={props.label}>
+      {props.icon}
+    </PopoverTrigger>
+    <PopoverContent
+      class="pack-transfer-pop flex flex-col gap-1 w-[min(15rem,calc(100vw-2rem))] max-h-[min(18rem,50dvh)] p-2 overflow-x-hidden overflow-y-auto overscroll-contain"
+      align="end"
+      sideOffset={6}
+      collisionPadding={12}
+    >
+      <PopoverTitle class="m-0 py-1 px-2 text-caption font-semibold text-ink-3">{props.label}</PopoverTitle>
+      <Listbox
+        class="writing-picks"
+        aria-label={t("packs.destination")}
+        activation="manual"
+        loop
+        onValueChange={(id) => id && props.onSelect(id)}
+      >
+        <For each={props.targets} keyed={(p) => p.id}>
+          {(p) => (
+            <ListboxItem class="writing-pick" value={p().id}>
+              <span class="clip">{p().name || t("prompts.untitled")}</span>
+            </ListboxItem>
+          )}
+        </For>
+      </Listbox>
+      <Show when={props.error}>
+        {(msg) => (
+          <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
+            {msg().text()}
+          </p>
+        )}
+      </Show>
+    </PopoverContent>
+  </Popover>
+)
+
 export const ItemTransferActions = (props: {
   pack: Layer
   packs: readonly Layer[]
@@ -397,90 +451,26 @@ export const ItemTransferActions = (props: {
         <Export aria-hidden="true" />
       </Button>
       <Show when={targets().length > 0}>
-        <Popover controller={copyPop} onOpenChange={(open) => open && setError(null)}>
-          <PopoverTrigger
-            class="icon sm"
-            disabled={busy()}
-            aria-label={t("packs.copyToPack")}
-            data-tip={t("packs.copyToPack")}
-          >
-            <Copy aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverContent
-            class="pack-transfer-pop flex flex-col gap-1 w-[min(15rem,calc(100vw-2rem))] max-h-[min(18rem,50dvh)] p-2 overflow-x-hidden overflow-y-auto overscroll-contain"
-            align="end"
-            sideOffset={6}
-            collisionPadding={12}
-          >
-            <PopoverTitle class="m-0 py-1 px-2 text-caption font-semibold text-ink-3">
-              {t("packs.copyToPack")}
-            </PopoverTitle>
-            <Listbox
-              class="writing-picks"
-              aria-label={t("packs.destination")}
-              activation="manual"
-              loop
-              onValueChange={(id) => id && void transfer("copy", id)}
-            >
-              <For each={targets()} keyed={(p) => p.id}>
-                {(p) => (
-                  <ListboxItem class="writing-pick" value={p().id}>
-                    <span class="clip">{p().name || t("prompts.untitled")}</span>
-                  </ListboxItem>
-                )}
-              </For>
-            </Listbox>
-            <Show when={error()}>
-              {(msg) => (
-                <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
-                  {msg().text()}
-                </p>
-              )}
-            </Show>
-          </PopoverContent>
-        </Popover>
-        <Popover controller={movePop} onOpenChange={(open) => open && setError(null)}>
-          <PopoverTrigger
-            class="icon sm"
-            disabled={busy()}
-            aria-label={t("packs.moveToPack")}
-            data-tip={t("packs.moveToPack")}
-          >
-            <Change aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverContent
-            class="pack-transfer-pop flex flex-col gap-1 w-[min(15rem,calc(100vw-2rem))] max-h-[min(18rem,50dvh)] p-2 overflow-x-hidden overflow-y-auto overscroll-contain"
-            align="end"
-            sideOffset={6}
-            collisionPadding={12}
-          >
-            <PopoverTitle class="m-0 py-1 px-2 text-caption font-semibold text-ink-3">
-              {t("packs.moveToPack")}
-            </PopoverTitle>
-            <Listbox
-              class="writing-picks"
-              aria-label={t("packs.destination")}
-              activation="manual"
-              loop
-              onValueChange={(id) => id && void transfer("move", id)}
-            >
-              <For each={targets()} keyed={(p) => p.id}>
-                {(p) => (
-                  <ListboxItem class="writing-pick" value={p().id}>
-                    <span class="clip">{p().name || t("prompts.untitled")}</span>
-                  </ListboxItem>
-                )}
-              </For>
-            </Listbox>
-            <Show when={error()}>
-              {(msg) => (
-                <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
-                  {msg().text()}
-                </p>
-              )}
-            </Show>
-          </PopoverContent>
-        </Popover>
+        <TransferPopover
+          controller={copyPop}
+          label={t("packs.copyToPack")}
+          icon={<Copy aria-hidden="true" />}
+          disabled={busy()}
+          targets={targets()}
+          error={error()}
+          onOpenChange={(open) => open && setError(null)}
+          onSelect={(id) => void transfer("copy", id)}
+        />
+        <TransferPopover
+          controller={movePop}
+          label={t("packs.moveToPack")}
+          icon={<Change aria-hidden="true" />}
+          disabled={busy()}
+          targets={targets()}
+          error={error()}
+          onOpenChange={(open) => open && setError(null)}
+          onSelect={(id) => void transfer("move", id)}
+        />
       </Show>
     </>
   )

@@ -26,9 +26,9 @@ import { asV43 } from "./v34.ts"
 const captureSql = <A>(f: () => A): { result: A; queries: string[]; execs: string[] } => {
   const queries: string[] = []
   const execs: string[] = []
-  // eslint-disable-next-line typescript/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.query in a temporary spy and restore it.
   const origQuery = Database.prototype.query
-  // eslint-disable-next-line typescript/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.exec in a temporary spy and restore it.
   const origExec = Database.prototype.exec
   Database.prototype.query = new Proxy(origQuery, {
     apply(target, db, args: [string]) {
@@ -51,9 +51,9 @@ const captureSql = <A>(f: () => A): { result: A; queries: string[]; execs: strin
 const captureSqlAsync = async <A>(f: () => Promise<A>): Promise<{ result: A; queries: string[]; execs: string[] }> => {
   const queries: string[] = []
   const execs: string[] = []
-  // eslint-disable-next-line typescript/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.query in a temporary spy and restore it.
   const origQuery = Database.prototype.query
-  // eslint-disable-next-line typescript/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.exec in a temporary spy and restore it.
   const origExec = Database.prototype.exec
   Database.prototype.query = new Proxy(origQuery, {
     apply(target, db, args: [string]) {

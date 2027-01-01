@@ -51,7 +51,7 @@ export const TimelineNodePane = (props: {
                 <h2 class="m-0 inline-flex items-center gap-2 text-heading font-semibold text-ink">
                   {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>
                   <Show when={props.isHead(n().id)}>
-                    <span class="tag solid">HEAD</span>
+                    <span class="tag solid">{t("timeline.currentBadge")}</span>
                   </Show>
                   <Show when={!props.isHead(n().id) && props.onLine.has(n().id)}>
                     <span class="tag ok">{t("timeline.onLine")}</span>
@@ -164,7 +164,7 @@ export const TimelineNodePane = (props: {
                         </span>
                       </Show>
                       <Show when={props.isHead(s().id)}>
-                        <span class="tag solid">HEAD</span>
+                        <span class="tag solid">{t("timeline.currentBadge")}</span>
                       </Show>
                       <Show when={L.below(props.all, s().id)}>{(k) => <span class="text-ink-3">+{k()}</span>}</Show>
                     </button>

@@ -22,6 +22,7 @@ import { registry } from "./atom.ts"
 import { Attach, Record } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
 import { fetchContext } from "./wire.ts"
+import { errorText } from "./response.ts"
 import { t } from "./i18n.ts"
 
 /** The only source is the authorized player catalog. Model lore and memory indexes never reach this menu. */
@@ -38,13 +39,13 @@ export const InvocationMenu = (props: {
   choose: (item: InvocationToken) => void
 }) => {
   const [catalog, setCatalog] = createSignal<readonly PlayerCatalogItem[]>([])
-  const [failed, setFailed] = createSignal<string | null>(null)
+  const [failed, setFailed] = createSignal<{ error: unknown } | null>(null)
   /** The catalog at the line's last turn, as the menu opens (wire.ts caches the read per turn). */
   const load = () => {
     setFailed(null)
     fetchContext(registry.get(path).at(-1)?.id ?? null).then(
       (c) => setCatalog(c.playerCatalog),
-      (e) => setFailed(e instanceof Error ? e.message : String(e)),
+      (e) => setFailed({ error: e }),
     )
   }
   const command = createCommandController()
@@ -116,7 +117,7 @@ export const InvocationMenu = (props: {
       <Show when={failed()}>
         {(why) => (
           <div role="alert" class="error">
-            <p>{why()}</p>
+            <p>{errorText(why().error)}</p>
             <button type="button" onPointerDown={keepFocus} onClick={load}>
               {t("common.retry")}
             </button>

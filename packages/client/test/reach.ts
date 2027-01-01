@@ -48,7 +48,7 @@ export const overreach = (root: ParentNode = document): string[] => {
   return [...stray]
 }
 
-const FIELDS = "input.field, .input-box:not(.name), .select, .stepper-group"
+const FIELDS = "input.field, .input-box:not(.name), .select"
 const BESIDE = `${FIELDS}, .btn, .icon.boxed`
 
 const TYPED = 'input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea'
