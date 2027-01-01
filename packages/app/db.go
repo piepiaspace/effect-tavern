@@ -129,12 +129,10 @@ func closeDB() {
 // serveDBReset backs up an incompatible legacy library file beside itself and opens a fresh one, so desktop and
 // Android users who cannot reach the private data directory can recover in one click without losing the old file.
 func serveDBReset(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(map[string]string{"error": "POST required"})
+	if !requireAppPost(w, r) {
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	if dbPath == "" {
@@ -181,12 +179,14 @@ type requiredRow string
 func (e requiredRow) Error() string { return string(e) }
 
 func serveDB(w http.ResponseWriter, r *http.Request) {
+	if !requireAppPost(w, r) {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	fail := func(status int, err error) {
 		w.WriteHeader(status)
 		body := map[string]string{"error": err.Error()}
-		var missing requiredRow
-		if errors.As(err, &missing) {
+		if _, ok := errors.AsType[requiredRow](err); ok {
 			body["code"] = "required-row"
 		}
 		json.NewEncoder(w).Encode(body)

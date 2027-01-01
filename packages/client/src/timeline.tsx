@@ -305,10 +305,10 @@ export const Timeline = () => {
           <span class={CELL_WHERE}>{sceneOf(view()?.heading, all(), n()) ?? ""}</span>
           <Switch>
             <Match when={isHead(p.id)}>
-              <span class="tag solid h-auto px-1">HEAD</span>
+              <span class="tag solid h-auto px-1">{t("timeline.currentBadge")}</span>
             </Match>
             <Match when={isTarget(p.id)}>
-              <span class="tag ok h-auto px-1">→leaf</span>
+              <span class="tag ok h-auto px-1">{t("timeline.targetBadge")}</span>
             </Match>
             <Match when={n().proseStatus === "stopped" || n().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
@@ -355,10 +355,10 @@ export const Timeline = () => {
           <span class={CELL_WHERE} />
           <Switch>
             <Match when={p.c.ids.some(isHead)}>
-              <span class="tag solid h-auto px-1">HEAD</span>
+              <span class="tag solid h-auto px-1">{t("timeline.currentBadge")}</span>
             </Match>
             <Match when={p.c.ids.some(isTarget)}>
-              <span class="tag ok h-auto px-1">→leaf</span>
+              <span class="tag ok h-auto px-1">{t("timeline.targetBadge")}</span>
             </Match>
             <Match when={shown().proseStatus === "stopped" || shown().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
@@ -379,7 +379,7 @@ export const Timeline = () => {
     >
       <div class={CELL_ROW1}>
         <span class="flex-none font-semibold">{t("common.draft")}</span>
-        <span class={CELL_WHERE}>{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
+        <span class={CELL_WHERE}>{p.c.parent === null ? t("timeline.draftStart") : `#${p.c.parent}`}</span>
       </div>
       <div class={CELL_ROW2}>{d()?.input.text || d()?.input.note || excerpt(dText()) || t("timeline.writing")}</div>
     </div>

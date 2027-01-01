@@ -142,22 +142,9 @@ export interface ActiveContextView {
   playerCatalog: readonly PlayerCatalogItem[]
 }
 
-export type InspectorTrace = readonly Extract<Event, { kind: "call" }>[]
-
 export type TimelineEvent =
   | Exclude<Event, { kind: "call" | "change" | "exchange" }>
   | ({ kind: "change"; updated?: readonly TimelineNode[]; revision: Revision } & Change<TimelineNode>)
-
-export const visiblePatches = (
-  compiled: CompiledState,
-  before: Schema.Json,
-  after: Schema.Json,
-): JsonPatch.JsonPatch => {
-  if (before === after) return []
-  const vb = compiled.visibleState(before)
-  const va = compiled.visibleState(after)
-  return vb === va ? [] : JsonPatch.get(vb, va)
-}
 
 export const timelineNode = (
   n: Node,

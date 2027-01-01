@@ -193,7 +193,7 @@ async function run() {
       flush()
     }
     // the preview is read, not driven: nothing here sets a state field, an event or a model's read
-    if (root.querySelector(".stepper, .switch, .checkbox, input[type=text]")) throw Error("The preview still simulates")
+    if (root.querySelector(".switch, .checkbox, input[type=text]")) throw Error("The preview still simulates")
 
     const typed = trial()
     typed.focus()

@@ -3,7 +3,7 @@
 // and the drain runs on to ai-sdk's `abort` part (drain.ts); what had streamed by then is the step's reply.
 import { streamText, type AssistantModelMessage, type ToolSet } from "ai"
 import { Effect } from "effect"
-import { cacheFor } from "./cache.ts"
+import { cacheFor, uncompileCache } from "./cache.ts"
 import {
   effectiveOptions,
   settings,
@@ -340,16 +340,7 @@ export const streamStep = (
         ) as ToolSet
         const sent = yield* cacheFor(request.model, request.messages, effective)
         hadBreakpoints = sent.breakpoints.size > 0
-        const compiled = cacheOff
-          ? sent.messages.map((message) => {
-              if (!message.providerOptions?.anthropic?.cacheControl) return message
-              const { cacheControl: _cacheControl, ...anthropic } = message.providerOptions.anthropic
-              const providerOptions = { ...message.providerOptions }
-              if (Object.keys(anthropic).length) providerOptions.anthropic = anthropic
-              else delete providerOptions.anthropic
-              return { ...message, providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined }
-            })
-          : sent.messages
+        const compiled = cacheOff ? uncompileCache(sent.messages) : sent.messages
         const messages = yield* Effect.try({
           try: () => wireForModel(request.model, compiled),
           catch: modelError,

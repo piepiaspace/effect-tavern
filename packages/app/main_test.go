@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -264,5 +265,60 @@ func TestCleanName(t *testing.T) {
 		if got := cleanName(raw); got != want {
 			t.Errorf("cleanName(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// The page's native writes answer POST alone, and nothing from a sandboxed frame: a card's frame must not reach the
+// library, reset it, or open the save dialog. The page's own requests carry its origin or none.
+func TestNativeWritesRefuseTheSandbox(t *testing.T) {
+	t.Setenv("TAVERN_DB", filepath.Join(t.TempDir(), "tavern.db"))
+	openDB()
+	defer closeDB()
+	saves := 0
+	was := saveCopy
+	t.Cleanup(func() { saveCopy = was })
+	saveCopy = func(_, name string) (string, error) {
+		saves++
+		return name, nil
+	}
+
+	for _, ep := range []struct {
+		target, body string
+		serve        http.HandlerFunc
+	}{
+		{"/__db", `{"mode":"rows","sql":"select 1"}`, serveDB},
+		{"/__db/reset", "", serveDBReset},
+		{"/__save?name=probe.txt", "probe", serveSave},
+	} {
+		call := func(method string, header ...string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(method, "mygo://localhost"+ep.target, strings.NewReader(ep.body))
+			for i := 0; i+1 < len(header); i += 2 {
+				r.Header.Set(header[i], header[i+1])
+			}
+			w := httptest.NewRecorder()
+			ep.serve(w, r)
+			return w
+		}
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodOptions} {
+			if w := call(method, "Origin", "mygo://localhost"); w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodPost {
+				t.Errorf("%s %s: %d Allow=%q", method, ep.target, w.Code, w.Header().Get("Allow"))
+			}
+		}
+		for _, ct := range []string{"text/plain", "application/json"} {
+			if w := call(http.MethodPost, "Origin", "null", "Content-Type", ct); w.Code != http.StatusForbidden {
+				t.Errorf("a sandbox's POST %s (%s): %d", ep.target, ct, w.Code)
+			}
+		}
+		if saves != 0 {
+			t.Fatalf("a refused save opened the dialog %d times", saves)
+		}
+		for _, header := range [][]string{{"Origin", "mygo://localhost"}, {"Origin", "https://mygo.localhost"}, nil} {
+			if w := call(http.MethodPost, header...); w.Code != http.StatusOK {
+				t.Errorf("the page's POST %s %v: %d %s", ep.target, header, w.Code, w.Body.String())
+			}
+		}
+	}
+	if saves != 3 {
+		t.Errorf("the page's saves reached the dialog %d times, want 3", saves)
 	}
 }

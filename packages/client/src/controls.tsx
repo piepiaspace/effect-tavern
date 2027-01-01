@@ -17,16 +17,9 @@ import { createDialogController, Dialog, DialogClose, DialogContent, DialogTitle
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
 import { Switch as Toggle, SwitchThumb } from "@ui-sdk/solid/switch"
-import {
-  NumberInput,
-  NumberInputControl,
-  NumberInputDecrement,
-  NumberInputGroup,
-  NumberInputIncrement,
-} from "@ui-sdk/solid/number-input"
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
-import { Back, Check, Close, Minus, Plus } from "./icons.tsx"
+import { Back, Check, Close } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { wide } from "./viewport.ts"
 
@@ -132,35 +125,6 @@ export const Tick = (props: {
     </Checkbox>
     {props.children}
   </label>
-)
-/** A number with − and + on either side; the field shows no native spinner. Empty input is not a value. */
-export const Stepper = (props: {
-  value: number
-  label: string
-  onChange: (n: number) => void
-  min?: number
-  max?: number
-  step?: number
-}) => (
-  <NumberInput
-    class="stepper"
-    aria-label={props.label}
-    value={props.value}
-    min={props.min}
-    max={props.max}
-    step={props.step}
-    onValueChange={(v) => v !== null && props.onChange(v)}
-  >
-    <NumberInputGroup class="stepper-group">
-      <NumberInputDecrement class="icon sm" aria-label={`${props.label} −`}>
-        <Minus aria-hidden="true" />
-      </NumberInputDecrement>
-      <NumberInputControl class="stepper-input tabular-nums" aria-label={props.label} enterkeyhint="done" />
-      <NumberInputIncrement class="icon sm" aria-label={`${props.label} +`}>
-        <Plus aria-hidden="true" />
-      </NumberInputIncrement>
-    </NumberInputGroup>
-  </NumberInput>
 )
 /** The phone's way from a detail back to its list (hidden on desktop, where both show). */
 export const ToList = (props: { label?: string | undefined; onBack: () => void }) => (
