@@ -327,11 +327,13 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
 
 const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
 
-const insertAfterFirstTag = (doc: string, re: RegExp, snippet: string): string | null => {
-  const m = re.exec(doc)
-  if (!m) return null
-  const at = m.index + m[0].length
-  return `${doc.slice(0, at)}\n${snippet}${doc.slice(at)}`
+/** The host's part at the very start of the source, behind a leading doctype alone: whatever the author wrote, the HTML
+ *  parser meets it first and opens `<html><head>` around it, so no author markup (a `<header>`, a script ahead of
+ *  `<head>`, a comment that reads `<head>`) comes before the CSP. The author's own `<html>` still lends its attributes
+ *  to the element the parser opened. */
+const prependHost = (doc: string, host: string): string => {
+  const at = /^\s*<!doctype[^>]*>/i.exec(doc)?.[0].length ?? 0
+  return `${doc.slice(0, at)}\n${host}${doc.slice(at)}`
 }
 
 const insertBeforeLastTag = (doc: string, tag: string, snippet: string): string => {
@@ -364,8 +366,9 @@ export interface AssembleDocumentOptions {
 /**
  * Assembles the sandbox `srcdoc` without bundling a TypeScript transpiler (expects pre-compiled JS in `compiledScript`
  * or plain JS in `view.script`). A full document (`<!doctype html>` / `<html>`) is hosted as written; a fragment is
- * first the empty document `fragmentDocument` gives it. Into either the host puts two things, first in its head: the
- * CSP and the `window.tavern` prelude. The view's own `css` and `script` close its head and its body.
+ * first the empty document `fragmentDocument` gives it. Into either the host puts two things ahead of every author
+ * tag, so first in its head: the CSP and the `window.tavern` prelude. The view's own `css` and `script` close its
+ * head and its body.
  */
 export const assembleFrontendDocument = ({
   view,
@@ -385,10 +388,7 @@ export const assembleFrontendDocument = ({
     `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
   ].join("\n")
   const source = isFullDocument(view.html) ? view.html : fragmentDocument(view.html)
-  let doc =
-    insertAfterFirstTag(source, /<head[^>]*>/i, host) ??
-    insertAfterFirstTag(source, /<html[^>]*>/i, `<head>\n${host}\n</head>`) ??
-    `${host}\n${source}`
+  let doc = prependHost(source, host)
   if (view.css)
     doc = insertBeforeLastTag(doc, "</head>", `<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>`)
   const script = compiledScript ?? view.script
