@@ -299,9 +299,9 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
     check.close()
     // The hot open reads only the stamp. No table probes or DDL recur.
     const queries: string[] = []
-    // eslint-disable-next-line typescript/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.query in a temporary spy and restore it.
     const prepare = Database.prototype.query
-    // eslint-disable-next-line typescript/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.exec in a temporary spy and restore it.
     const exec = Database.prototype.exec
     Database.prototype.query = new Proxy(prepare, {
       apply(target, db, [sql]: [string]) {

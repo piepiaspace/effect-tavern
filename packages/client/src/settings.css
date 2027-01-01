@@ -1025,11 +1025,6 @@ details.group {
 }
 
 /* Writing packs */
-.name-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
 .name-chip {
   display: inline-flex;
   align-items: center;

@@ -10,8 +10,10 @@ permissions:
   packages: write
 
 # One build, every channel. release/targets.ts is the table: every binary, the runner that builds it and its asset
-# name (stamped into it, so `tavern update` fetches its own build). All of them build at once, one job each (the two macOS ones share a mac); the
-# image builds straight from the Linux artifacts once `build` lands, while the release and Homebrew formula start when the apps land too. Script installs (install.sh, install.ps1)
+# name (stamped into it, so `tavern update` fetches its own build). All of them build at once, one job each (the two
+# macOS ones share a mac). Once the binaries, the apps and the SDK land, `publish` makes the GitHub release, and only
+# then do npm (`publish-sdk`), the image (`docker`, straight from the Linux artifacts) and the Homebrew formula go out,
+# so no channel carries a version the release lacks. Script installs (install.sh, install.ps1)
 # and `tavern update` read the GitHub release; Homebrew and the image carry the same binaries. The formula goes to
 # piepiaspace/homebrew-tavern through a deploy key (secret HOMEBREW_TAP_KEY); the image to ghcr.io with the
 # workflow's own token. The standalone app (packages/app, MyGo) builds beside them, one job per platform, into the same
@@ -258,7 +260,7 @@ jobs:
           retention-days: 7
 
   publish-sdk:
-    needs: [sdk]
+    needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -340,7 +342,7 @@ jobs:
           done < names
 
   docker:
-    needs: build
+    needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:

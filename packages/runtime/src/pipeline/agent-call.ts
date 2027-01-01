@@ -73,7 +73,6 @@ export const agentTools = (tools: Readonly<Record<string, LoopTool>>): Readonly<
         ...(tool.probe !== undefined && { probe: tool.probe }),
         ...(tool.execMs !== undefined && { execMs: tool.execMs }),
         ...(tool.idleMs !== undefined && { idleMs: tool.idleMs }),
-        ...(tool.timeoutMs !== undefined && { timeoutMs: tool.timeoutMs }),
         execute: (input, context) => tool.execute(input, context),
       },
     ]),

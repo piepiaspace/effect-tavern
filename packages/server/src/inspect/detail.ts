@@ -1,6 +1,7 @@
 // One node in full, for `turn` and `failed`: what it was asked, how each stage and each tool call went, what failed, and
 // every text it names by hash read back in its place. A field with no place of its own here is still shown, by its name
 // and its JSON, so nothing a node keeps goes unsaid.
+import { sharedWirePrefix } from "@effect-tavern/provider/src/cache-wire.ts"
 import type { ChatToolCallFact } from "@effect-tavern/runtime/src/chat.ts"
 import type { NoteDeltaOp, NoteMeta, NoteRecallSnapshot } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
@@ -236,31 +237,13 @@ export const callTroubles = (call: Obj): Trouble[] => {
   return out
 }
 
-const withoutCacheControl = (message: unknown): unknown => {
-  if (!isObj(message)) return message
-  const providerOptions = message["providerOptions"]
-  if (!isObj(providerOptions)) return message
-  const anthropic = providerOptions["anthropic"]
-  if (!isObj(anthropic) || !("cacheControl" in anthropic)) return message
-  const { cacheControl: _cacheControl, ...restAnthropic } = anthropic
-  const nextOptions: Obj = { ...providerOptions }
-  if (Object.keys(restAnthropic).length) nextOptions["anthropic"] = restAnthropic
-  else delete nextOptions["anthropic"]
-  const { providerOptions: _prev, ...rest } = message
-  return Object.keys(nextOptions).length ? { ...rest, providerOptions: nextOptions } : rest
-}
-
-const wireFingerprint = (message: unknown): string => json(withoutCacheControl(message))
-
 const callPrefix = (
   prev: { readonly step: number; readonly msgs: readonly unknown[] } | undefined,
   msgs: readonly unknown[],
   clip: Clip,
 ): CallPrefix | null => {
   if (!prev || prev.msgs.length === 0) return null
-  const limit = Math.min(prev.msgs.length, msgs.length)
-  let shared = 0
-  while (shared < limit && wireFingerprint(prev.msgs[shared]) === wireFingerprint(msgs[shared])) shared++
+  const shared = sharedWirePrefix(prev.msgs, msgs)
   const delta = msgs.slice(shared)
   return {
     ofStep: prev.step,
