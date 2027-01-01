@@ -19,7 +19,7 @@ const SKILL = "skills/card-author"
 const skillId = (file: string) =>
   file === "SKILL.md"
     ? "skill/card-author"
-    : "skill/card-author/" + file.replace(/^references\//, "").replace(/\.(md|yaml)$/, "")
+    : "skill/card-author/" + file.replace(/^references\//, "").replace(/\.md$/, "")
 
 const frontmatter = (src: string): { body: string; title?: string; description?: string } => {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src)
@@ -72,17 +72,12 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
     pages.push({ id: `handbook/${file.slice(0, -3)}`, title, description, sections: sections(body, title) })
   }
   // Resolve relative links to docs.read ids so the model can follow them without a filesystem.
-  const examples = new Map<string, string>()
   const skill = async (file: string) => {
     const id = skillId(file)
     const { body, title, description } = frontmatter(await readFile(join(root, SKILL, file), "utf8"))
-    if (file === "SKILL.md") {
-      for (const [, name, summary] of body.matchAll(/^- \*\*\[examples\/([^\]]+\.yaml)\].*? — (.+)$/gm))
-        examples.set(name, summary)
-    }
-    const linked = body.replace(/\]\(([^)#]+\.(?:md|yaml))(?:#[^)]*)?\)/g, (link, path: string) => {
+    const linked = body.replace(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g, (link, path: string) => {
       const target = posix.join(posix.dirname(file), path)
-      return target.startsWith("references/") || target.startsWith("examples/") ? `](${skillId(target)})` : link
+      return target.startsWith("references/") ? `](${skillId(target)})` : link
     })
     const pageTitle = title ?? /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? id
     pages.push({
@@ -93,23 +88,8 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
     })
   }
   await skill("SKILL.md")
-  const files = async (dir: string, ext: string) =>
-    (await readdir(join(root, SKILL, dir))).filter((f) => f.endsWith(ext)).sort()
-  for (const f of await files("references", ".md")) await skill(`references/${f}`)
-  for (const f of await files("examples", ".yaml")) {
-    const text = await readFile(join(root, SKILL, "examples", f), "utf8")
-    const id = skillId(`examples/${f}`)
-    const card = f.replace(/\.scenario\.yaml$/, ".yaml")
-    const summary = examples.get(card)
-    if (!summary) throw new Error(`Describe examples/${card} under Runnable Templates in ${SKILL}/SKILL.md`)
-    const title = `${f !== card ? "Test scenario" : "Example card"}: ${f}`
-    pages.push({
-      id,
-      title,
-      description: f === card ? `Runnable card. ${summary}` : `Test scenario for ${card}. ${summary}`,
-      sections: [{ anchor: "", heading: title, text: `\`\`\`yaml\n${text.trim()}\n\`\`\`` }],
-    })
-  }
+  const files = (await readdir(join(root, SKILL, "references"))).filter((f) => f.endsWith(".md")).sort()
+  for (const f of files) await skill(`references/${f}`)
   return pages
 }
 

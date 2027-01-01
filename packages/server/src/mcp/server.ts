@@ -62,7 +62,7 @@ Handbook pointers (search in English via docs.search; read sections via docs.rea
 - handbook/diagnostics — ProtocolConflict codes, upstream 400/tool-loop failures, offline prompt compilers (prompt.preview / prompt.narrate / prompt.offstage)
 - handbook/config-and-writes — config.read → config.propose → config.apply CAS writes, JSON Pointer rules, credential absence, draft isolation
 - handbook/codemode-and-mcp — surface mapping, QuickJS code.run limits and errors, multi-step world.act simulation, MCP elicitation
-- skill/card-author — Card authoring, SillyTavern remastering, state/logic/storybook design, prose craft and validation
+- skill/card-author — Card authoring, prose craft, state/logic/storybook/views design, SillyTavern porting and validation
 
 Boundaries:
 - tavern://ui/active reports client focus only and is never an implicit write target; tavern://cards/{id} reads shelf cards; conversations are private.

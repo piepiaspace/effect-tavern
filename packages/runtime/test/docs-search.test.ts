@@ -2,7 +2,7 @@
 // what a Chinese example inside one may not do to it, and where the snippet of a hit is cut.
 import { describe, expect, it } from "@effect/vitest"
 import { Arbitrary, Effect, Schema } from "effect"
-import { docsSearchOp, indexOf, rank, snippet, tokens, type DocPage } from "../src/catalog/docs.ts"
+import { docsReadOp, docsSearchOp, indexOf, rank, snippet, tokens, type DocPage } from "../src/catalog/docs.ts"
 import { PAGES } from "../src/catalog/docs-corpus.ts"
 
 const page = (id: string, ...texts: readonly string[]): DocPage => ({
@@ -60,7 +60,7 @@ describe("ranking", () => {
     },
   )
 
-  it("and so on the manual itself, whose card examples are written in Chinese", () => {
+  it("and so on the manual itself", () => {
     const bare = PAGES.map((p) => ({
       ...p,
       sections: p.sections.map((s) => ({ ...s, text: s.text.replace(CJK_RUN, " ") })),
@@ -69,17 +69,37 @@ describe("ranking", () => {
       expect(ranked(PAGES, query)).toEqual(ranked(bare, query))
   })
 
-  it.effect.each([
-    ["渡口候潮", "skill/card-author/examples/interlude", "渡口候潮"],
-    ["旧电台", "skill/card-author/examples/status-view", "旧电台"],
-    ["灯塔 stream", "skill/card-author/examples/stream-letters", "灯塔"],
-  ] as const)("finds the manual's Chinese example by what it says: %s", ([query, id, words]) =>
+  it.effect("reads skill/card-author in a single docs.read page (nextOffset === undefined)", () =>
     Effect.gen(function* () {
-      const { hits } = yield* docsSearchOp.run({ query }, { surface: "http", ports: {} })
-      expect(hits[0]).toMatchObject({ id })
-      expect(hits[0].snippet).toContain(words)
+      const page = yield* docsReadOp.run({ id: "skill/card-author" }, { surface: "http", ports: {} })
+      expect(page.nextOffset).toBeUndefined()
+      expect(page.text).toContain("skill/card-author/prose-craft")
     }),
   )
+
+  it.effect.each([
+    ["deliberate premise", "skill/card-author/prose-craft", "deliberate premise"],
+    ["x-authority", "skill/card-author/schema", "x-authority"],
+    ["mountOnEmpty", "skill/card-author/views", "mountOnEmpty"],
+    ["scenario.yaml", "skill/card-author/workshop-and-testing", "scenario"],
+  ] as const)("finds the card-author guide section by what it says: %s", ([query, pageId, words]) =>
+    Effect.gen(function* () {
+      const { hits } = yield* docsSearchOp.run({ query }, { surface: "http", ports: {} })
+      expect(hits[0]).toMatchObject({ page: pageId })
+      expect(`${hits[0].heading} ${hits[0].snippet}`.toLowerCase()).toContain(words.toLowerCase())
+    }),
+  )
+
+  it("ranks CJK queries accurately across synthetic pages", () => {
+    const pages = [
+      page("a", "渡口候潮时的雾与船灯", "石阶与潮水"),
+      page("b", "旧电台的旋钮与频道", "杂音里的广播"),
+      page("c", "灯塔 stream 视图与信件列表", "分页加载旧回合"),
+    ]
+    expect(ranked(pages, "渡口候潮")[0].id).toBe("a#s0")
+    expect(ranked(pages, "旧电台")[0].id).toBe("b#s0")
+    expect(ranked(pages, "灯塔 stream")[0].id).toBe("c#s0")
+  })
 
   it("puts the section that holds the word above one that only shares its characters", () => {
     const pages = [page("a", "颜色 与 主角 的 名字", "一张 角色 卡", "no such text")]

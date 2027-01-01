@@ -26,6 +26,16 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
       "handbook/storage",
     ],
   )
+  assert.deepEqual(
+    ids.filter((id) => id.startsWith("skill/")),
+    [
+      "skill/card-author",
+      "skill/card-author/prose-craft",
+      "skill/card-author/schema",
+      "skill/card-author/views",
+      "skill/card-author/workshop-and-testing",
+    ],
+  )
   for (const id of ids) assert.match(id, /^(handbook\/|skill\/card-author(?:\/|$))/)
   for (const page of pages.filter((p) => p.id.startsWith("handbook/")))
     for (const section of page.sections)
@@ -33,13 +43,17 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
         assert.ok(ids.includes(id), `${page.id} refers to missing page ${id}`)
   const author = pages.find((p) => p.id === "skill/card-author")!
   const links = author.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\((skill\/[^)]+)\)/g), (m) => m[1]))
-  assert.ok(links.includes("skill/card-author/schema"))
-  assert.ok(links.includes("skill/card-author/workshop-and-testing"))
-  assert.ok(links.includes("skill/card-author/examples/interlude.scenario"))
+  for (const ref of [
+    "skill/card-author/prose-craft",
+    "skill/card-author/schema",
+    "skill/card-author/views",
+    "skill/card-author/workshop-and-testing",
+  ]) {
+    assert.ok(links.includes(ref), `SKILL.md should link to ${ref}`)
+  }
   for (const link of links) assert.ok(ids.includes(link), link)
-  for (const page of pages.filter((p) => p.id.startsWith("skill/card-author/examples/")))
-    assert.ok(page.description, page.id)
-  assert.match(pages.find((p) => p.id.endsWith("/interlude.scenario"))!.description!, /interlude\.yaml.*tide/)
+  const skillWhole = author.sections.map((s) => (s.anchor ? `## ${s.heading}\n\n${s.text}` : s.text)).join("\n\n")
+  assert.ok(skillWhole.length <= 12_000, `skill/card-author is ${skillWhole.length} chars (> 12_000 READ_CHARS)`)
   for (const p of pages)
     assert.ok(
       p.sections.some((s) => s.text.trim()),

@@ -67,7 +67,7 @@ return report
 Confirm `"act"` is in `exports` via `cards.list` or `cards.validate`. Within one node, carry `actCount` and accumulate `events`; across turns, advance `node`, keep `state` and `activeKnots`, and reset `actCount` / `events`:
 
 ```js
-const target = { card: "interlude" } // or { draft: draftId }
+const target = { card: "my-card" } // or { draft: draftId }
 let state, activeKnots
 const trace = []
 for (let node = 1; node <= 3; node++) {

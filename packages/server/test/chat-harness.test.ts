@@ -31,7 +31,7 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
   const asked: FakeCall[] = []
   const replies = [
     call("docs_read", { id: "skill/card-author" }, "skill"),
-    call("docs_read", { id: "skill/card-author/examples/interlude.scenario" }, "example"),
+    call("docs_read", { id: "skill/card-author/workshop-and-testing" }, "testing"),
     call("cards_validate", { card: { ...card, fiction: "oops" } }, "invalid"),
     call("cards_validate", { card }, "valid"),
     call("catalog_inspect", { names: ["world.act", "world.holds", "cards.draft"] }, "inspect"),
@@ -56,7 +56,7 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
     const { conversation } = await run.until("created")
     const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
     assert.match(JSON.stringify(asked[0].prompt), /skill\/card-author/)
-    assert.match(JSON.stringify(facts[0].output), /skill\/card-author\/examples\/interlude.scenario/)
+    assert.match(JSON.stringify(facts[0].output), /skill\/card-author\/workshop-and-testing/)
     assert.match(JSON.stringify(facts[1].output), /yaml/)
     const values = facts.map((f) => (f.output?.storage === "inline" ? f.output.value : undefined))
     assert.deepEqual(

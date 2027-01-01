@@ -1,34 +1,39 @@
 # Prose Craft & Voice Direction
 
-Load during Hat 2 (Novelist) when authoring `fiction`, `lore`, `greetings`, `passages`, or standing directives in a card or writing pack.
+Read this guide when the author asks you to draft or revise `fiction`, `greetings`, `passages`, dialogue, or standing writing directives. When your task is only structural organization, porting an existing card, or wiring mechanics, leave the author's prose untouched.
 
-## 1. Anchor the Target
+## I. Protect the Premise
 
-Aim standing directives at **solid popular fiction** (a clean 75–85 baseline): fluent sentences, clear dramatic hooks, sustained momentum, emotional or sensual pull, and characters the reader wants to stay in the room with. Leave the artistic ceiling to the human author's scene setup and the player's choices; directives exist to steady the model against generic averaging.
+Every work of fiction rests on a deliberate premise or distortion. Enter that premise seriously and carry its consequences into the scene.
 
-## 2. Two Kinds of Authenticity
+Language models often drift toward flat, outside-world common sense: explaining away the strange, softening an extreme arrangement into polite therapy-speak, or stepping outside the frame to moralize to the reader. Resist that flattening. Follow the logic the work itself establishes—if a world runs on strange laws, heightened stakes, or an asymmetric relationship, let the characters live inside those terms rather than apologizing for them.
 
-Broadly trained models default to a flat, encyclopedic idea of realism. Separate two kinds of authenticity:
+Distinguish between a **deliberate premise** and an **accidental contradiction**. A premise is the ground the author chose to stand on; protect it. An accidental contradiction is an unintended slip in timeline, physical space, or character knowledge; flag or fix that without eroding the premise.
 
-- **Factual / clinical authenticity** — cataloging real-world mechanics, anatomical reportage, or conventional common sense. Forced onto fiction, it produces clinical anatomy, textbook climaxes, and out-of-world lecturing that breaks the premise.
-- **Emotional & atmospheric authenticity** — honesty about the human stakes inside the scene: longing, embarrassment, loneliness, tenderness, hesitation, desire. Exposing vulnerability concretely is what draws the reader in.
+## II. Two Kinds of Authenticity
 
-Every work of fiction rests on a deliberate premise or distortion. Commit to that premise's internal logic so every sensory detail serves the characters' actual predicament rather than outside moralizing or shock value.
+Good interactive fiction balances two distinct kinds of authenticity:
 
-## 3. Collaborative Directives Over Wishful Prompts
+- **Factual authenticity** — how objects work, how a room is arranged, what a specific craft or environment looks, sounds, and feels like. Concrete observable detail gives a scene weight.
+- **Emotional and atmospheric authenticity** — what it actually feels like to be inside the moment: longing, embarrassment, loneliness, tenderness, hesitation, pride, or the thing a character cannot quite say aloud.
 
-Write standing entries (`activation: "always"` in cards or writing packs) as **short, concrete collaboration** (40–120 characters targeting an observable model habit):
+Let the work itself decide the ratio between the two. A stark, clinical logbook can be the exact form an author wants. What ruins a scene is uninvited encyclopedic explanation—when a model breaks intimacy, ambiguity, or wonder by lecturing like a manual or narrating clinical mechanics nobody asked for.
 
-- **State actionable craft moves rather than abstract wishes.** Wishful commands ("Write with literary brilliance and unforgettable psychological depth") inflate adjectives and tack on hollow philosophical codas. Direct observable execution instead:
-  - Convey profile traits, appearance, and state shifts through action, gaze, and physical detail rather than quoting card labels.
-  - Keep each character's reactions anchored to their temperament and immediate predicament rather than stock composure.
-  - Slow the pacing on high-stakes or intimate scenes so buildup and exchange land before resolution.
-- **Keep shared writing packs brief and neutral** so card-specific `fiction`, `greetings`, and player notes steer the register.
+## III. Give the Model Something It Can Do
 
-## 4. Teach Voice by Example
+When writing standing directives (`lore` with `activation: "always"`, or entries in a writing pack), name concrete, observable moves the model can execute instead of abstract wishes.
 
-Models mirror the prose already on the page far more reliably than rules about prose:
+- Weak: `"Write with unforgettable psychological depth and vivid literary brilliance."`
+- Stronger: `"When the character avoids a question, let their choice of what to answer carry the hesitation."`
+- Weak: `"Maintain rich, immersive pacing."`
+- Stronger: `"In high-stakes or intimate scenes, stay on small physical exchanges before moving to resolution."`
 
-- Establish rhythm, sentence length, and diction directly inside `greetings` and `fiction` dialogue/action samples.
-- Focus `lore` entries on concrete world facts, relationships, and scene-ready hooks.
-- Route recurring cliché or filler cleanups to `lexicon` / `polish` (`tag: "cliche" | "filler" | "density" | "tone"`) so standing prompts stay concise and positive.
+Do not translate a tone already established in the author's own `fiction` or `greetings` into redundant slogans. Keep shared writing packs light and non-prescriptive so individual cards keep their own voice. Route recurring cliché or filler cleanup to `lexicon` (`polish`) rather than crowding standing prompts with negative bans.
+
+## IV. Teach Voice Through the Work
+
+A character's voice lives in diction, sentence rhythm, what they repeat, what they evade, and how they address different people—not in a list of personality adjectives.
+
+When the author has already supplied dialogue or an opening, treat those lines as the primary evidence of voice. When asked to establish a voice from scratch, write a few concrete lines inside `greetings` and `fiction` that only this specific character would say in this specific predicament.
+
+Before finishing, read the prose back as a reader: if a paragraph could be dropped unchanged into any character or any world and still read the same, cut the generalities and rewrite from the concrete details of this character and this situation.

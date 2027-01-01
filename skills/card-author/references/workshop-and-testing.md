@@ -1,85 +1,88 @@
-# Remastering, Workshop CLI & Scenario Testing
+# Porting, Workshop Tools & Offline Scenario Testing
 
-## 1. Porting SillyTavern V2/V3 Cards (`unroll` → `sort`)
+## 1. Porting SillyTavern V2/V3 Cards (`unroll`)
 
-`tavern card unroll` inspects a SillyTavern PNG (`ccv3`/`chara`) or V2/V3 JSON card in ST's assembly order without mutating anything:
+Inspect a SillyTavern PNG (`ccv3` / `chara`) or V2/V3 JSON card in its original assembly order without modifying the source:
 
 ```sh
-bun run tavern card unroll source-card.png --user 李 > unrolled.md
-bun run tavern card unroll source-card.json --json
+tavern card unroll source-card.png --user Alex > unrolled.md
+tavern card unroll source-card.json --json
 ```
 
-In the app the author attaches the card to a line (a PNG goes as the JSON inside it). `attachments.list` gives its hash; `cards.unroll({ hash })` answers an outline of the same blocks, and `cards.unroll({ hash, paths })` the ones you name by `sourcePath`, with their text. `attachments.read` gives the file itself. `{{user}}` and `{{char}}` stay as written, as they do in the CLI without `--user`.
+In the built-in workshop chat, when the author attaches a card to a message (a PNG is attached as its embedded JSON), call `attachments_list` to get its hash, `cards_unroll({ hash })` for the block outline, and `cards_unroll({ hash, paths })` to read specific blocks by `sourcePath` (`attachments_read` reads the raw file). `{{user}}` and `{{char}}` remain literal unless `--user` is passed on the CLI.
 
-Map constructs cleanly while preserving author prose verbatim and stripping single-completion scaffolding:
+Preserve author prose verbatim while mapping legacy constructs onto Effect Tavern fields:
 
-| SillyTavern Construct                                  | Effect Tavern Target                                                                                                                                        |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` / `personality`                          | `fiction` fragments (`when`-gated bands for state-dependent posture, each with its `condition` and a shared `group`)                                        |
-| `scenario`                                             | Premise and scene posture in `fiction` or always-on `lore`                                                                                                  |
-| `mes_example` (`<START>`)                              | Voice-sample fragment in `fiction`                                                                                                                          |
-| `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with route deltas in `greetings[n].patches` and `greetings[n].events`                                                                  |
-| `character_book` `constant`                            | Always-on `fiction`, or `lore` with `activation: "always"` when `unlock`-gated                                                                              |
-| `character_book` `selective`                           | `lore` (`layers` for progressive secrets, `sections` for horizontal appendices; explicit `title` and optional `summary`; drop regex keys)                   |
-| `at_depth`, Author's Note, `post_history_instructions` | Voice/register → standing `lore` entries; hard story constraints → `guard`; recurring clichés → `lexicon`; state posture → `fiction` bands                  |
-| Inline `<status>` bars, MVU JSON, regexes              | MVU JSON → `state` + `x-prompt` / `logic`; side blocks → `theaters`; custom chrome → `views` ([views.md §10](views.md#10-porting-a-sillytavern-status-bar)) |
-| Anti-impersonation / CoT `<thinking>` walls            | Concise standing preferences in `lore` / writing pack; provider `Hat`s own delivery framing                                                                 |
-| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; state reads → `Cond` paths; state writes → `record` (`x-prompt`), `logic.act`, or greeting/passage `patches`                        |
+| SillyTavern construct                                  | Effect Tavern target                                                                                                                                                 |
+| :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description` / `personality`                          | `fiction` fragments (state-dependent posture in `when`-gated bands, each with `condition` and shared `group`)                                                        |
+| `scenario`                                             | Setting and premise in `fiction` or standing `lore` (`activation: "always"`)                                                                                         |
+| `mes_example` (`<START>`)                              | Voice-sample fragment in `fiction`                                                                                                                                   |
+| `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with per-route deltas in `greetings[n].patches` and `greetings[n].events`                                                                       |
+| `character_book` `constant`                            | Always-on `fiction`, or `lore` with `activation: "always"` when `unlock`-gated                                                                                       |
+| `character_book` `selective`                           | `lore` (`text` or progressive `layers`, `sections` for appendices, explicit `title` and optional `summary` / `judge`; drop regex keys)                               |
+| `at_depth`, Author's Note, `post_history_instructions` | Voice/register → standing `lore`; hard constraints → `guard`; recurring clichés → `lexicon`; state posture → `fiction` bands                                         |
+| Inline status bars, MVU JSON, regexes                  | Numbers/flags → `state` + `x-prompt` / `logic`; side text & reply chips → `theaters` (`theater` / `composer`); custom visual layout → `views` ([views.md](views.md)) |
+| Delivery framing / `<thinking>` wrappers               | Provider `Hat`s own wire framing; keep only concise prose preferences in standing `lore` or a writing pack                                                           |
+| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; state reads → `Cond` paths; state writes → `record` (`x-prompt`), `logic.act`, or `patches`                                                  |
 
-Workflow: `unroll` → pick skeleton (`card init`, `examples/starter.yaml` for character-only cards, or `examples/inline-strip.yaml` when state + inline HUD are needed) → place verbatim paragraphs manually or via `tavern card sort` → verify with `scripts/verify-card.sh`.
+Start from `tavern card init <id>` (or an empty 5-key shell), place verbatim paragraphs into the target slots manually or with `tavern card sort`, then validate with `tavern card check` and `tavern card view`.
 
-## 2. Workshop CLI (`compile` / `sort` / `review`)
+---
 
-Workshop commands route through Tavern Author (following Narrator unless bound separately) against an auto-discovered local server or `--server <url>`. Check `<subcommand> --help` for flags.
+## 2. Workshop CLI & Built-In Draft Edits
 
-- `tavern card compile <card> --select <path> --intent "<text>" -o <out>` — compiles selected mechanics into `state`, `over`, bindings, and empty prose slots (`logic` stays hand-authored). Runs `<card>.scenario.yaml` regression automatically when mechanics change.
-- `tavern card sort <card> <notes.md> -o <out>` — moves whole paragraphs verbatim into `fiction`, `greetings`, or `lore` slots.
-- `tavern card review <card> --json` — read-only semantic consistency check (`review:consistency` warnings).
-- `tavern card install <card>` — validates and installs (blocks on any lint error, including `empty-text`).
+Workshop CLI commands run through Tavern Author against a local server (auto-discovered, or pass `--server <url>`). Run `<subcommand> --help` for all flags.
 
-## 3. Deterministic Zero-Token Testing (`scenario.yaml`)
+- **`tavern card compile <card> --select <path> --intent "<text>" -o <out>`** — both `--select <path>` and `--intent` are required. Compiles the selected mechanics into `state`, `over`, bindings, and empty prose slots (`logic` remains hand-authored). Runs `<card>.scenario.yaml` automatically if present.
+- **`tavern card sort <card> <notes.md> -o <out>`** — moves whole paragraphs verbatim in source order into `fiction`, `greetings`, or `lore` without paraphrasing.
+- **`tavern card review <card> --json`** — read-only semantic consistency check (`review:consistency` warnings).
+- **`tavern card install <card>`** — validates and installs into the CLI's library (blocks on any lint error, including `empty-text`).
 
-`bun run tavern card test <card> [scenario.yaml] [--pack <file>]` runs the full `Session` pipeline offline with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test on cards with greetings).
+### Targeted edits via `cards_draft` (built-in chat / MCP)
+
+When modifying an existing shelf card through the catalog tools:
+
+1. Call `cards_read` to obtain the card's current `revision`.
+2. Call `cards_draft` with `{ edit: { card, revision, set }, summary }`, addressing each changed slot by JSON Pointer or list item `id` (for example `/fiction/premise/text`, `/lore/entry-id/condition`, `/state/schema/properties/count/x-prompt`).
+3. Leave every untouched slot out of `set` so author prose stays byte-for-byte intact. Every draft must pass full card validation on its own; nothing touches the shelf until the player opens the draft in the workshop.
+
+---
+
+## 3. Offline Zero-Token Testing (`scenario.yaml`)
+
+`tavern card test <card.yaml> [scenario.yaml] [--pack <file>]` runs the turn pipeline offline with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test on cards that have greetings).
 
 ```yaml
 greeting: 0 # 0-based greeting index; omit to start from empty story (`state.initial`)
-# pack: ./noir.pack.json # optional writing pack (relative to scenario file; --pack overrides)
 steps:
-  # Silent off-camera step (`narrate: false` / `record: false` from card or active storybook knot): omit `replies`.
-  - action: { type: wait }
+  # Silent off-camera step (`narrate: false` from card or active knot): omit `replies`.
+  - action: { type: step }
     expect:
-      state: { tide: 1 }
-      proseStatus: omitted # generated | supplied | omitted | stopped | truncated
-  # Narrated turn (with optional `action`, `text`, `note`, `invoke`):
-  - text: 向前走
-    # note: 推进剧情
-    # invoke: [card:secret, pack:noir/guide]
-    # action: { type: travel } # new turn moved by card.logic.act (like tavern.advance({ action }))
+      state: { count: 1 }
+      proseStatus: omitted
+  # Narrated turn with scripted replies:
+  - text: Look around.
     replies:
-      # lookup:
-      #   - { read: ["pack:noir/guide#rain", "card:secret#note"] }
       narrate:
-        - "你走到了门口。"
+        - "A brief narrated reply."
       record:
-        - state: { hp: 2, hut: { door: 开着 } } # partial record draft merged over turn state
-          events: [won]
-          inner: 他松了口气 # theater output keyed by theater id
+        - state: { count: 2 }
+          events: [checked]
+          notes: "Short theater output."
     expect:
-      state: { hp: 2, hut: { door: 开着 } } # objects match listed keys; arrays and scalars match exactly
-      events: [won] # exact ordered match
-      lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
-      # delivered: ["pack:noir/guide", "pack:noir/guide#rain"]
-      # resident: ["pack:noir/guide"]
+      state: { count: 2 }
+      events: [checked]
       proseStatus: generated
       over: false
-      theaters: { inner: 他松了口气 }
+      theaters: { notes: "Short theater output." }
 ```
 
-Rules:
+Scenario rules:
 
-- Strict schema decoding rejects unknown keys; every supplied `replies.<phase>` queue must be consumed to empty on that step.
-- Each step validates folded state against `state.schema` and asserts that every non-theater stage succeeded (`status !== "failed"`).
-- One `replies.record` object answers all `record`-phase calls of that turn (`state`/`events` for state record, plus each active theater ID). Draft arrays replace the target array unless marked `x-fold: append`.
-- `action: { type, payload? }` commits a new turn node moved by `card.logic.act` before pure `when` diverts and plan freeze (matching `tavern.advance({ action })`). Without `greeting`, the first `action` step opens the empty story.
-- `act: { type, payload? }` runs `card.logic.act` in place on the current head node (matching `tavern.act`); a step declares `act` or `action`, never both. When an `act` step mutates a field lacking `"x-authority": "logic"`, the runner emits an informational `note:` naming the field so you can mark it if mechanism-only ownership is intended.
-- Working exemplars: [examples/interlude.scenario.yaml](../examples/interlude.scenario.yaml) (silent `proseStatus: omitted` steps + pure `when` divert into narration), [examples/status-view.scenario.yaml](../examples/status-view.scenario.yaml) (record drafts + theaters), [examples/stage-caravan.scenario.yaml](../examples/stage-caravan.scenario.yaml) (`action` steps from an empty story).
+- Strict schema decoding rejects unknown keys; every supplied `replies.<phase>` queue (`lookup`, `narrate`, `record`, etc.) must be consumed to empty on that step.
+- Each step validates folded state against `state.schema` and asserts every non-theater stage succeeded (`status !== "failed"`).
+- One `replies.record` object answers all `record`-phase calls of that turn (`state` / `events` for state record, plus each active theater ID). Array drafts replace the target array unless marked `x-fold: "append"`.
+- `expect.state` matches listed object keys and exact values for arrays and scalars; `expect.events`, `expect.lore`, `expect.delivered`, and `expect.resident` match exact ordered arrays.
+- `action: { type, payload? }` commits a new turn node via `card.logic.act` before pure `when` diverts and plan freeze (matching `tavern.advance({ action })`). Without `greeting`, the first `action` step opens the empty story.
+- `act: { type, payload? }` runs `card.logic.act` in place on the current head node (matching `tavern.act`); a step may declare `act` or `action`, never both.
