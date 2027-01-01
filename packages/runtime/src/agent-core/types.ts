@@ -2,7 +2,7 @@ import type { ZoneBounds } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolCallRequest, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
-import type { StepEvent, StepToolCall, Streamed } from "@effect-tavern/provider/src/tool-step.ts"
+import type { StepEvent, Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import type { ToolContext, ToolProgressUpdate } from "@effect-tavern/provider/src/tools.ts"
 import type { Effect } from "effect"
@@ -31,7 +31,6 @@ export interface InvocationSnapshot {
 export interface AgentTool {
   readonly description: string
   readonly inputSchema: unknown
-  readonly timeoutMs?: number
   readonly probe?: boolean
   /** Hard execution ceiling, independent of model and human-wait time. */
   readonly execMs?: number
@@ -189,7 +188,7 @@ export interface AgentRunnerOptions {
   readonly llmChunkIdleMs?: number
   /** Active compute ceiling (model + tool execution, strictly excluding human waitMs). */
   readonly maxActiveComputeMs?: number
-  /** Default per-tool hard execution ceiling when a tool does not declare its own `execMs` / `timeoutMs`. */
+  /** Default per-tool hard execution ceiling when a tool does not declare its own `execMs`. */
   readonly defaultToolExecMs?: number
   /** Cumulative human wait clock for inline tools (subtracted from active compute and per-call ms). */
   readonly waitMs?: () => number
@@ -211,5 +210,3 @@ export interface AgentMailbox {
 export interface ToolCall extends ToolCallRequest {
   readonly name: string
 }
-
-export type ToolCallLike = StepToolCall

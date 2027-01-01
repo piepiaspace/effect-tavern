@@ -79,8 +79,6 @@ export type Ops = typeof ops
 export type OpName = keyof Ops
 /** The catalog in its one order (MCP lists tools in a stable order: a client's cache and a model's prompt cache hold). */
 export const catalog = Object.values(ops) as readonly AnyOp[]
-export const opNames = Object.keys(ops) as OpName[]
-export const isOpName = (name: string): name is OpName => Object.hasOwn(ops, name)
 
 /** The operations the host's HTTP doors open (`POST /capabilities/<name>`): every one but Code Mode's own and those
  *  that exist only within a conversation or its incident. */

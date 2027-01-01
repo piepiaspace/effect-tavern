@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import type { ConnectionCode } from "@effect-tavern/provider/src/connection-errors.ts"
 import { ProtocolConflictItem } from "@effect-tavern/provider/src/protocol.ts"
 import {
   packSections,
@@ -99,6 +100,22 @@ const REFUSED: Record<string, Key> = {
   "pack-palette-full": "packs.paletteFull",
   "pack-palette-tag": "packs.paletteInvalid",
   "pack-palette-active": "packs.paletteActive",
+}
+/** Why a model has no connection, in the client's words: the settings' URL preview and a failed chat turn read it. */
+export const CONNECTION_REFUSED: Record<ConnectionCode, Key> = {
+  "provider-missing": "providers.providerMissing",
+  "provider-disabled": "providers.providerDisabled",
+  "provider-no-model": "providers.providerNoModel",
+  "provider-no-endpoint": "providers.providerNoEndpoint",
+  "provider-no-key": "providers.providerNoKey",
+  "url-empty": "providers.urlEmpty",
+  "url-invalid": "providers.urlInvalid",
+  "url-scheme": "providers.urlScheme",
+  "url-credentials": "providers.urlCredentials",
+  "url-fragment": "providers.urlFragment",
+  "url-query": "providers.urlQuery",
+  "url-operation": "providers.urlOperation",
+  "url-origin": "providers.urlOrigin",
 }
 /** What a thrown error says to a reader: only the client's words, even for a proxy or parse failure. */
 export const errorText = (e: unknown): string => {

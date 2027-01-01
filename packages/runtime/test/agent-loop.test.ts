@@ -452,7 +452,7 @@ it.effect(
           hang: jsonTool({
             description: "A server that never answers",
             inputSchema: { type: "object" },
-            timeoutMs: 30_000,
+            execMs: 30_000,
             execute: () => {
               hung.resolve()
               return new Promise(() => {})

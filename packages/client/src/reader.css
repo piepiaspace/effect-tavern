@@ -274,10 +274,6 @@ section {
     z-index: 2;
   }
 }
-.view-boundary {
-  contain: layout paint;
-  min-width: 0;
-}
 .illust {
   width: 100%;
   > .acts {
