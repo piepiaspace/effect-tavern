@@ -435,7 +435,7 @@ const runCall = (
         )(idleGuarded)
       : idleGuarded
 
-    const execLimit = tool.execMs ?? tool.timeoutMs ?? options.defaultToolExecMs
+    const execLimit = tool.execMs ?? options.defaultToolExecMs
     const execGuarded: Effect.Effect<InternalExecution, unknown> =
       execLimit !== undefined && Number.isFinite(execLimit) && execLimit > 0
         ? stopGuarded.pipe(

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,9 +34,7 @@ func TestLoopbackDoor(t *testing.T) {
 	ok := map[string][]string{"Authorization": {"Bearer s3cret"}}
 	with := func(extra map[string][]string) map[string][]string {
 		h := map[string][]string{"Authorization": {"Bearer s3cret"}}
-		for k, v := range extra {
-			h[k] = v
-		}
+		maps.Copy(h, extra)
 		return h
 	}
 	for _, c := range []req{
@@ -438,8 +438,7 @@ func TestLoopbackBesideTheLibrary(t *testing.T) {
 		got = append(got, page.next(LoopbackRequest))
 	}
 	var answers sync.WaitGroup
-	for i := len(got) - 1; i >= 0; i-- { // the last first
-		m := got[i]
+	for _, m := range slices.Backward(got) { // the last first
 		answers.Go(func() {
 			db(fmt.Sprintf(`{"mode":"run","sql":"insert into seen values (?)","params":[%s]}`, m.BodyText))
 			count := db(`{"mode":"rows","sql":"select count(*) from seen"}`)

@@ -322,7 +322,7 @@ test("what a role's models can do is read off the settings once: no query and no
   const expected = ["direct", false, undefined, true, 4]
   assert.deepEqual(read(), expected)
   const queries: string[] = []
-  // eslint-disable-next-line typescript/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method -- saved to wrap Database.prototype.query in a temporary spy and restore it.
   const query = Database.prototype.query
   Database.prototype.query = new Proxy(query, {
     apply(target, db, [sql]: [string]) {

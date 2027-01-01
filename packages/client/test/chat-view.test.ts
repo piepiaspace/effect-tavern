@@ -62,7 +62,8 @@ test("an empty playground column leaves common agent instructions collapsible", 
 
 test("chat refusals translate the structured HTTP protocol error", async () => {
   const { responseError } = await import("../src/response.ts")
-  const { t } = await import("../src/i18n.ts")
+  const { chooseLocale, locale, t } = await import("../src/i18n.ts")
+  const { connectionCodes } = await import("@effect-tavern/provider/src/fault.ts")
   const error = await responseError(
     Response.json(
       {
@@ -77,6 +78,28 @@ test("chat refusals translate the structured HTTP protocol error", async () => {
   assert.equal(chatFailure({ code: "stale-revision", message: "stale" }), t("chat.stale"))
   assert.equal(chatFailure({ code: "rejected", message: "rejected" }), t("chat.rejected"))
   assert.equal(chatFailure({ code: "connectionLost", message: "" }), t("app.connectionLost"))
+
+  // Upstream provider diagnostics stay intact for model troubleshooting
+  assert.equal(
+    chatFailure({ code: "upstream", status: 502, requestId: "req-123", body: "bad gateway", message: "fail" }),
+    "HTTP 502\nreq-123\nbad gateway",
+  )
+
+  // Every ConnectionCode renders localized copy in both locales without leaking raw enum tokens
+  const prev = locale()
+  try {
+    for (const lang of ["zh-CN", "en"] as const) {
+      chooseLocale(lang)
+      for (const code of Object.keys(connectionCodes)) {
+        const text = chatFailure({ code, message: "raw internal detail" })
+        assert.ok(text.length > 0, `${lang}:${code} should not be empty`)
+        assert.ok(!text.includes(code), `${lang}:${code} must not leak raw code in "${text}"`)
+        assert.ok(!text.includes("raw internal detail"), `${lang}:${code} must not leak raw message`)
+      }
+    }
+  } finally {
+    chooseLocale(prev)
+  }
 })
 
 test("a turn's summary gives the figures of its run, and only the rows it has figures for", () => {

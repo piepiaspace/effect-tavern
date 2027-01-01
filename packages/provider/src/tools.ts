@@ -40,8 +40,6 @@ export interface LoopTool {
   execMs?: number
   /** Idle ceiling reset by each `onUpdate` progress report. */
   idleMs?: number
-  /** Legacy alias for `execMs`. */
-  timeoutMs?: number
   /** A recoverable outcome is a result; a throw is a defect and fails the run. An Effect is interrupted, a promise has
    *  its signal aborted, when the run stops. */
   execute: (input: unknown, context: ToolContext) => Promise<ToolResult> | Effect.Effect<ToolResult, unknown>
@@ -73,7 +71,6 @@ export const jsonTool = (spec: {
   readonly inputSchema: JSONSchema7
   readonly execMs?: number
   readonly idleMs?: number
-  readonly timeoutMs?: number
   readonly probe?: boolean
   readonly execute: (input: unknown, context: ToolContext) => Promise<ToolResult> | Effect.Effect<ToolResult>
 }): LoopTool => ({
@@ -81,7 +78,6 @@ export const jsonTool = (spec: {
   inputSchema: jsonSchema(spec.inputSchema),
   ...(spec.execMs !== undefined && { execMs: spec.execMs }),
   ...(spec.idleMs !== undefined && { idleMs: spec.idleMs }),
-  ...(spec.timeoutMs !== undefined && { timeoutMs: spec.timeoutMs }),
   ...(spec.probe !== undefined && { probe: spec.probe }),
   execute: (input, context) => {
     const out = spec.execute(input, context)

@@ -29,6 +29,20 @@ func external(raw string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && !strings.HasSuffix(u.Hostname(), ".localhost")
 }
 
+// requireAppPost guards the page's native writes (/__db, /__db/reset, /__save): POST alone, and never from a sandboxed
+// frame, whose opaque origin could otherwise reach the library and the save dialog with a simple request.
+func requireAppPost(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		refuseMethod(w, http.MethodPost)
+		return false
+	}
+	if fromSandbox(r) {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
 // phone: the two targets whose app is one full-screen window the system puts in the background and may end there.
 func phone(goos string) bool { return goos == "ios" || goos == "android" }
 
