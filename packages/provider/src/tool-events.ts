@@ -24,8 +24,6 @@ export interface ToolLoopBudget {
   maxActiveComputeMs?: number
   /** Optional single-step ceiling (used by targeted tests/overrides). */
   stepTimeoutMs?: number
-  /** Alias for `maxActiveComputeMs`. */
-  timeoutMs?: number
 }
 
 /** The call a runner is about to execute, as hooks see it. */
