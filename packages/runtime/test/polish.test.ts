@@ -21,7 +21,6 @@ import {
   isValidPattern,
   marked,
   mergeTargets,
-  migrateWildcardPattern,
   PolishConfig,
   scan,
   scanEcho,
@@ -460,12 +459,10 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.equal(crossHits.length, 1)
   assert.equal(crossRewind.slice(crossHits[0].start, crossHits[0].end), "Not b, but c.")
 
-  // 8b. Pattern validation, legacy wildcard migration helper, and token-level scanPreview
+  // 8b. Pattern validation and token-level scanPreview
   assert.equal(isValidPattern("深吸了?一口气"), true)
   assert.equal(isValidPattern(""), false)
   assert.equal(isValidPattern("[unclosed"), false)
-  assert.equal(migrateWildcardPattern("嘴角*(勾起|挂着)*(弧度|笑)"), "嘴角.{0,18}?(勾起|挂着).{0,18}?(弧度|笑)")
-  assert.equal(migrateWildcardPattern("(仿佛|宛如|犹如)"), "(仿佛|宛如|犹如)")
   const preview = scanPreview("他指节泛白，低声说：「我指节发白。」他活动指节。天色泛白。", {
     pattern: "指节.{0,12}?白",
     tag: "cliche",
