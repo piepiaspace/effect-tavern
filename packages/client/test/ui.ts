@@ -392,6 +392,7 @@ const fixtures: FixtureEntry[] = [
   ],
   ["test/prompt-tree-page.tsx", () => "preview refresh preserves focus, player visibility and source excerpts"],
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
+  ["test/invocation-menu.tsx", () => "the invocation menu words a failed catalog read in the client's own words"],
   [
     "test/play-sheet.tsx",
     (s) => `the play drawer writes this story alone and nothing shared, in ${s.length} writes`,

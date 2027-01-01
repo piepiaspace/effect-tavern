@@ -3,9 +3,11 @@
 // words. No DOM here: chat-turn.tsx and chat-compare.tsx draw it, and the tests read it.
 import { chatTurnProse, type ChatRunSnapshot, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn, ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import type { ConnectionCode } from "@effect-tavern/provider/src/connection-errors.ts"
+import type { Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Names } from "./chat-activity.ts"
 import { t, type Key } from "./i18n.ts"
+import { CONNECTION_REFUSED } from "./response.ts"
 
 /** One row of a run snapshot: what it is, and what the turn ran with ("" for a knob left to the model, said as such).
  *  A provider, a template and a pack are said by the names the player gave them (`names`), an id only for a row since
@@ -176,6 +178,7 @@ export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "stale-revision") return t("chat.stale")
   if (fault.code === "no-model") return t("chat.noModel")
   if (fault.code === "connectionLost") return t("app.connectionLost") // the client's own: an opening's stream lost
-  if (fault.code && Object.hasOwn(connectionCodes, fault.code)) return t("chat.connectionFailed", { code: fault.code })
+  if (fault.code && Object.hasOwn(CONNECTION_REFUSED, fault.code))
+    return t("chat.connectionFailed", { reason: t(CONNECTION_REFUSED[fault.code as ConnectionCode]) })
   return t("chat.failed")
 }

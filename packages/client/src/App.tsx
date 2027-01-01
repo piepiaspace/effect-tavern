@@ -387,7 +387,7 @@ const Reader = (props: { covered?: boolean }) => {
 
 const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
   <Errored
-    fallback={(err, reset) => (
+    fallback={(_err, reset) => (
       <div class={{ "status-page": true, "settings-fallback": !!props.settings }}>
         <header>
           <PageBack />
@@ -397,7 +397,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
             <div role="alert" class="error">
               <Warning aria-hidden="true" />
               <div class="body">
-                <p>{String(err())}</p>
+                <p>{t("common.loadFailed")}</p>
               </div>
               <button type="button" class="btn sm" onClick={reset}>
                 {t("common.retry")}
