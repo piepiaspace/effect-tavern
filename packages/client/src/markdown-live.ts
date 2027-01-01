@@ -7,7 +7,7 @@ import { parseInlineLine, splitTableRow } from "./markdown-fast.ts"
 
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const PENDING_LINE_MARKS = /^(?:[ \t]*(?:[>#*+_~`|-]|\d{1,9}[.)]?)[ \t]*)+$/
+const PENDING_LINE_MARKS = /^[ \t]*(?:(?:[>#*+_~`|-]|\d{1,9}(?!\d)[.)]?)[ \t]*)+$/
 const PENDING_FENCE_OPEN = /^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/
 const PENDING_FENCE_CLOSE_PREFIX = /^ {0,3}([`~]+)[ \t]*$/
 const OPEN_TABLE_HEADER_LINE = /^ {0,3}\|[^|\n]+\|/
