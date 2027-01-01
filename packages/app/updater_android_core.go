@@ -376,7 +376,7 @@ func (e *androidUpdateEngine) OpenInstallPermissionSettings() error {
 
 // androidVersionCode mirrors MyGo's Android versionCode formula: major*10000 + minor*100 + patch.
 func androidVersionCode(version string) int64 {
-	core := strings.SplitN(strings.TrimPrefix(strings.TrimSpace(version), "v"), "-", 2)[0]
+	core, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "v"), "-")
 	parts := strings.SplitN(core, ".", 3)
 	var code int64
 	muls := [3]int64{10000, 100, 1}
