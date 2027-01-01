@@ -2,7 +2,7 @@ import type { ZoneBounds } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolCallRequest, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
-import type { StepEvent, StepToolCall, Streamed } from "@effect-tavern/provider/src/tool-step.ts"
+import type { StepEvent, Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import type { ToolContext, ToolProgressUpdate } from "@effect-tavern/provider/src/tools.ts"
 import type { Effect } from "effect"
@@ -211,5 +211,3 @@ export interface AgentMailbox {
 export interface ToolCall extends ToolCallRequest {
   readonly name: string
 }
-
-export type ToolCallLike = StepToolCall
