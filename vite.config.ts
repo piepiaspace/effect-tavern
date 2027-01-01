@@ -244,7 +244,7 @@ export default defineConfig({
         },
       },
       // `tavern inspect` also compiles to a native program (bin/tavern-inspect.ts): types come from anywhere, code from
-      // its own directory and Node's built-ins alone. Bun's globals are left out by its tsconfig.
+      // its own directory, Node's built-ins, and zero-dep provider leaf modules alone. Bun's globals are left out by its tsconfig.
       {
         files: ["packages/server/src/inspect/**", "packages/server/bin/tavern-inspect.ts"],
         rules: {
@@ -257,6 +257,7 @@ export default defineConfig({
                     "*",
                     "!./*",
                     "!../src/inspect/*",
+                    "!@effect-tavern/provider/src/cache-wire.ts",
                     "!node:buffer",
                     "!node:fs",
                     "!node:path",
@@ -265,7 +266,23 @@ export default defineConfig({
                   ],
                   allowTypeImports: true,
                   message:
-                    "inspect loads only its own modules and node:fs, path, sqlite, buffer and process; import types.",
+                    "inspect loads only its own modules, @effect-tavern/provider/src/cache-wire.ts, and node:fs, path, sqlite, buffer and process; import types.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["packages/provider/src/cache-wire.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["*"],
+                  message: "cache-wire.ts is a zero-dependency leaf module shared with tavern-inspect.",
                 },
               ],
             },
