@@ -23,7 +23,6 @@ export const bundleReasons = [
   "bad-zip",
   "no-assets",
 ] as const
-export type BundleReason = (typeof bundleReasons)[number]
 
 export class BundleError extends Schema.TaggedError<BundleError>()("tavern/BundleError", {
   reason: Schema.Literals(bundleReasons),

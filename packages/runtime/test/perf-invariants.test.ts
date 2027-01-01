@@ -9,7 +9,7 @@ import type { Turn as TurnOf } from "../src/journal.ts"
 import { full } from "./cards/index.ts"
 
 test("canonicalJson() matches JSON.stringify/parse sorted output for edge cases", () => {
-  // eslint-disable-next-line no-sparse-arrays
+  // oxlint-disable-next-line no-sparse-arrays -- sparse array fixture to verify canonicalJson() parity with JSON.stringify.
   const sparse: unknown[] = [1, , 3]
   const withToJson = { b: new Date(0), a: { toJSON: () => ({ y: 2, x: 1, z: undefined }) } }
   const cases: unknown[] = [

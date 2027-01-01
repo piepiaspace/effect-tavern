@@ -31,5 +31,5 @@ Irreducible invariants for the Solid 2.0 + `@ui-sdk` web client (browser purity,
 ## Solid 2.0 Diagnostics & Dev Server
 
 - A console warning with a bracketed code (e.g. `[REACTIVE_WRITE_IN_OWNED_SCOPE]`) is a defect — fix it via `reactivity-diagnostics`, never suppress it.
-- `vp run verify:ui` (part of `vp run verify`) builds every browser fixture as Solid's dev build and fails it on any such warning or uncaught error (`test/diagnostics.ts`); a fixture has nothing to install and no way to opt out. `test/every-page.tsx` opens every page in `PAGE_TIER`, settings section, workshop tab and card tab, so a new page is checked as soon as it is on its list. Opening is all it does: give a page with interactions of its own a fixture.
+- `vp run verify:ui` (part of `vp run verify`, not of CI's `verify:ci`) builds every browser fixture as Solid's dev build and fails it on any such warning or uncaught error (`test/diagnostics.ts`); a fixture has nothing to install and no way to opt out. `test/every-page.tsx` opens every page in `PAGE_TIER`, settings section, workshop tab and card tab, so a new page is checked as soon as it is on its list. Opening is all it does: give a page with interactions of its own a fixture.
 - The user starts and stops `vp dev` in their own terminal; agents use it and never start, restart, or kill it.

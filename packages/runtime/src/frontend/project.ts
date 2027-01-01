@@ -45,12 +45,6 @@ const mountableViews = (
       )
     : []
 
-/** Inline views that should mount at a specific turn node (excludes `dock` and `stage`). */
-export const eligibleInlineViews = (
-  views: readonly ViewSpec[] | undefined,
-  at: ViewMountContext,
-): readonly ViewSpec[] => mountableViews(views, at, (v) => effectiveSurface(v) === "inline")
-
 /** Inline views mounted on a turn node excluding `latest` (which lives in the stable tail slot). */
 export const eligibleNodeViews = (views: readonly ViewSpec[] | undefined, at: ViewMountContext): readonly ViewSpec[] =>
   mountableViews(views, at, (v) => effectiveSurface(v) === "inline" && effectiveResidency(v) !== "latest")

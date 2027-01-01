@@ -459,3 +459,22 @@ test("trimPending / prepareLive / parseLive: holds back undecided trailing synta
   assert.equal(promoted[0]?.type, "table")
   assert.equal((promoted[0] as { children: unknown[] }).children.length, 1)
 })
+
+test("trimPending / prepareLive: pending line marks keep valid prefixes and let adversarial lines through", () => {
+  // Valid pending line prefixes are still held back
+  for (const pending of [">", "###", "- -", "1.", "123", "123456789.", "1)", "> 1. "]) {
+    assert.equal(trimPending(pending), "", `expected pending line to be trimmed: ${JSON.stringify(pending)}`)
+  }
+
+  // Whitespace-only lines and digit runs longer than 9 digits are not treated as pending markers
+  assert.equal(trimPending("   \t "), "   \t ")
+  assert.equal(trimPending("1234567890"), "1234567890")
+  assert.equal(trimPending("1234567890."), "1234567890.")
+  assert.equal(trimPending("1.."), "1..")
+
+  // Inputs that made the old pattern backtrack exponentially are not held back
+  for (const input of ["- ".repeat(25) + "a", "> " + "1".repeat(24) + "a", "- ".repeat(200) + "a"]) {
+    assert.equal(trimPending(input), input)
+    assert.equal(prepareLive(input), input)
+  }
+})

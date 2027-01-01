@@ -24,8 +24,6 @@ export interface ToolLoopBudget {
   maxActiveComputeMs?: number
   /** Optional single-step ceiling (used by targeted tests/overrides). */
   stepTimeoutMs?: number
-  /** Alias for `maxActiveComputeMs`. */
-  timeoutMs?: number
 }
 
 /** The call a runner is about to execute, as hooks see it. */
@@ -82,16 +80,5 @@ const LoopStep = Schema.Struct({
   ms: Schema.mutableKey(Schema.optional(Schema.Number)),
 })
 export type LoopStep = typeof LoopStep.Type
-export type LoopTrace = readonly LoopStep[]
-
-/** One model request as the Inspector's call table keeps it. */
-export interface StepCall {
-  readonly messages: readonly Message[]
-  readonly response: readonly Message[]
-  readonly usage: Usage
-  readonly finishReason: string
-  readonly rawFinishReason?: string
-  readonly ms: number
-}
 
 export { traceUsage } from "./fault.ts"
