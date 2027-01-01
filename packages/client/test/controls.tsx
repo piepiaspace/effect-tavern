@@ -602,6 +602,17 @@ const run = async () => {
     copyPop.ok && copyTargets.join(",") === "Next",
     `ItemTransferActions copy popover lists only other packs: ${copyTargets.join(",")}`,
   )
+  escape()
+  await quiet()
+  const movePop = await agent.act({ steps: [{ ref: t("packs.moveToPack"), action: "press" }] })
+  await quiet()
+  const moveTargets = [...document.querySelectorAll(`[aria-label="${t("packs.destination")}"] [role="option"]`)].map(
+    (el) => el.textContent?.trim(),
+  )
+  check(
+    movePop.ok && moveTargets.join(",") === "Next",
+    `ItemTransferActions move popover lists only other packs: ${moveTargets.join(",")}`,
+  )
   endTransfer()
   transferHost.remove()
   await quiet()
