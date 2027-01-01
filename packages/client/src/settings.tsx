@@ -29,6 +29,9 @@ import { Cards } from "./cards.tsx"
 import { ExternalMcp } from "./external-mcp-settings.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
+import { shownRevision } from "./checkpoint-wire.ts"
+import { type EntryRole, switchEntryRole, withReasoning } from "./hat-entries.ts"
+import { heldAsset } from "./held-assets.ts"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
 import { Personas } from "./personas.tsx"
@@ -123,7 +126,6 @@ export const Settings = () => {
 }
 
 // ───────── 提示词模板 ─────────
-type EntryRole = "system" | "user" | "assistant" | "tool"
 type Slot = "lead" | "head" | "turn" | "tail" | "review"
 interface MsgDraft {
   hatId: string
@@ -193,27 +195,6 @@ const draftToEntry = (d: MsgDraft): HatEntry => {
     }
   }
   return { role: d.role, text: d.text }
-}
-const switchEntryRole = (x: HatEntry, role: EntryRole): HatEntry => {
-  if (x.role === role) return x
-  if (role === "tool") {
-    return {
-      role: "tool",
-      toolName: "",
-      toolInput: "{}",
-      text: x.text,
-      ...(x.reasoning && { reasoning: x.reasoning }),
-    }
-  }
-  if (role === "assistant") {
-    return { role: "assistant", text: x.text, ...(x.reasoning && { reasoning: x.reasoning }) }
-  }
-  return { role, text: x.text }
-}
-const withReasoning = (x: HatEntry, reasoning: string, trimBlank = false): HatEntry => {
-  const { reasoning: _, ...rest } = x
-  const keep = trimBlank ? Boolean(reasoning.trim()) : Boolean(reasoning)
-  return keep ? { ...rest, reasoning } : rest
 }
 const sameArray = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i])
@@ -433,16 +414,17 @@ const Templates = (props: Pane) => {
       await saving
     },
     disarm() {
-      setDraft(null)
-      setFailure(null)
-      setUnfinished(empty)
-      setResetSeq((n) => n + 1)
+      setDraft((d) => (d?.id === id ? null : d)) // another template may be open by now, and keeps what was typed there
+      setFailure((f) => (f?.id === id ? null : f))
+      setUnfinished((all) => (hatId() === id ? empty : all))
+      setResetSeq((n) => (hatId() === id ? n + 1 : n))
       flush()
     },
     async reload() {
       await reloadAsset("hat", id)
       forgetPreviewHat(id)
     },
+    rev: () => shownRevision("hat", id),
   })
   return (
     <>
@@ -509,6 +491,7 @@ const Templates = (props: Pane) => {
       <section class="detail-card" aria-label={t("settings.hatDetail")}>
         <Show when={hat()} fallback={<div class="empty">{t("settings.noHats")}</div>}>
           {(h) => {
+            const held = () => heldAsset("hat", h().id) !== undefined
             const slot = (s: Slot) => (
               <SlotEditor
                 label={t(SLOT_KEYS[s])}
@@ -540,6 +523,7 @@ const Templates = (props: Pane) => {
                     record={`${h().id}:${resetSeq()}`}
                     value={savedHat()?.name ?? ""}
                     label={t("settings.hatName")}
+                    inert={held()}
                     onCommit={rename}
                   />
                   <span class="spacer" />
@@ -571,7 +555,7 @@ const Templates = (props: Pane) => {
                     <Trash />
                   </Tip>
                 </header>
-                <div class="detail-scroll scroller hat-scroll gap-4">
+                <div class="detail-scroll scroller hat-scroll gap-4" inert={held()}>
                   <Show when={failure()?.id === h().id}>
                     <p class="warn" role="alert">
                       {errorText(failure()?.error)}

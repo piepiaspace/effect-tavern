@@ -1,3 +1,4 @@
+import type { DraftView } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall, ChoiceAnswer, ChoiceQuestion } from "@effect-tavern/runtime/src/chat-protocol.ts"
@@ -15,10 +16,9 @@ import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { saidTo } from "./chat-choice-card.tsx"
 import { describe } from "./chat-activity.ts"
-import { Changes, changesOf, type Change } from "./chat-diff.tsx"
+import { Changes, changesOf } from "./chat-diff.tsx"
 import { ChatHistory, named, ToolIcon, useNames } from "./chat-trace.tsx"
-import { Code } from "./code.tsx"
-import { outline } from "./outline.ts"
+import { DraftReview, lossText } from "./draft-review.tsx"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Restore } from "./icons.tsx"
@@ -204,7 +204,6 @@ export const ReceiptCard = (props: Artifact) => {
   )
 }
 
-type Preview = { changes: readonly Change[]; card: unknown }
 export const DraftCard = (props: Artifact) => {
   const history = useContext(ChatHistory)
   const [missing, setMissing] = createSignal(false)
@@ -214,11 +213,10 @@ export const DraftCard = (props: Artifact) => {
     setMissing(true)
     return true
   }
-  const [preview, setPreview] = createSignal<Preview>()
+  const [preview, setPreview] = createSignal<DraftView>()
   const load = async () => {
     try {
-      const view = await readDraft(props.id)
-      setPreview({ changes: changesOf(view.changes), card: view.card })
+      setPreview(await readDraft(props.id))
     } catch (error) {
       if (!gone(error)) notify.error(t("common.loadFailed"))
     }
@@ -259,13 +257,7 @@ export const DraftCard = (props: Artifact) => {
             </Button>
           </div>
           <div class="drawer-body scroller draft-preview">
-            <Show when={preview()}>
-              {(p) => (
-                <Show when={p().changes.length} fallback={<Code chrome={false} lang="yaml" text={outline(p().card)} />}>
-                  <Changes changes={p().changes} />
-                </Show>
-              )}
-            </Show>
+            <Show when={preview()}>{(view) => <DraftReview view={view()} />}</Show>
           </div>
         </Drawer>
       </Show>
@@ -286,7 +278,8 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
   const current = () => tab.id === registry.get(tabs).active
   // the card on the desk may be the one the draft goes into: its unsaved words are on the shelf first, or nothing opens
   if ((await flushDesk()) === false) return
-  const { draft, stale, changes } = await readDraft(id)
+  const view = await readDraft(id)
+  const { draft, stale, changes } = view
   if (!current()) return
   const show = async (card: string, receiptId?: string) => {
     await fetchCards()
@@ -313,7 +306,12 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
   if (!draft.base) return apply()
   const baseCard = registry.get(cards).find((c) => c.id === draft.base!.card)
   const label = (baseCard && cardTitle(baseCard)) || draft.title || draft.base.card
-  ask(t("chat.applyDraft", { card: label }), () => void apply().catch(failed), "chat.openDraft", "primary")
+  // what it takes away is said here too: the preview may not have been read
+  const question = () => {
+    const loss = lossText(view)
+    return loss ? t("chat.applyDraftLoss", { card: label, loss }) : t("chat.applyDraft", { card: label })
+  }
+  ask(question, () => void apply().catch(failed), "chat.openDraft", "primary")
 }
 
 export const OpenDraft = (props: { id: string; gone?: (error: unknown) => boolean }) => {

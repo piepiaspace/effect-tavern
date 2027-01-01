@@ -303,7 +303,7 @@ export const isEmptyPrompt = (item: PromptItem) =>
     ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
     : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
-export const shelfOf = (item: PromptItem): PromptShelf => (item.gate ? "conditional" : item.mode)
+export const shelfOf = (item: Pick<PromptItem, "gate" | "mode">): PromptShelf => (item.gate ? "conditional" : item.mode)
 
 /** Whether the author may still take the condition off: a wired gate and layers are more than their words. */
 export const canDropCondition = (item: PromptItem) => item.gate !== "wired" && !isMultiLayer(item)

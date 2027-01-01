@@ -291,9 +291,9 @@ runBrowserFixture(async ({ check }) => {
   })
   await frame()
   check(
-    element(".chat-draft .state")?.textContent === t("chain.replaced") &&
+    document.querySelectorAll(".chat-draft").length === 1 &&
       document.querySelectorAll(".chat-draft .preview").length === 1,
-    "only the latest revision offers a preview",
+    "a run that revised its own draft shows the one it ended on",
   )
   check(element(".chat-draft:last-child strong")?.textContent === "Lamp", "the revision names its card")
   element(".chat-draft .preview").click()

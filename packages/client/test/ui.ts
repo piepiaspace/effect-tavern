@@ -619,6 +619,7 @@ const fixtures: FixtureEntry[] = [
       }
     },
   ],
+  ["test/draft-review.tsx", () => "a draft says what it comes to in its preview and what it takes away as it opens"],
   // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],

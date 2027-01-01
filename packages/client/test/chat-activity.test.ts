@@ -16,6 +16,7 @@ import {
   retiredDrafts,
   type Names,
 } from "../src/chat-activity.ts"
+import { supersededDrafts } from "../src/chat-index.ts"
 
 const table: Record<string, string> = {
   "card:ferry": "渡口",
@@ -80,6 +81,20 @@ test("draft and receipt index follows changes across turns, including chained dr
   assert.deepEqual(idx.drafts.get("d-2"), { title: "舒恩", card: "card-607d494c" })
   assert.deepEqual(idx.receipts.get("r-1"), { kind: "pack", id: "pack-1" })
   assert.deepEqual([...retiredDrafts([turn(firstDraft, secondDraft)])], [["d-1", "replaced"]])
+})
+
+test("a run of work shows the draft it ended on: the ones it revised on the way are steps", () => {
+  const made = (id: string, edit?: object, output: object = { draft: { id } }) =>
+    call("cards_draft", { ...(edit && { edit }), summary: id }, output, "completed", { draftId: id })
+  const first = made("d-1", { card: "ferry" })
+  const second = made("d-2", { draft: "d-1" }, { draft: { id: "d-2" }, replaced: "d-1" })
+  const refused = call("cards_draft", { edit: { draft: "d-2" } }, { ok: false, errors: 1 })
+  const third = made("d-3", { draft: "d-2" })
+  const other = made("d-9")
+  assert.deepEqual([...supersededDrafts([first, second, refused, third, other])], ["d-1", "d-2"])
+  assert.deepEqual([...supersededDrafts([first, refused, other])], [], "a refused revision replaces nothing")
+  // what an earlier turn left is not this run's to fold: its card stays and says a newer one is there
+  assert.deepEqual([...supersededDrafts([first])], [])
 })
 
 test("cards and drafts resolve to semantic titles and never leak opaque draft or receipt ids", () => {

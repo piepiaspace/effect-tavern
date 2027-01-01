@@ -313,7 +313,11 @@ it.effect("a question waits for one who answers; an attach carries it; the first
     const starter = t.read(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
     const id = t.gate.current!.id
     t.release(2)
-    yield* until("the question open", () => kinds(starter.seen).includes("ask"))
+    // a question goes out at once, and the write before it may still be on its way into the snapshot
+    yield* until(
+      "the question open, the write folded",
+      () => kinds(starter.seen).includes("ask") && t.gate.current?.snapshot.node === 0,
+    )
     const at = t.gate.attach()!
     assert.deepEqual(at.asks, [{ ask: "1", question: "may I?" }])
     assert.equal(t.gate.answer("1", "yes", id), true)

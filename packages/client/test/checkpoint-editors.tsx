@@ -4,6 +4,7 @@ import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
+import { formatTime } from "../src/clock.ts"
 import { chooseLocale, t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
@@ -17,6 +18,8 @@ import { registry } from "../src/atom.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
 import { AppToasts } from "../src/toast.tsx"
 import { ManuscriptPage } from "../src/workshop.tsx"
+import { strayCorners } from "./corners.ts"
+import { overreach, ragged } from "./reach.ts"
 import { quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
 
@@ -24,7 +27,7 @@ const network = globalThis.fetch
 const requests: { path: string; method: string; body?: string; status: number }[] = []
 let failRead = ""
 let failPut = ""
-let holdPut: { path: string; release: Promise<void> } | undefined
+let holdPut: { path: string; release: Promise<void>; method?: string } | undefined
 globalThis.fetch = tracked(async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
   const method = init?.method ?? "GET"
@@ -37,7 +40,7 @@ globalThis.fetch = tracked(async (input, init) => {
     response = new Response("save unavailable", { status: 503 })
   } else response = await network(input, init)
   requests.push({ path, method, body: typeof init?.body === "string" ? init.body : undefined, status: response.status })
-  if (method === "PUT" && holdPut?.path === path) {
+  if (holdPut?.path === path && method === (holdPut.method ?? "PUT")) {
     const { release } = holdPut
     holdPut = undefined
     await withheld(release)
@@ -333,8 +336,391 @@ async function transferItems() {
   await quiet()
 }
 
+/** The milestones of an asset that is no card: `rev` is its working hash, which only a card's status says by that name. */
+async function milestones() {
+  const rows = () => [...document.querySelectorAll(".checkpoint-milestones li")].map((row) => row.textContent)
+  const keep = async (name: string) => {
+    change(el<HTMLInputElement>(".checkpoint-milestones input"), name)
+    await quiet()
+    await click(t("checkpoint.saveMilestone"))
+  }
+  const putAndRead = async (path: string, body: object, read: () => Promise<unknown>) => {
+    await put(path, body)
+    await read()
+    await quiet()
+  }
+
+  await put("packs/stones", { name: "Stones", entries: [{ id: "a", text: "first words" }] })
+  await fetchPacks()
+  openSettings("packs", "stones")
+  await quiet()
+  const anchors = "anchors/pack/stones"
+  check(!requestsTo(anchors, "GET").length, "a closed panel reads no milestones")
+  await click(t("checkpoint.title"))
+  check(requestsTo(anchors, "GET").length === 1, "the opened panel reads them once")
+  await keep("  第一稿  ")
+  await keep("")
+  const [unnamed, named] = (await (await network("/api/" + anchors)).json()) as {
+    id: string
+    name: string
+    createdAt: number
+  }[]
+  check(named.name === "第一稿" && unnamed.name === formatTime(unnamed.createdAt), `default name: ${unnamed.name}`)
+  check(rows().length === 2 && rows()[1].startsWith("第一稿"), `the newest stands first: ${rows().join(" | ")}`)
+  for (const stray of [...overreach(el(".checkpoint-pop")), ...ragged(el(".checkpoint-pop")), ...strayCorners()])
+    check(false, `the milestones' panel: ${stray}`)
+  // a second one kept in the same minute without a name, and two of one name: no two keys say the same
+  await keep("")
+  await keep("第一稿")
+  const said = [...document.querySelectorAll(".checkpoint-pop button")].map(
+    (b) => b.getAttribute("aria-label") ?? b.textContent.trim(),
+  )
+  check(rows().length === 4 && new Set(said).size === said.length, `every key has a name of its own: ${said.join()}`)
+  const twins = (await (await network("/api/" + anchors)).json()) as { id: string }[]
+  for (const { id } of twins.slice(0, 2)) await network(`/api/${anchors}/${id}`, { method: "DELETE" })
+
+  // closed and opened again while one is being kept: the write still holds the panel, and the one it kept stands once
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.title"))
+  check(rows().length === 2, "the opened panel reads what was deleted elsewhere")
+  const answered = Promise.withResolvers<void>()
+  holdPut = { path: "/api/" + anchors, method: "POST", release: answered.promise }
+  const posted = requestsTo(anchors, "POST").length
+  await keep("在途")
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.title"))
+  check(
+    !document.querySelector(".checkpoint-milestones button:not(:disabled)"),
+    "nothing else is written while one is on its way",
+  )
+  answered.resolve()
+  await quiet()
+  check(
+    rows().filter((row) => row.startsWith("在途")).length === 1 &&
+      rows().length === 3 &&
+      requestsTo(anchors, "POST").length === posted + 1 &&
+      !el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled,
+    `it stands once: ${rows().join(" | ")}`,
+  )
+  await click(t("checkpoint.deleteMilestone", { name: "在途" }))
+  await click(t("checkpoint.confirmDelete"))
+
+  // a name longer than the window: its question scrolls, and its keys stay in sight
+  const long = "很长的名字".repeat(120)
+  await keep(long)
+  await click(t("checkpoint.restoreMilestone", { name: long }))
+  const cancel = [...document.querySelectorAll<HTMLElement>(".checkpoint-pop button")].find(
+    (b) => b.textContent.trim() === t("common.cancel"),
+  )!
+  const box = cancel.getBoundingClientRect()
+  check(
+    box.bottom <= innerHeight && cancel.contains(document.elementFromPoint(box.left + 4, box.top + 4)),
+    `the keys under a long question are in reach: ${box.bottom} of ${innerHeight}`,
+  )
+  await click(t("common.cancel"))
+  await click(t("checkpoint.deleteMilestone", { name: long }))
+  await click(t("checkpoint.confirmDelete"))
+
+  await click(t("checkpoint.title"))
+  await putAndRead("packs/stones", { name: "Stones", entries: [{ id: "a", text: "second words" }] }, fetchPacks)
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "第一稿" }))
+  check(
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.restorePrompt", { name: "第一稿" })),
+    "restoring says what it overwrites",
+  )
+  await click(t("common.cancel"))
+  check(rows().length === 2, "Cancel returns to the list")
+  await click(t("checkpoint.restoreMilestone", { name: "第一稿" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    registry.get(packs).find((p) => p.id === "stones")?.entries?.[0]?.text === "first words" &&
+      !el<HTMLButtonElement>(".checkpoint-trigger").hasAttribute("data-open"),
+    "the pack reads the milestone's words again and the panel closes",
+  )
+  // the words are the same now, and what is kept beside them may not be: it can still be restored
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "第一稿" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    requestsTo(anchors + "/" + named.id + "/restore", "POST").every((r) => r.status === 200),
+    "a milestone whose words already stand restores",
+  )
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.deleteMilestone", { name: "第一稿" }))
+  await click(t("checkpoint.confirmDelete"))
+  check(rows().length === 1 && !rows()[0].startsWith("第一稿"), "deleting takes it off the open list")
+  await click(t("checkpoint.title"))
+
+  await put("hats/stone-hat", { name: "Old name" })
+  await fetchHats()
+  openSettings("templates", "stone-hat")
+  await quiet()
+  await click(t("checkpoint.title"))
+  await keep("旧名")
+  check(rows().length === 1, "a template keeps a milestone")
+  // changed elsewhere with the panel open: the write is refused, and nothing of what is there is kept or written over
+  // until the editor has read it, however often it is asked and however often the panel is opened
+  const elsewhere = (await (await network("/api/checkpoints/hat/stone-hat")).json()) as { standing: { hash?: string } }
+  await network("/api/anchors/hat/stone-hat", {
+    method: "POST",
+    body: JSON.stringify({ name: "别处的", rev: elsewhere.standing.hash }),
+  })
+  await put("hats/stone-hat", { name: "New name" })
+  await keep("迟了")
+  check(
+    requestsTo("anchors/hat/stone-hat", "POST").at(-1)?.status === 409 &&
+      rows().length === 2 &&
+      rows()[0].startsWith("别处的") &&
+      el('.checkpoint-pop [role="alert"]').textContent === t("checkpoint.conflictChanged"),
+    "a milestone of a version nobody here has read is refused, and the list is read again",
+  )
+  const locked = () =>
+    el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled &&
+    el<HTMLButtonElement>(`[aria-label="${t("checkpoint.restoreMilestone", { name: "旧名" })}"]`).disabled
+  const tried = requestsTo("anchors/hat/stone-hat", "POST").length
+  el<HTMLInputElement>(".checkpoint-milestones input").form!.requestSubmit()
+  await quiet()
+  check(locked() && requestsTo("anchors/hat/stone-hat", "POST").length === tried, "asked again, it writes nothing")
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.title"))
+  check(locked(), "opened again over the same unread version, it still writes nothing")
+  await click(t("workshop.reread"))
+  check(el<HTMLInputElement>(".detail-header .name input").value === "New name", "the editor reads what is there")
+  await put("hats/other-hat", { name: "Old name" })
+  await fetchHats()
+  await quiet()
+  await click(t("checkpoint.title"))
+  check(!locked(), "once it has, the panel writes again")
+  await click(t("checkpoint.restoreMilestone", { name: "旧名" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    el('.checkpoint-pop [role="alert"]').textContent === t("checkpoint.conflictHatName", { name: "Old name" }),
+    "a name another template took since is said, and nothing is restored",
+  )
+  await putAndRead("hats/other-hat", { name: "Another name" }, fetchHats)
+  await click(t("checkpoint.restoreMilestone", { name: "旧名" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(el<HTMLInputElement>(".detail-header .name input").value === "Old name", "the template editor is read again")
+
+  // put back, and the read after it failed: the editor takes no words until it has read what is there
+  const inert = (selector: string) => !!el(selector).closest("[inert]")
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "旧名" }))
+  failRead = "/api/hats"
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    inert(".hat-scroll") && inert(".detail-header .name input") && !inert(".checkpoint-trigger"),
+    "an unread template takes no words, and its checkpoint can still be reached",
+  )
+  openSettings("templates", "other-hat")
+  await quiet()
+  check(!inert(".hat-scroll"), "another template is written as ever")
+  openSettings("templates", "stone-hat")
+  await quiet()
+  check(!inert(".hat-scroll") && !inert(".detail-header .name input"), "come back to, it is read again by itself")
+
+  await putAndRead("personas/stone-guest", { name: "Guest", text: "first words" }, fetchPersonas)
+  openSettings("personas", "stone-guest")
+  await quiet()
+  await click(t("checkpoint.title"))
+  await keep("初稿")
+  await click(t("checkpoint.title"))
+  await putAndRead("personas/stone-guest", { name: "Guest", text: "second words" }, fetchPersonas)
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "初稿" }))
+  failRead = "/api/personas"
+  await click(t("checkpoint.confirmRestore"))
+  check(inert(".persona-text"), "an unread persona takes no words")
+  await click(t("checkpoint.retryReload"))
+  check(
+    !inert(".persona-text") && el<HTMLTextAreaElement>(".persona-text").value === "first words",
+    "a persona is put back and read",
+  )
+}
+
+/** The card on the desk from a restore's start until it has been read again: it takes no words and is not left. */
+async function heldCard() {
+  const id = registry.get(cards).find((c) => c.title === "Baseline")!.id
+  const [whole, anchors] = [`cards/${id}/whole`, `anchors/card/${id}`]
+  const title = () => el<HTMLTextAreaElement>('[aria-label="卡片名"]')
+  const shelved = async () =>
+    ((await (await network("/api/" + whole)).json()) as { card: { title: string } }).card.title
+  const takesNone = () => {
+    title().focus()
+    return document.activeElement !== title() && !el(".checkpoint-trigger").closest("[inert]")
+  }
+  const [milestone] = (await (await network("/api/" + anchors)).json()) as { id: string }[]
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "空白页" }))
+  const answered = Promise.withResolvers<void>()
+  holdPut = { path: `/api/${anchors}/${milestone.id}/restore`, method: "POST", release: answered.promise }
+  const written = requestsTo(whole, "PUT").length
+  await click(t("checkpoint.confirmRestore"))
+  await click(t("checkpoint.title")) // the panel closed on it
+  check(takesNone(), "the desk takes no words while its card is being put back")
+  await click("去游玩")
+  check(at() === "manuscript", "and is not left")
+  failRead = "/api/" + whole
+  answered.resolve()
+  await quiet()
+  check(takesNone(), "nor while what came back is unread")
+  await click("去游玩")
+  check(
+    at() === "manuscript" &&
+      [...document.querySelectorAll(".app-toast")].some((e) => e.textContent.includes(t("checkpoint.reloadFailed"))),
+    "the page stays, and says why",
+  )
+  check(requestsTo(whole, "PUT").length === written, "and sends nothing")
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.retryReload"))
+  check(!takesNone() && title().value === "Baseline", `read again, the desk is the shelf's: ${title().value}`)
+  change(title(), "Written after")
+  await until(() => requestsTo(whole, "PUT").length > written)
+  await quiet()
+  check((await shelved()) === "Written after", "and what is typed then is saved")
+  change(title(), "Baseline")
+  await until(() => requestsTo(whole, "PUT").length > written + 1)
+  await quiet()
+}
+
+/** A save that merged in what another window wrote: the page does not show it, so nothing is kept until it is read. */
+async function mergedCard() {
+  const id = registry.get(cards).find((c) => c.title === "Baseline")!.id
+  const whole = `cards/${id}/whole`
+  const other = await (await network("/api/" + whole)).json()
+  await put(whole, { card: { ...other.card, title: "External" }, rev: other.rev })
+  await click(t("checkpoint.title"))
+  const blocked = () =>
+    el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled &&
+    !el(".checkpoint-actions").textContent.includes(t("checkpoint.pin")) &&
+    el('.checkpoint-pop [role="alert"]').textContent === t("checkpoint.conflictChanged")
+  check(blocked(), "a title written elsewhere blocks the panel")
+  await click(t("checkpoint.title"))
+  el<HTMLElement>(".workshop-summary-row button").click()
+  await quiet()
+  const sent = requestsTo(whole, "PUT").length
+  change(el<HTMLTextAreaElement>(`textarea[aria-label="${t("workshop.summary")}"]`), "Local summary")
+  await click(t("common.close"))
+  check(await until(() => requestsTo(whole, "PUT").length === sent + 2), "the refused save is merged and sent again")
+  await quiet()
+  const { card } = await (await network("/api/" + whole)).json()
+  check(
+    card.title === "External" && JSON.stringify(card).includes("Local summary"),
+    "the shelf holds both windows' words",
+  )
+  const title = () => el<HTMLTextAreaElement>('[aria-label="卡片名"]')
+  check(title().value === "Baseline", "the page still shows its own title")
+  await click(t("checkpoint.title"))
+  check(blocked(), "and the merged save leaves the panel blocked")
+  await click(t("workshop.reread"))
+  check(title().value === "External", "read again, the page shows the other window's title")
+  await click(t("checkpoint.title"))
+  check(!el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled, "and the panel writes again")
+  await click(t("checkpoint.title"))
+  const saved = requestsTo(whole, "PUT").length
+  change(title(), "Baseline")
+  await until(() => requestsTo(whole, "PUT").length > saved)
+  await quiet()
+}
+
+/** A template read again after another one was opened: what is typed in the other stays. */
+async function rereadElsewhere() {
+  const tool = (name: string) => ({ name, narrate: { turn: [{ role: "tool", toolName: "read", text: "ok" }] } })
+  await put("hats/reread-a", tool("Reread A"))
+  await put("hats/reread-b", tool("Reread B"))
+  await fetchHats()
+  openSettings("templates", "reread-a")
+  await quiet()
+  await put("hats/reread-a", tool("Reread A2"))
+  await click(t("checkpoint.title"))
+  const gate = Promise.withResolvers<void>()
+  holdPut = { path: "/api/hats", method: "GET", release: gate.promise }
+  await click(t("workshop.reread"))
+  check(!holdPut, "the template is being read again")
+  openSettings("templates", "reread-b")
+  await quiet()
+  const input = () => el<HTMLTextAreaElement>("textarea.hat-tool-input")
+  change(input(), "{")
+  gate.resolve()
+  await quiet()
+  check(
+    el<HTMLInputElement>(".detail-header .name input").value === "Reread B" && input().value === "{",
+    `the other template's answer leaves what is typed here: ${input().value}`,
+  )
+  openSettings("templates", "reread-a")
+  await quiet()
+  check(el<HTMLInputElement>(".detail-header .name input").value === "Reread A2", "and the first one was read")
+}
+
+/** A field whose save failed counts as unsaved whatever is saved after it, until it is read again or put back. */
+async function failedFields() {
+  const nameBox = () => el<HTMLInputElement>(".detail-header .name input")
+  const keepKey = () => el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]')
+  const unsaved = () => keepKey().disabled && el(".checkpoint-pop").textContent.includes(t("checkpoint.unsaved"))
+  const leave = async (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    change(field, text)
+    field.blur()
+    await quiet()
+  }
+  await put("personas/masked", { name: "Masked", text: "kept" })
+  await fetchPersonas()
+  openSettings("personas", "masked")
+  await quiet()
+  const profile = () => el<HTMLTextAreaElement>(".persona-text")
+  failPut = "/api/personas/masked"
+  await leave(profile(), "never saved")
+  await leave(nameBox(), "Renamed")
+  check(requestsTo("personas/masked", "PUT").at(-1)?.status === 200, "the name was saved after the text was not")
+  await click(t("checkpoint.title"))
+  check(unsaved(), "the failed text still counts as unsaved")
+  await click(t("checkpoint.title"))
+  await put("personas/masked", { name: "Elsewhere", text: "theirs" })
+  await click(t("checkpoint.title"))
+  await click(t("workshop.reread"))
+  check(
+    el(".checkpoint-pop").textContent.includes(t("workshop.confirmReread")) && profile().value === "never saved",
+    "reading it again asks first",
+  )
+  await click(t("workshop.reread"))
+  check(profile().value === "theirs" && nameBox().value === "Elsewhere", "and then shows what is there")
+  await click(t("checkpoint.title"))
+  check(!keepKey().disabled, "with nothing left unsaved")
+  await click(t("checkpoint.title"))
+
+  await put("packs/masked", { name: "Pack name", entries: [{ id: "a", text: "{{city}}" }] })
+  await fetchPacks()
+  openSettings("packs", "masked")
+  await quiet()
+  await click(t("checkpoint.title"))
+  change(el<HTMLInputElement>(".checkpoint-milestones input"), "原名")
+  await quiet()
+  await click(t("checkpoint.saveMilestone"))
+  await click(t("checkpoint.title"))
+  failPut = "/api/packs/masked"
+  await leave(nameBox(), "Failed name")
+  await leave(el<HTMLInputElement>('.name-chip input[aria-label="city"]'), "Kyoto")
+  check(nameBox().value === "Failed name", "the failed name stays in its field")
+  await click(t("checkpoint.title"))
+  check(unsaved(), "the pack's failed name counts as unsaved after another field's save")
+  await click(t("checkpoint.restoreMilestone", { name: "原名" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(nameBox().value === "Pack name", `put back, the name is the milestone's: ${nameBox().value}`)
+  const sent = requestsTo("packs/masked", "PUT").length
+  nameBox().focus()
+  nameBox().blur()
+  await quiet()
+  check(requestsTo("packs/masked", "PUT").length === sent, "and leaving the field sends no old name")
+  await click(t("checkpoint.title"))
+  check(!keepKey().disabled, "with nothing left unsaved in the pack")
+  await click(t("checkpoint.title"))
+}
+
 const run = async () => {
   await editPrompts()
+  await milestones()
+  await rereadElsewhere()
+  await failedFields()
   await transferItems()
   await put("personas/first", { name: "First", text: "" })
   await put("personas/writer", { name: "Writer", text: "original", default: false })
@@ -455,6 +841,21 @@ const run = async () => {
 
   await newCard("Baseline")
   await quiet()
+  await click(t("checkpoint.title"))
+  change(el<HTMLInputElement>(".checkpoint-milestones input"), "空白页")
+  await quiet()
+  await click(t("checkpoint.saveMilestone"))
+  await click(t("checkpoint.title"))
+  change(el<HTMLInputElement>('[aria-label="卡片名"]'), "Draft title")
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "空白页" }))
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    el<HTMLInputElement>('[aria-label="卡片名"]').value === "Baseline",
+    "restoring a card's milestone takes the manuscript's own edit back with it",
+  )
+  await heldCard()
+  await mergedCard()
   const id = registry.get(cards).find((c) => c.title === "Baseline")!.id
   const cp = "checkpoints/card/" + id
   const whole = "cards/" + id + "/whole"
@@ -493,6 +894,14 @@ const run = async () => {
     "a rejected workshop revision blocks snapshot actions",
   )
   await click(t("checkpoint.title"))
+  await click(t("inspector.detail"))
+  failRead = "/api/" + whole
+  await click(t("workshop.reread"))
+  check(title().value === "local edit on stale revision", "a failed reread keeps the page's words")
+  change(title(), "still being written")
+  const sent = requestsTo(whole, "PUT").length
+  check(await until(() => requestsTo(whole, "PUT").length > sent), "and goes on saving them")
+  await quiet()
   await click(t("inspector.detail"))
   await click(t("workshop.reread"))
   check(title().value === "Editor B", "reread shows the other editor's saved text")

@@ -132,6 +132,7 @@ let savedModels: readonly ModelEntry[] = compatProvider.models
 registry.set(providers, [compatProvider])
 const HASH_A = "a".repeat(64)
 const HASH_B = "b".repeat(64)
+let cpAnchors: { id: string; name: string; hash: string; createdAt: number; originEdited: boolean }[] = []
 let cpStanding:
   | { status: "clean"; hash: string; updatedAt: number | null }
   | { status: "drifted"; workingHash: string; anchorHash: string; updatedAt: number | null } = {
@@ -161,6 +162,27 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       : Response.json({ story: registry.get(stories)!.stories.find((s) => s.id === 1) })
   const settings = (init?.method ?? "GET") === "GET" ? settingsRead(url) : undefined
   if (settings) return settings
+  if (url.includes("/anchors/hat/h-cp")) {
+    const method = init?.method ?? "GET"
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { name?: string; rev?: string }
+    cpCalls.push(`${method}:anchors${body.rev ? `@${body.rev[0]}` : ""}`)
+    if (method === "POST") {
+      const anchor = {
+        id: `a${cpAnchors.length + 1}`,
+        name: body.name!,
+        hash: body.rev!,
+        createdAt: 1,
+        originEdited: false,
+      }
+      cpAnchors = [anchor, ...cpAnchors]
+      return Response.json(anchor)
+    }
+    if (method === "DELETE") {
+      cpAnchors = cpAnchors.filter((a) => !url.endsWith(`/${a.id}`))
+      return Response.json({ ok: true })
+    }
+    return Response.json(cpAnchors)
+  }
   if (url.includes("/checkpoints/hat/h-cp")) {
     if ((init?.method ?? "GET") === "GET") {
       cpCalls.push("GET")
@@ -1385,6 +1407,7 @@ const run = async () => {
     async quiesce() {},
     disarm() {},
     async reload() {},
+    rev: () => undefined,
   }
   const disposeCp = render(
     () => <CheckpointControl kind="hat" id="h-cp" watch={cpWatch()} session={cpSession} />,
@@ -1426,6 +1449,48 @@ const run = async () => {
     cpCalls.join(",") === "POST:pin" && cpHost.querySelector("[data-status]")?.getAttribute("data-status") === "clean",
     `Pin submits without extra fetch and returns to clean: ${cpCalls.join(",")}`,
   )
+
+  // Its milestones: the closed key asks for the standing alone; the panel keeps, names and deletes them where it stands.
+  cpCalls.length = 0
+  setCpWatch((n) => n + 1)
+  flush()
+  await quiet()
+  check(cpCalls.join() === "GET", `a change behind the closed panel reads no milestones: ${cpCalls.join()}`)
+  await agent.act({ steps: [{ ref: "快照", action: "setOpen", args: [true] }] })
+  await quiet()
+  const cpPress = async (label: string) => {
+    const key = [...document.querySelectorAll<HTMLButtonElement>(".checkpoint-pop button")].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === label,
+    )
+    check(key && !key.disabled, `the panel has a key for ${label}`)
+    key?.click()
+    await quiet()
+  }
+  const cpKeep = async (name: string) => {
+    const field = document.querySelector<HTMLInputElement>(".checkpoint-milestones input")!
+    field.value = name
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    await quiet()
+    await cpPress(t("checkpoint.saveMilestone"))
+  }
+  const cpRows = () =>
+    [...document.querySelectorAll(".checkpoint-milestones li")].map((row) => row.textContent.trim().slice(0, 4))
+  await cpKeep("第一幕完")
+  await cpKeep("雨夜之前")
+  const cpField = document.querySelector<HTMLInputElement>(".checkpoint-milestones input")
+  check(
+    cpRows().join() === "雨夜之前,第一幕完" && cpField?.value === "" && cpCalls.at(-1) === "POST:anchors@b",
+    `a milestone is kept by the working hash, listed first, and the panel stays: ${cpRows().join()} ${cpCalls.join()}`,
+  )
+  const cpPanel = document.querySelector<HTMLElement>(".checkpoint-pop")!
+  await cpPress(t("checkpoint.deleteMilestone", { name: "第一幕完" }))
+  check(
+    !document.querySelector(".checkpoint-milestones") &&
+      cpPanel.textContent.includes(t("checkpoint.deletePrompt", { name: "第一幕完" })),
+    "deleting one asks in the panel's one place, over nothing else to press",
+  )
+  await cpPress(t("checkpoint.confirmDelete"))
+  check(cpRows().join() === "雨夜之前", `the deleted one leaves the list: ${cpRows().join()}`)
   disposeCp()
   cpHost.remove()
 

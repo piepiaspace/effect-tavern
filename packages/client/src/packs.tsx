@@ -6,12 +6,13 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 // card.
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { PackImport, slotNotice } from "./pack-transfer.tsx"
 import { Notice, type PackNotice } from "./pack-workbench.tsx"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
+import { heldAsset } from "./held-assets.ts"
 import { ask, blurField, Name, newId, TextInput, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
@@ -82,6 +83,24 @@ export const Packs = (props: Pane) => {
   const isDefault = (p: Pack) => activeDefaultId() === p.id
 
   const savePack = (id: PackId, edit: (p: Pack) => Pack) => putPack(id, edit)
+  /** The fields whose last save failed and which still show its words, by pack. */
+  const failed = new Set<string>()
+  const saveField = async (id: PackId, field: string, edit: (p: Pack) => Pack) => {
+    const key = `${id}:${field}`
+    failed.delete(key)
+    try {
+      await savePack(id, edit)
+    } catch (error) {
+      failed.add(key)
+      throw error
+    }
+  }
+  /** Every field shows the shelf's words again, and nothing said of a failed save stands. */
+  const reloaded = () => {
+    failed.clear()
+    setNotice(null)
+    setPromptReload((n) => n + 1)
+  }
   const toggleDefault = async (p: Pack) => {
     blurField()
     const next = !isDefault(p)
@@ -172,16 +191,18 @@ export const Packs = (props: Pane) => {
         <Show when={pack()} fallback={<div class="empty">{t("packs.noPacks")}</div>}>
           {(p) => {
             const holes = () => packHoles(p())
+            const held = () => heldAsset("pack", p().id) !== undefined
             const save: Save = (edit) => savePack(p().id, edit)
             return (
               <Tabs class="pack-tabs contents" value={tab()} onValueChange={(v) => v && (blurField(), setTab(v))}>
                 <header class="detail-header pack-detail-header flex-wrap">
                   <ToList onBack={() => (blurField(), props.onBack())} />
                   <Name
-                    record={p().id}
+                    record={`${p().id}:${promptReload()}`}
                     value={p().name}
                     label={t("packs.packName")}
-                    onCommit={(name) => savePack(p().id, (x) => ({ ...x, name }))}
+                    inert={held()}
+                    onCommit={(name) => saveField(p().id, "name", (x) => ({ ...x, name }))}
                     onFailed={() => notify.error(t("common.saveFailed"))}
                   />
                   <span class="spacer" />
@@ -197,7 +218,8 @@ export const Packs = (props: Pane) => {
                     kind="pack"
                     id={p().id}
                     watch={p()}
-                    onReload={() => setPromptReload((n) => n + 1)}
+                    unsaved={() => [...failed].some((key) => key.startsWith(`${p().id}:`))}
+                    onReload={reloaded}
                   />
                   <Tip
                     label={t("packs.defaultPack")}
@@ -235,7 +257,7 @@ export const Packs = (props: Pane) => {
                   )}
                 </Show>
                 <Show when={holes().length > 0}>
-                  <div class="wmount">
+                  <div class="wmount" inert={held()}>
                     <div class="wmount-row">
                       <span class="wmount-label">{t("packs.names")}</span>
                       <For each={holes()} keyed={(k) => k}>
@@ -245,7 +267,7 @@ export const Packs = (props: Pane) => {
                             saved: () => p().names?.[k()] ?? "",
                             write: (text) => {
                               const key = k()
-                              return savePack(p().id, (x) => withPackName(x, key, text))
+                              return saveField(p().id, `names.${key}`, (x) => withPackName(x, key, text))
                             },
                             failed: () => notify.error(t("common.saveFailed")),
                           })
@@ -271,27 +293,42 @@ export const Packs = (props: Pane) => {
                   </div>
                 </Show>
 
-                <TabsPanel value="prompts" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
+                <TabsPanel
+                  value="prompts"
+                  class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden"
+                  inert={held()}
+                >
                   <Show when={tab() === "prompts" && p().id} keyed>
-                    {(id) => (
-                      <PromptsTab
-                        source="pack"
-                        pack={p()}
-                        packs={list()}
-                        reload={promptReload()}
-                        focusItem={focusPrompt()}
-                        onSave={(edit) => savePack(id, edit)}
-                        onTransferred={showRenamedSlots}
-                      />
-                    )}
+                    {(id) => {
+                      onCleanup(() => failed.delete(`${id}:prompts`)) // its unsaved words go with it
+                      return (
+                        <PromptsTab
+                          source="pack"
+                          pack={p()}
+                          packs={list()}
+                          reload={promptReload()}
+                          focusItem={focusPrompt()}
+                          onSave={(edit) => saveField(id, "prompts", edit)}
+                          onTransferred={showRenamedSlots}
+                        />
+                      )
+                    }}
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="lexicon" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
+                <TabsPanel
+                  value="lexicon"
+                  class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden"
+                  inert={held()}
+                >
                   <Show when={tab() === "lexicon"}>
                     <PolishTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="products" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
+                <TabsPanel
+                  value="products"
+                  class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden"
+                  inert={held()}
+                >
                   <Show when={tab() === "products"}>
                     <ProductsTab
                       source="pack"
@@ -302,7 +339,11 @@ export const Packs = (props: Pane) => {
                     />
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="inputs" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
+                <TabsPanel
+                  value="inputs"
+                  class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden"
+                  inert={held()}
+                >
                   <Show when={tab() === "inputs"}>
                     <InputsTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
                   </Show>

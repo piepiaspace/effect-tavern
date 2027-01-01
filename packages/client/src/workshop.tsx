@@ -5,7 +5,6 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { askRemoveCard } from "./cards.tsx"
 import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
 import { workshopDesk } from "./workshop-desk.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -13,8 +12,8 @@ import { ask, blurField, dialogHandle, Manuscript as ManuscriptText, Modal } fro
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
 import { PolicyReset, PolicyRows } from "./policy-fields.tsx"
-import { host } from "./host.ts"
-import { Export, Stack, Trash } from "./icons.tsx"
+import { heldAsset, heldNow, readAgain } from "./held-assets.ts"
+import { Stack } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { added, cardHoles, renameCardName, withCardName, type Manuscript, type Opening } from "./manuscript.ts"
 import {
@@ -35,10 +34,10 @@ import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
-import { Tip } from "./tooltip.tsx"
-import { cardFile, reloadAsset, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
+import { reloadAsset, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 import { CompanionKey } from "./workshop-companion.tsx"
+import { ExportKey, RemoveKey } from "./workshop-keys.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 
@@ -100,6 +99,9 @@ export const ManuscriptPage = () => {
   const [locking, setLocking] = createSignal(false)
   const [reloading, setReloading] = createSignal(false)
   const locked = () => undoing() || locking() || reloading()
+  /** Put back to a snapshot or a milestone, and not read since: the page shows its words and takes none. The header
+   *  stays open, for the panel that reads it is there. */
+  const held = () => heldAsset("card", at() ?? undefined) !== undefined
   let draftNotice: string | undefined
   const dismissDraft = () => {
     if (draftNotice) notify.dismiss(draftNotice)
@@ -122,9 +124,16 @@ export const ManuscriptPage = () => {
     reportStanding({ is: "clean" })
     if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
+    readAgain("card", owner.id)
+  }
+  /** Whether the page's words can be written at all; where they cannot until the card is read again, said so. */
+  const writable = (id: CardId | undefined): boolean => {
+    const state = id && heldNow("card", id)
+    if (state && state !== "writing") notify.error(t("checkpoint.reloadFailed"))
+    return !state
   }
   const undoDraft = async (owner: PageDesk, d: Desk, id: string) => {
-    if (active !== owner || owner.desk !== d || !d.clean()) return
+    if (active !== owner || owner.desk !== d || !d.clean() || !writable(owner.id)) return
     setUndoing(true)
     try {
       await undoReceipt(id)
@@ -195,7 +204,7 @@ export const ManuscriptPage = () => {
   // a window hidden or closed may never come back: write now, in a request that outlives the page;
   // Escape, the palette and the sidebar leave the manuscript as Back does, keeping conflict notices visible
   onSettled(() => {
-    const hide = () => void (document.hidden && here()?.desk?.save(true))
+    const hide = () => void (document.hidden && !held() && here()?.desk?.save(true))
     document.addEventListener("visibilitychange", hide)
     const unguard = guardClose("manuscript", kept)
     return () => {
@@ -206,7 +215,7 @@ export const ManuscriptPage = () => {
   /** An edit: the manuscript moved on from the desk's own (the signal's read is one flush behind its write). */
   const write = (f: (m: Manuscript, card: Card) => Manuscript) => {
     const d = here()?.desk
-    if (!d || d !== active?.desk || locked()) return
+    if (!d || d !== active?.desk || locked() || heldNow("card", active.id)) return
     dismissDraft()
     const next = f(d.manuscript(), d.read)
     d.write(next)
@@ -239,7 +248,8 @@ export const ManuscriptPage = () => {
   const kept = async (): Promise<boolean> => {
     const o = here()
     const origin = activeOf(registry.get(tabs))
-    return !o?.desk || ((await o.desk.flush()) && here() === o && activeOf(registry.get(tabs)) === origin)
+    if (!o?.desk) return true
+    return writable(o.id) && (await o.desk.flush()) && here() === o && activeOf(registry.get(tabs)) === origin
   }
   /** Off the page by a key of its card's. */
   const leave = (to: (id: CardId) => void) => leaveWithGuard(() => to(at()!))
@@ -247,7 +257,7 @@ export const ManuscriptPage = () => {
   /** Conditions said in words that no gate carries out yet: what the assistant is there to write. */
   const waiting = createMemo(() => manuscript().prompts.filter(awaitsGate).length)
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
-  const flushOpen = () => active?.desk?.flush() ?? Promise.resolve(true)
+  const flushOpen = async () => !active?.desk || (writable(active.id) && (await active.desk.flush()))
   const lockOpen = async <T,>(run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
     if (locking()) return { ok: false }
     blurField()
@@ -267,21 +277,30 @@ export const ManuscriptPage = () => {
       delete workshopDesk.lock
     }
   })
-  /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
+  /** The notice's way out: the card read again as the shelf holds it, and only then the page's text let go. Nothing is
+   *  typed or saved meanwhile; a read that fails leaves the text where it was. */
   const reread = () => {
     const owner = active
     if (!owner) return
-    const hadDesk = owner.desk !== undefined
-    owner.desk?.letGo()
-    if (!hadDesk) setOpened(null)
-    void wholeCard(owner.id).then(
-      (whole) => install(owner, whole),
-      (error) => {
-        if (active !== owner) return
-        if (hadDesk) reportStanding(standingOf(error))
-        else setOpened({ id: owner.id, desk: null, card: null })
-      },
-    )
+    const d = owner.desk
+    if (d) {
+      d.pause()
+      setReloading(true)
+    } else setOpened(null)
+    void wholeCard(owner.id)
+      .then(
+        (whole) => {
+          if (owner.desk !== d) return
+          d?.letGo()
+          install(owner, whole)
+        },
+        (error) => {
+          if (active !== owner) return
+          if (d) reportStanding(standingOf(error))
+          else setOpened({ id: owner.id, desk: null, card: null })
+        },
+      )
+      .finally(() => active === owner && setReloading(false))
   }
   const cardSession = (owner: PageDesk, d: Desk): CheckpointSession => ({
     async flush() {
@@ -299,6 +318,7 @@ export const ManuscriptPage = () => {
       const [whole] = await Promise.all([wholeCard(owner.id), reloadAsset("card", owner.id)])
       install(owner, whole)
     },
+    rev: d.rev,
   })
   const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
@@ -341,42 +361,8 @@ export const ManuscriptPage = () => {
                   watch={checkpointTick()}
                   session={cardSession(active!, here()!.desk!)}
                 />
-                <a
-                  class="icon sm"
-                  href={cardFile(id())}
-                  download
-                  aria-label={t("cards.exportCard")}
-                  data-tip={t("cards.exportCard")}
-                  onClick={(e) => {
-                    const d = here()?.desk
-                    if (!host() && (!d || d.clean())) return
-                    e.preventDefault()
-                    const href = e.currentTarget.href
-                    void (async () => {
-                      if (d && !(await d.flush())) return
-                      await saveUrl(href)
-                    })().catch(() => notify.error(t("workshop.exportFailed")))
-                  }}
-                >
-                  <Export />
-                </a>
-                <Tip
-                  label={t("cards.removeCard")}
-                  class="icon sm"
-                  onClick={() => {
-                    const d = here()?.desk
-                    askRemoveCard(
-                      { id: id(), title: manuscript().title.trim() || id() },
-                      {
-                        before: () => d?.pause(),
-                        onRemoved: () => d?.letGo(),
-                        onFail: () => notify.error(t("workshop.removeFailed")),
-                      },
-                    )
-                  }}
-                >
-                  <Trash />
-                </Tip>
+                <ExportKey id={id()} desk={here()?.desk} />
+                <RemoveKey id={id()} title={manuscript().title} desk={here()?.desk} />
               </>
             )}
           </Show>
@@ -417,7 +403,12 @@ export const ManuscriptPage = () => {
         </div>
       </Show>
       <Show when={here()?.desk}>
-        <TabsPanel value="card" class="workshop-desk flex-1 min-h-0" ref={(el: HTMLElement) => (deskEl = el)}>
+        <TabsPanel
+          value="card"
+          class="workshop-desk flex-1 min-h-0"
+          inert={held()}
+          ref={(el: HTMLElement) => (deskEl = el)}
+        >
           <div class="workshop-sheet">
             <div class="workshop-aside">
               <div class="workshop-identity">
@@ -470,7 +461,7 @@ export const ManuscriptPage = () => {
             />
           </div>
         </TabsPanel>
-        <TabsPanel value="prompts" class="workshop-prompts">
+        <TabsPanel value="prompts" class="workshop-prompts" inert={held()}>
           <Show when={tab() === "prompts"}>
             <PromptsTab
               source="card"
@@ -480,7 +471,7 @@ export const ManuscriptPage = () => {
             />
           </Show>
         </TabsPanel>
-        <TabsPanel value="products" class="workshop-prompts">
+        <TabsPanel value="products" class="workshop-prompts" inert={held()}>
           <Show when={tab() === "products"}>
             <ProductsTab
               source="card"

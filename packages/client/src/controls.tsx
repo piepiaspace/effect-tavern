@@ -251,26 +251,27 @@ export const Prompt = (props: { controller: DialogHandle; title: JSX.Element; ch
 // The one confirm on the page: `ask` opens it with the question and what its action then does. The action is Delete
 // unless the caller names another word for it (a card replaced, cards.tsx). Escape and Cancel keep the record; a press
 // outside leaves the question open (an alert dialog wants an answer).
-type Confirmation = { text: string; action: Key; tone: "primary" | "danger" }
+type Confirmation = { text: () => string; action: Key; tone: "primary" | "danger" }
 const confirm = createConfirm<Confirmation>()
 export const ask = (
-  text: string,
+  /** A function is read where it is drawn, so a language switched over the question switches it too. */
+  text: string | (() => string),
   run: () => void,
   action: Key = "common.delete",
   tone: Confirmation["tone"] = "danger",
-) => void confirm({ text, action, tone }).then((yes) => yes && run())
+) => void confirm({ text: typeof text === "string" ? () => text : text, action, tone }).then((yes) => yes && run())
 export const Confirm = () => (
   <AlertDialog controller={confirm.controller}>
     <AlertDialogContent<Confirmation> class="confirm">
       {(state) => (
         <>
-          <AlertDialogTitle render={(part) => <p {...part} />}>{state.payload?.text}</AlertDialogTitle>
+          <AlertDialogTitle render={(part) => <p {...part} />}>{state.payload?.text()}</AlertDialogTitle>
           <div class="row">
             <AlertDialogClose class="btn">{t("common.cancel")}</AlertDialogClose>
             <AlertDialogClose
               class={{ btn: true, primary: true, danger: state.payload?.tone === "danger" }}
               value="confirm"
-              data-agent-confirm={state.payload?.text}
+              data-agent-confirm={state.payload?.text()}
             >
               {t(state.payload?.action ?? "common.delete")}
             </AlertDialogClose>

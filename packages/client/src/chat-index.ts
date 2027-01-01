@@ -95,6 +95,20 @@ export const groupTraceParts = (parts: readonly Exclude<ChatLivePart, { type: "t
   return out
 }
 
+/** What a `cards_draft` call left: the draft it made, and the one that draft takes the place of. */
+const draftStep = (c: ChatLiveToolCall): { made?: string; replaced?: string } => {
+  if (c.name !== "cards_draft" || c.status !== "completed") return {}
+  const output = c.output?.storage === "inline" ? rec(c.output.value) : {}
+  const made = c.draftId ?? str(rec(output["draft"])["id"])
+  // A large diff can put the output in a blob. A new draft id confirms the edit succeeded.
+  const replaced = str(output["replaced"]) ?? (made ? str(rec(rec(c.input)["edit"])["draft"]) : undefined)
+  return { ...(made && { made }), ...(replaced && { replaced }) }
+}
+
+/** The drafts a later call of the same run of work took the place of: steps on the way to the one that stands. */
+export const supersededDrafts = (calls: readonly ChatLiveToolCall[]): ReadonlySet<string> =>
+  new Set(calls.flatMap((c) => draftStep(c).replaced ?? []))
+
 /** Build the conversation's draft/receipt index in one pass over the chosen branch's turns. */
 export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]): ChatIndex => {
   const retired = new Map<string, "replaced" | "withdrawn">()
@@ -123,12 +137,10 @@ export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]):
         if (c.name === "cards_draft") {
           const d = rec(output["draft"])
           const edit = rec(input["edit"])
-          const draftId = c.draftId ?? str(d["id"])
-          // A large diff can put the output in a blob. A new draft id confirms the edit succeeded.
-          const replacedId = str(output["replaced"]) ?? (draftId ? str(edit["draft"]) : undefined)
-          if (replacedId) retired.set(replacedId, "replaced")
-          const prior = replacedId ? drafts.get(replacedId) : undefined
-          putDraft(draftId, {
+          const { made, replaced } = draftStep(c)
+          if (replaced) retired.set(replaced, "replaced")
+          const prior = replaced ? drafts.get(replaced) : undefined
+          putDraft(made, {
             title: str(d["title"]) ?? str(rec(input["card"])["title"]) ?? prior?.title,
             card: str(d["card"]) ?? str(edit["card"]) ?? str(rec(input["card"])["id"]) ?? prior?.card,
           })

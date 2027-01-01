@@ -3,6 +3,7 @@ import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
+import { heldAsset } from "./held-assets.ts"
 import { ask, Avatar, blurField, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -33,13 +34,27 @@ export const Personas = (props: Pane) => {
       throw error
     }
   }
+  const [textFailure, setTextFailure] = createSignal<string | null>(null)
   const [reloads, setReloads] = createSignal(0)
+  /** Every field shows the shelf's words again, and no failed save of one stands. */
+  const reloaded = () => {
+    setNameFailure(null)
+    setTextFailure(null)
+    setReloads((n) => n + 1)
+  }
   const profile = createTyped({
     record: () => `${persona()?.id}:${reloads()}`,
     saved: () => persona()?.text ?? "",
     write: async (text) => {
       const p = persona()
-      if (p) await putPersona(p.id, (cur) => ({ ...cur, text }))
+      if (!p) return
+      setTextFailure(null)
+      try {
+        await putPersona(p.id, (cur) => ({ ...cur, text }))
+      } catch (error) {
+        setTextFailure(p.id)
+        throw error
+      }
     },
     failed: saveFail,
   })
@@ -107,6 +122,7 @@ export const Personas = (props: Pane) => {
                   record={`${x().id}:${reloads()}`}
                   value={x().name}
                   label={t("settings.personaName")}
+                  inert={heldAsset("persona", x().id) !== undefined}
                   allowEmpty
                   inputRef={(el) => (nameInput = el)}
                   placeholder={t("settings.personaNamePlaceholder")}
@@ -121,7 +137,13 @@ export const Personas = (props: Pane) => {
                 <span class="flex-none text-footnote text-ink-3 tabular-nums">
                   {t("common.chars", { n: profile.text().length })}
                 </span>
-                <CheckpointControl kind="persona" id={x().id} watch={x()} onReload={() => setReloads((n) => n + 1)} />
+                <CheckpointControl
+                  kind="persona"
+                  id={x().id}
+                  watch={x()}
+                  unsaved={() => nameFailure() === x().id || textFailure() === x().id}
+                  onReload={reloaded}
+                />
                 <Tip
                   class="icon sm"
                   label={t("settings.defaultPersona")}
@@ -145,7 +167,7 @@ export const Personas = (props: Pane) => {
                   <Trash />
                 </Tip>
               </header>
-              <div class="detail-scroll scroller">
+              <div class="detail-scroll scroller" inert={heldAsset("persona", x().id) !== undefined}>
                 <Manuscript
                   class="persona-text flex-1 min-h-64"
                   placeholder={t("settings.personaPlaceholder")}

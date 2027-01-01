@@ -1,7 +1,7 @@
 // One card on the workshop's desk (workshop.tsx): its manuscript as typed, and the saves that carry it to the shelf.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
-import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
+import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { cardOf, manuscriptOf, same, type Manuscript } from "./manuscript.ts"
 import { cardDiagnostics } from "./response.ts"
 import { saveCard, wholeCard } from "./wire.ts"
@@ -35,6 +35,8 @@ const reconcile = (base: Card, current: Card, incoming: Card) => {
   return merged.value as unknown as Card
 }
 
+const revisionOf = (card: Card) => revisionHash(normalizedAsset("card", card))
+
 /** One card on the desk. `read` is the card as this page read it, never moved: every save is that card with the
  *  manuscript written into it, so what the page does not show cannot drift however many saves there are. `shelf` is
  *  the card as the shelf holds it by this page's last save and `rev` its revision, which the next save is written
@@ -46,6 +48,8 @@ export const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: 
   // Keep the local manuscript baseline separate from the last acknowledged server value.
   // Subsequent keystrokes must not undo changes incorporated while the previous PUT was in flight.
   let acknowledged = read
+  // The revision of what the page shows: a save that merged in what it does not show leaves it behind `rev`.
+  let shown = at
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<boolean> = Promise.resolve(true)
   let [failed, letGone, running] = [false, false, 0]
@@ -74,6 +78,7 @@ export const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: 
             candidate = reconcile(acknowledged, fresh.card, candidate)
             rev = await saveCard(candidate, fresh.rev, last)
           }
+          if (candidate === next || revisionOf(candidate) === revisionOf(next)) shown = rev
           acknowledged = candidate
           shelf = next
           if (failed) say({ is: "clean" })
@@ -90,6 +95,8 @@ export const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: 
   return {
     read,
     manuscript: () => manuscript,
+    /** The revision the page shows, which the shelf has left where a save merged in another's changes. */
+    rev: () => shown,
     write: (next: Manuscript) => {
       manuscript = next
       clearTimeout(timer)

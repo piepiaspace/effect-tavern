@@ -1,11 +1,5 @@
 import { versioned, writes } from "./asset-writes.ts"
-import type {
-  CardInstallResult,
-  CheckpointStatus,
-  RoutePayload,
-  RouteSuccess,
-  TimelineSnapshot,
-} from "@effect-tavern/runtime/src/api.ts"
+import type { CardInstallResult, RoutePayload, RouteSuccess, TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import type { LibraryChange } from "@effect-tavern/runtime/src/outside.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type {
@@ -16,7 +10,6 @@ import type {
   CardView,
   CardRow as ShelfCard,
 } from "@effect-tavern/runtime/src/library.ts"
-export type { CheckpointStatus }
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -52,18 +45,13 @@ import {
   syncStoryChoices,
 } from "./story-wire.ts"
 import { fetchExternalMcp } from "./external-mcp.ts"
-import { callStory as call, req, request } from "./route.ts"
+import { callStory as call, req } from "./route.ts"
 import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories, sameLocal } from "./story-wire.ts"
 import type { Layer, Local, StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
-import type {
-  CheckpointConflict,
-  CheckpointKind,
-  CheckpointMutation,
-  CheckpointStanding,
-} from "@effect-tavern/runtime/src/storage.ts"
+import type { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
@@ -545,51 +533,6 @@ export const undoReceipt = async (id: string) => {
   await refreshChange({ kind: receipt.targetKind, id: receipt.targetId })
 }
 
-export type CheckpointOutcome =
-  | ({ ok: true } & CheckpointStatus)
-  | ({ ok: false; code: "checkpoint-changed" } & CheckpointStatus)
-  | { ok: false; code: "checkpoint-conflict"; conflict: CheckpointConflict }
-
-export const fetchCheckpoint = (kind: CheckpointKind, id: string, signal?: AbortSignal): Promise<CheckpointStatus> =>
-  req("GET /checkpoints/:kind/:id", { params: { kind, id }, signal })
-
-export const mutateCheckpoint = async (
-  kind: CheckpointKind,
-  id: string,
-  body: CheckpointMutation,
-): Promise<CheckpointOutcome> => {
-  const res = await request("POST /checkpoints/:kind/:id", { params: { kind, id }, payload: body })
-  if (res.ok) {
-    const data = await responseValue<CheckpointStatus>(res)
-    return { ok: true, ...data }
-  }
-  if (res.status === 409) {
-    const clone = res.clone()
-    let payload: unknown
-    try {
-      payload = await res.json()
-    } catch {
-      throw await responseError(clone)
-    }
-    if (payload && typeof payload === "object" && "code" in payload) {
-      if (payload.code === "checkpoint-changed" && "standing" in payload) {
-        const data = payload as { standing: CheckpointStanding; rev?: string }
-        return {
-          ok: false,
-          code: "checkpoint-changed",
-          standing: data.standing,
-          ...(data.rev !== undefined && { rev: data.rev }),
-        }
-      }
-      if (payload.code === "checkpoint-conflict" && "conflict" in payload) {
-        const data = payload as { conflict: CheckpointConflict }
-        return { ok: false, code: "checkpoint-conflict", conflict: data.conflict }
-      }
-    }
-    throw await responseError(clone)
-  }
-  throw await responseError(res)
-}
 /** What the settings page reads when it opens (pages.ts): every list it draws, the cards and the model names its
  *  menus name things by. */
 export const fetchSettings = (): Promise<unknown> =>

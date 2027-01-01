@@ -30,6 +30,8 @@ import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   cleanReferenceEntry,
   entryModeOf,
+  type PromptShelf,
+  shelfOf,
   over,
   promptBaseline,
   put,
@@ -93,6 +95,10 @@ const conditionOf = (
   ...(e.group !== undefined && { group: e.group }),
   ...((gate !== "none" || said(e.condition ?? "")) && { gate }),
 })
+
+/** Where the workshop files a lore entry as the card holds it. */
+export const loreShelf = (e: LoreEntry): PromptShelf =>
+  shelfOf({ ...conditionOf(e, loreGate(e)), mode: entryModeOf(e, "card") })
 
 /** Project `card.fiction` and `card.lore` into one `PromptItem[]` list for `PromptsTab(source="card")`. */
 const cardPromptsOf = (card: Card): PromptItem[] => {

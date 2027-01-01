@@ -71,7 +71,7 @@ const Hits = (props: { items: readonly Rec[] }) => (
 const found = (v: unknown): readonly Rec[] =>
   Array.isArray(v) ? v.map((d) => (typeof d === "string" ? { message: d } : rec(d))) : []
 
-const Findings = (props: { items: readonly Rec[] }) => (
+export const Findings = (props: { items: readonly Rec[] }) => (
   <ul class="findings" data-selectable>
     <For each={props.items}>
       {(d) => (

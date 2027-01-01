@@ -67,6 +67,7 @@ export const Name = (props: {
   allowEmpty?: boolean
   placeholder?: string
   inputRef?: (el: HTMLInputElement) => void
+  inert?: boolean
   onCommit: (v: string) => Promise<unknown>
   onFailed?: () => void
 }) => {
@@ -80,7 +81,7 @@ export const Name = (props: {
     },
   })
   return (
-    <div class="input-box name">
+    <div class="input-box name" inert={props.inert}>
       <input
         type="text"
         enterkeyhint="done"

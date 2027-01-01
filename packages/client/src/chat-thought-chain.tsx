@@ -17,6 +17,7 @@ import {
   type SegmentMemo,
   type UserInputSegment,
 } from "./chat-segments.ts"
+import { supersededDrafts } from "./chat-index.ts"
 import type { Ask } from "./chat-state.ts"
 import { useRunClock } from "./run-clock.ts"
 import { Decided, DraftCard, ReceiptCard } from "./chat-surfaces.tsx"
@@ -48,11 +49,14 @@ const callsOf = (segments: readonly Segment[]): ChatLiveToolCall[] =>
 
 const outputOf = ({ output: o }: ChatLiveToolCall): readonly unknown[] =>
   !o ? [] : o.storage === "inline" ? [o.value] : [o.head, o.tail]
-/** The calls that left something for the player: each change once (its undo call names the same receipt), each draft,
- *  each external call that came back with pictures or sounds. */
+/** The calls that left something for the player: each change once (its undo call names the same receipt), each draft as
+ *  these calls left it (one they went on to revise is a step, read in the trace), each external call that came back
+ *  with pictures or sounds. */
 const leaving = (calls: readonly ChatLiveToolCall[]): ChatLiveToolCall[] => {
   const receipts = new Set<string>()
+  const steps = supersededDrafts(calls)
   return calls.filter((c) => {
+    if (c.draftId && steps.has(c.draftId)) return false
     if (c.draftId || externalMedia(c.name, c.media, ...outputOf(c)).length) return true
     if (!c.receiptId || receipts.has(c.receiptId)) return false
     receipts.add(c.receiptId)
