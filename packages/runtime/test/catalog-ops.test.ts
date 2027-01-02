@@ -1,9 +1,11 @@
 // The catalog's own operations and the pure parts beside them: the manual, the workshop's card checks, the incident
 // projection and what a model may read of an upstream's answer, and the write side's receipt and credential guard.
 import { describe, expect, it } from "@effect/vitest"
+import { vi } from "vite-plus/test"
 import { Effect, Schema } from "effect"
 import type { AgentDelta } from "../src/agents/definition.ts"
 import { Card } from "../src/card.ts"
+import * as storage from "../src/storage.ts"
 import type { Hat } from "../src/fragment.ts"
 import type { OpPorts } from "../src/catalog/op.ts"
 import { previewNarrate } from "../src/preview.ts"
@@ -24,6 +26,7 @@ import {
   undoStanding,
   valueAt,
   type MutationReceipt,
+  type TargetRef,
 } from "../src/catalog/receipt.ts"
 import {
   credentialOverlap,
@@ -135,6 +138,53 @@ describe("the write side's pure parts", () => {
     expect(undoStanding(receipt, { v: 3 })).toBe("conflict")
     expect(undoStanding({ ...receipt, undoneAt: 2 }, { v: 2 })).toBe("undone")
   })
+
+  it.effect("receipts of one target read and hash it once a listing, and a later write is seen by the next", () =>
+    Effect.gen(function* () {
+      const host = settingsHost({
+        agents: { "builtin:narrator": {} },
+        hats: [{ id: HatId.make("relay-hat"), name: "Relay" }],
+      })
+      const agent = { kind: "agent", id: "builtin:narrator" } as const
+      const hat = { kind: "hat", id: "relay-hat" } as const
+      const reads: string[] = []
+      const ports = {
+        ...host.ports,
+        targets: {
+          ...host.ports.targets,
+          read: (t: TargetRef) => (reads.push(t.id), host.ports.targets.read(t)),
+        },
+      }
+      const ctx: CallContext = { surface: "http", authority: { kind: "owner" }, ports: { writes: ports } }
+      const set = (target: TargetRef, change: PlannedChange) =>
+        run<{ receipt: MutationReceipt }>(
+          "config.apply",
+          { target, revision: snapshotHash(host.stored(target) as Schema.Json), changes: [change], summary: "Set" },
+          ctx,
+        )
+      const standings = () => {
+        reads.length = 0
+        return run<{ receipts: { standing: string }[] }>("receipts.list", { limit: 20 }, ctx).pipe(
+          Effect.map(({ receipts }) => receipts.map((r) => r.standing)),
+        )
+      }
+      yield* set(agent, { path: "/works/narrate/effort", to: "low" })
+      yield* set(agent, { path: "/works/narrate/effort", from: "low", to: "high" })
+      yield* set(hat, { path: "/name", from: "Relay", to: "Relay 1" })
+      const hashed = vi.spyOn(storage, "revisionHash")
+      try {
+        const listed = yield* standings()
+        expect(listed).toEqual(["undoable", "undoable", "conflict"])
+        expect(reads.toSorted()).toEqual([agent.id, hat.id])
+        expect(hashed).toHaveBeenCalledTimes(2)
+      } finally {
+        hashed.mockRestore()
+      }
+      yield* set(hat, { path: "/name", from: "Relay 1", to: "Relay 2" })
+      const later = yield* standings()
+      expect(later).toEqual(["undoable", "conflict", "undoable", "conflict"])
+    }),
+  )
 
   it.effect("refuses a write that carries or would replace credential material", () =>
     Effect.gen(function* () {

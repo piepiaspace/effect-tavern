@@ -361,20 +361,30 @@ export const applyWhole = (
     return changed.map((w) => w.receipt)
   })
 
-/** A receipt as a client draws it: what it changed (off the two values it keeps) and whether it can be undone now. */
-export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect.Effect<ReceiptView> =>
+/** Receipts as a client draws them: what each changed (off the two values it keeps) and whether it can be undone now.
+ *  A target several of them are of is read once, and hashed once if one of them still stands. */
+export const receiptViews = (ports: WritePorts, receipts: readonly MutationReceipt[]): Effect.Effect<ReceiptView[]> =>
   Effect.gen(function* () {
-    const [before, after, state] = yield* Effect.all([
-      ports.blob(receipt.beforeHash),
-      ports.blob(receipt.afterHash),
-      ports.targets.read({ kind: receipt.targetKind, id: receipt.targetId }),
-    ])
-    return {
-      receipt,
-      changes: diffTarget(receipt.targetKind, before, after),
-      standing: undoStanding(receipt, state?.value, before, after),
-    }
+    const targets = new Map<string, { readonly value: Schema.Json | undefined; hash?: ObjectId }>()
+    return yield* Effect.forEach(receipts, (receipt) =>
+      Effect.gen(function* () {
+        const { targetKind: kind, targetId: id } = receipt
+        const before = yield* ports.blob(receipt.beforeHash)
+        const after = yield* ports.blob(receipt.afterHash)
+        const key = `${kind}:${id}`
+        const now = targets.get(key) ?? { value: (yield* ports.targets.read({ kind, id }))?.value }
+        targets.set(key, now)
+        if (receipt.undoneAt === undefined && now.value !== undefined) now.hash ??= snapshotHash(now.value)
+        return {
+          receipt,
+          changes: diffTarget(kind, before, after),
+          standing: undoStanding(receipt, now.value, before, after, now.hash),
+        }
+      }),
+    )
   })
+export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect.Effect<ReceiptView> =>
+  Effect.map(receiptViews(ports, [receipt]), ([view]) => view)
 
 /** Whether `ctx` is the writer that left `made`: the same conversation, or outside any the same surface. */
 export const sameWriter = (made: Pick<MutationReceipt, "surface" | "conversation">, ctx: OpContext): boolean =>

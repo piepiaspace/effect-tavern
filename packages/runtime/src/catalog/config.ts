@@ -21,7 +21,7 @@ import {
 } from "./receipt.ts"
 import { diffTarget } from "./merge.ts"
 import { providerModelFacts, type ProviderFace } from "./provider-face.ts"
-import { applyWrite, plan, PlannedWrite, receiptView, undoReceipt, writePorts } from "./writes.ts"
+import { applyWrite, plan, PlannedWrite, receiptViews, undoReceipt, writePorts } from "./writes.ts"
 import { maskText, untrustedForModel } from "./untrusted.ts"
 
 const FormatSchema = Schema.Literals(["anthropic", "openai-compatible", "gemini"])
@@ -247,7 +247,7 @@ export const receiptsListOp = /* @__PURE__ */ defineOp({
         ...(target && { target }),
         limit,
       })
-      return { receipts: yield* Effect.forEach(found, (r) => receiptView(ports, r)) }
+      return { receipts: yield* receiptViews(ports, found) }
     }),
 })
 
