@@ -1,4 +1,4 @@
-import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins"
+import { defineRule, type ESTree, type SourceCode } from "vite-plus/lint/plugins"
 import { isFunction, keyName, resolveIdentifier } from "../../anti-slop-effect/shared/effect-modules.ts"
 
 // Resolve the import at the use site. A local parameter named Effect is a different binding.
@@ -64,26 +64,27 @@ export const noYieldInLoop = defineRule({
 })
 
 // A defect exception must be local and explain the violated invariant.
-const documentedException = (rules: RegExp) => defineRule({
-  create(context) {
-    return {
-      Program() {
-        for (const comment of context.sourceCode.getAllComments()) {
-          const [directive, ...reason] = comment.value.trim().split(/\s+--\s+/)
-          if (
-            /^(?:oxlint|eslint)-disable\b/.test(directive) &&
-            rules.test(directive) &&
-            (!directive.startsWith("oxlint-disable-next-line ") || !reason.join(" ").trim())
-          )
-            context.report({
-              loc: comment.loc,
-              message: "Use oxlint-disable-next-line and explain the invariant after --.",
-            })
-        }
-      },
-    }
-  },
-})
+const documentedException = (rules: RegExp) =>
+  defineRule({
+    create(context) {
+      return {
+        Program() {
+          for (const comment of context.sourceCode.getAllComments()) {
+            const [directive, ...reason] = comment.value.trim().split(/\s+--\s+/)
+            if (
+              /^(?:oxlint|eslint)-disable\b/.test(directive) &&
+              rules.test(directive) &&
+              (!directive.startsWith("oxlint-disable-next-line ") || !reason.join(" ").trim())
+            )
+              context.report({
+                loc: comment.loc,
+                message: "Use oxlint-disable-next-line and explain the invariant after --.",
+              })
+          }
+        },
+      }
+    },
+  })
 
 export const documentedDefect = documentedException(/\btavern\/no-effect-(?:or-)?die\b/)
 export const documentedIdAssertion = documentedException(/\btavern\/no-id-assertion\b/)

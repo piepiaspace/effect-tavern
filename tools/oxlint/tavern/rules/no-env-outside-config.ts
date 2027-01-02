@@ -1,12 +1,14 @@
 // CLI flags and environment variables in packages/server/src/ are read in cli/config.ts (plus explicit platform
 // boundaries listed in `allow`), never scattered across server modules.
-import { defineRule } from "@oxlint/plugins"
-import type { ESTree } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
+import type { ESTree } from "vite-plus/lint/plugins"
 
 export const noEnvOutsideConfig = defineRule({
   meta: {
     type: "problem",
-    docs: { description: "Read environment variables only in packages/server/src/cli/config.ts (or allowed boundaries)." },
+    docs: {
+      description: "Read environment variables only in packages/server/src/cli/config.ts (or allowed boundaries).",
+    },
     schema: [
       {
         type: "object",

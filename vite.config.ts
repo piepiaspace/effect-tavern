@@ -135,11 +135,11 @@ export default defineConfig({
       "packages/server/src/names.json",
       "packages/runtime/test/polish-corpus.json",
       "packages/runtime/src/catalog/docs-corpus.ts",
-      "tools/oxlint/**",
-    ], // standalone Astro docs site, generated name table, polish corpus and docs corpus, and vendored lint rules stay verbatim
+      "tools/oxlint/anti-slop-effect/**",
+    ], // standalone Astro docs site, generated name table, polish corpus and docs corpus, and vendored anti-slop lint rules stay verbatim
   },
   lint: {
-    ignorePatterns: ["**/dist/**", "site/**", "tools/oxlint/**"],
+    ignorePatterns: ["**/dist/**", "site/**", "tools/oxlint/anti-slop-effect/**"],
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
       { name: "solid", specifier: "eslint-plugin-solid" }, // the 2.0 rules: removed-api, no-single-arg-create-effect, no-accessor-as-prop …

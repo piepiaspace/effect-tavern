@@ -1,5 +1,5 @@
 // The CSS check in client/test/tokens.test.ts uses the same vocabulary for stylesheets.
-import { defineRule } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
 import { readFileSync } from "node:fs"
 
 const tokens = new Set([
