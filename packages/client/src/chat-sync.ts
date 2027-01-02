@@ -5,6 +5,7 @@ import type {
   ChatFrame,
   ChatInherited,
   ChatQuestion,
+  ChatRunView,
   ChatTimeline,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -13,6 +14,18 @@ import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { ChatRow } from "./chat-wire.ts"
 
 export type ChatSyncedFrame = Extract<ChatFrame, { kind: "synced" }>
+
+export interface Ask {
+  readonly ask: string
+  readonly runId: RunId
+  readonly question: ChatQuestion
+}
+/** The run in flight as followed here: its id once named, its turn so far, its open questions. */
+export interface Live {
+  readonly runId: RunId | null
+  readonly view: ChatRunView
+  readonly asks: readonly Ask[]
+}
 
 export interface Held {
   readonly id: StoryId
@@ -42,13 +55,7 @@ export const fromTimeline = (id: StoryId, tl: ChatTimeline): Held => ({
   ...(tl.grant && { grant: tl.grant }),
 })
 
-export const resumableLive = (
-  tl: ChatTimeline,
-): {
-  readonly runId: RunId
-  readonly view: { readonly turn: ChatTurn | null }
-  readonly asks: readonly { readonly ask: string; readonly runId: RunId; readonly question: ChatQuestion }[]
-} | null => {
+export const resumableLive = (tl: ChatTimeline): Live | null => {
   const asks = tl.resumable ?? []
   if (!asks.length) return null
   const turn = tl.nodes.find((n) => n.id === asks[0].node) ?? tl.nodes.find((n) => n.status === "suspended") ?? null

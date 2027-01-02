@@ -69,14 +69,19 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
 /** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
  *  tab on a page an empty story has not is where that story is entered (frontend/opens.ts), and the scroll it was left at comes back. The
  *  sidebar's depth (`layer`) derives directly from `focus` (the active tab's `card`). */
-const show = async (id: number, current: () => boolean): Promise<void> => {
+const show = async (id: number, current: () => boolean, signal: AbortSignal): Promise<void> => {
   const t = now().list.find((x) => x.id === id)
   if (!t) return
   seen(t.story)
   if (typeof t.chat === "number") seen(t.chat)
-  await reading.activate(t.story) // none: the slots empty, no story named
-  if (!current()) return
-  await activateChat(conversationOf(activeOf(now())), current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
+  const ownCard = t.story !== null && registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
+  const parallelCard = t.card !== null && !ownCard && (registry.get(card)?.id !== t.card || wire.onCardPage(t))
+  await Promise.all([
+    reading.activate(t.story, signal), // none: the slots empty, no story named
+    activateChat(conversationOf(t), current, signal).catch(() => {}), // a conversation gone meanwhile is the listing's to drop
+    parallelCard ? wire.fetchTabCard(t, current, signal) : Promise.resolve(),
+    t.page === "settings" ? wire.fetchSettings(signal) : Promise.resolve(),
+  ])
   if (!current()) return
   if (
     t.story !== null &&
@@ -95,25 +100,39 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
         : { page: "chat", under: [] },
     )
   const dest = activeOf(now())
-  if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
+  const needsCard =
+    dest.card !== null &&
+    (!parallelCard || dest.card !== t.card || (wire.onCardPage(dest) && !wire.onCardPage(t))) &&
+    (registry.get(card)?.id !== dest.card || wire.onCardPage(dest))
+  if (needsCard) await wire.fetchTabCard(dest, current, signal)
   if (!current()) return
-  if (dest.page === "settings") await wire.fetchSettings()
+  if (dest.page === "settings" && t.page !== "settings") await wire.fetchSettings(signal)
   else if (kindOf(dest.page) === "inspect") void ensureExternalMcp()
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }
 let last: Promise<void> = Promise.resolve()
 let navigation = 0
-/** Pages and tab switches share this queue. A later destination invalidates late view/page commits, even A → B → A. */
-export const navigate = (work: (current: () => boolean) => Promise<void>): Promise<void> => {
+let controller: AbortController | null = null
+/** Pages and tab switches share this lane: a newer destination aborts the prior one and starts immediately, even A → B → A. */
+export const navigate = (work: (current: () => boolean, signal: AbortSignal) => Promise<void>): Promise<void> => {
+  controller?.abort()
+  const ctl = new AbortController()
+  controller = ctl
   const mine = ++navigation
   const id = now().active
-  const current = () => navigation === mine && now().active === id
-  return (last = last
-    .catch(() => {})
-    .then(async () => {
-      if (current()) await work(current)
-    }))
+  const current = () => navigation === mine && now().active === id && !ctl.signal.aborted
+  const run = (async () => {
+    try {
+      if (current()) await work(current, ctl.signal)
+    } catch (e) {
+      if (!ctl.signal.aborted) throw e
+    } finally {
+      if (controller === ctl) controller = null
+    }
+  })()
+  last = run.catch(() => {})
+  return run
 }
 /** Whether no navigation has begun since this call: what waits on one (`reached`, pages.ts) asks it at the end. */
 export const unmoved = (): (() => boolean) => {
@@ -125,7 +144,7 @@ const go = (list: readonly Tab[], id: number): Promise<void> => {
   const s = now()
   const top = scroll.get()
   registry.set(tabs, { list: list.map((t) => (t.id === s.active ? { ...t, scroll: top } : t)), active: id })
-  return navigate((current) => show(id, current))
+  return navigate((current, signal) => show(id, current, signal))
 }
 /** Another tab: its page stack, its scroll, its story. The active one again does nothing here (pages.ts `pick`). */
 export const select = (id: number): Promise<void> => {
@@ -189,7 +208,7 @@ export const remove = (id: number): Promise<void> => {
     discard(only, [])
     const fresh = homeTab()
     registry.set(tabs, { list: [fresh], active: fresh.id })
-    return navigate((current) => show(fresh.id, current))
+    return navigate((current, signal) => show(fresh.id, current, signal))
   }
   const list = s.list.filter((t) => t.id !== id)
   discard(s.list[i], list)
@@ -199,7 +218,7 @@ export const remove = (id: number): Promise<void> => {
   }
   // the closed tab's scroll goes with it
   registry.set(tabs, { list, active: (s.list[i + 1] ?? s.list[i - 1]).id })
-  return navigate((current) => show(now().active, current))
+  return navigate((current, signal) => show(now().active, current, signal))
 }
 /** Deleted stories: a tab on one stays, on its card's page with no story and home under it. */
 export const forget = (ids: readonly StoryId[]): void => {
@@ -403,7 +422,7 @@ export const remembered = (): Tabs | null => {
 /** A list restored at boot: in place, and on its active tab (boot activates its story first). */
 export const load = (s: Tabs): Promise<void> => {
   registry.set(tabs, s)
-  return navigate((current) => show(s.active, current))
+  return navigate((current, signal) => show(s.active, current, signal))
 }
 /** A fresh start: the remembered tabs (if any) stay on the strip, and a home tab is active: the one among them, else
  *  a new one at the end (on a full strip the oldest goes). Nothing is read for the tabs left behind until one of them

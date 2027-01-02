@@ -15,11 +15,13 @@ import { req } from "./route.ts"
 export const externalMcp = Atom.make<readonly ExternalMcpServer[]>([]).pipe(Atom.keepAlive)
 let loaded = false
 let loading: Promise<void> | null = null
-export const fetchExternalMcp = async (): Promise<void> => {
-  const run = (loading = req("GET /external-mcp").then((rows) => {
+export const fetchExternalMcp = async (signal?: AbortSignal): Promise<void> => {
+  const run = req("GET /external-mcp", { signal }).then((rows) => {
+    if (signal?.aborted) return
     loaded = true
     registry.set(externalMcp, rows)
-  }))
+  })
+  if (!signal) loading = run
   try {
     await run
   } finally {

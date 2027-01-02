@@ -7,7 +7,10 @@ import { serialWrites } from "./asset-writes.ts"
 
 const decisionWrites = serialWrites()
 
-export const fetchDecision = async (): Promise<void> => registry.set(decision, await req("GET /decision"))
+export const fetchDecision = async (signal?: AbortSignal): Promise<void> => {
+  const value = await req("GET /decision", { signal })
+  if (!signal?.aborted) registry.set(decision, value)
+}
 
 export const putDecisionProvider = (entry: DecisionProvider): Promise<void> =>
   decisionWrites.run("decision", async () => {

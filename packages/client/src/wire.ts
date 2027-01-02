@@ -16,7 +16,7 @@ import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
-import { type Atom, make, registry } from "./atom.ts"
+import { type Atom, type Writable, make, registry } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
 import type { ActiveContextView, NoteText, StorySync, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
@@ -112,9 +112,9 @@ export const fetchNote = (node: NodeId, key: string): Promise<NoteText> =>
   )
 
 /** A story's nodes read; the returned call puts them in the log. Apart, so a story opened lands whole (reading.ts). */
-export const readNodes = async (story: StoryId | null): Promise<() => void> => {
+export const readNodes = async (story: StoryId | null, signal?: AbortSignal): Promise<() => void> => {
   const landed = stage.nodesRead()
-  const snapshot = await req("GET /nodes", { story })
+  const snapshot = await req("GET /nodes", { story, signal })
   return () => {
     registry.set(log, L.of(snapshot))
     registry.set(revision, snapshot.revision)
@@ -159,17 +159,27 @@ const cardOf = async (read: () => Promise<CardView>, story?: StoryId): Promise<(
     landed()
   }
 }
-const readCardAt = async (read: () => Promise<CardView>, current: () => boolean, story?: StoryId): Promise<void> => {
-  const land = await cardOf(read, story)
-  if (current()) land()
+const readCardAt = async (
+  read: () => Promise<CardView>,
+  current: () => boolean,
+  story?: StoryId,
+  signal?: AbortSignal,
+): Promise<void> => {
+  try {
+    const land = await cardOf(read, story)
+    if (!signal?.aborted && current()) land()
+  } catch (e) {
+    if (!signal?.aborted) throw e
+  }
 }
 /** A story's card read; the returned call puts it in the view (as `readNodes`). */
-export const readCard = (story: StoryId): Promise<() => void> => cardOf(() => req("GET /card", { story }), story)
-export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
-  readCardAt(() => req("GET /card"), current)
+export const readCard = (story: StoryId, signal?: AbortSignal): Promise<() => void> =>
+  cardOf(() => req("GET /card", { story, signal }), story)
+export const fetchCard = (current: () => boolean = () => true, signal?: AbortSignal, story?: StoryId): Promise<void> =>
+  readCardAt(() => req("GET /card", { story, signal }), current, story, signal)
 /** A card's page by id, no story needed: where an empty library lands. */
-export const fetchCardOf = (id: string, current: () => boolean = () => true): Promise<void> =>
-  readCardAt(() => req("GET /cards/:id", { params: { id } }), current)
+export const fetchCardOf = (id: string, current: () => boolean = () => true, signal?: AbortSignal): Promise<void> =>
+  readCardAt(() => req("GET /cards/:id", { params: { id }, signal }), current, undefined, signal)
 /** A node and everything under it dropped (the drop command), decided on the story as this client last read it: one
  *  the story has moved past since is refused, and the story read again. */
 export const dropNodes = async (id: NodeId): Promise<void> => {
@@ -191,10 +201,10 @@ export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.incl
  *  is in it is the one Begin opens, so the page and its tools stand on that story. `get`: a derived atom's own. */
 export const cardAlone = (t: Tab, get: <A>(a: Atom<A>) => A = registry.get): boolean =>
   onCardPage(t) && (get(stories)?.current !== t.story || get(log).nodes.size > 0)
-export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
+export const fetchTabCard = async (t: Tab, valid: () => boolean, signal?: AbortSignal): Promise<void> => {
   if (t.card === null) return
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
-  await (own && !cardAlone(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
+  await (own && !cardAlone(t) ? fetchCard(valid, signal, t.story ?? undefined) : fetchCardOf(t.card, valid, signal))
 }
 const activeTab = () => activeOf(registry.get(tabs))
 /** The open story's view read again once its head may have moved (its runs over, a branch dropped): the plan the view
@@ -235,14 +245,18 @@ export const stage = createStageSync({
     return registry.get(stories)?.current === story
   },
 })
+const load = async <A>(atom: Writable<A>, p: Promise<A>, signal?: AbortSignal): Promise<void> => {
+  const value = await p
+  if (!signal?.aborted) registry.set(atom, value)
+}
 /** The player's row on every card on the shelf, in one answer (`GET /locals`): in the app each request ends in
  *  synchronous calls to the host's SQLite on the page's own thread, and a request a card is what a cold start cannot
  *  afford (#226). The answer is the whole map: a card gone from the shelf is gone from it. */
-export const fetchLocals = async (): Promise<void> => registry.set(locals, await req("GET /locals"))
+export const fetchLocals = (signal?: AbortSignal): Promise<void> => load(locals, req("GET /locals", { signal }), signal)
 
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
-export const openStory = (id: StoryId): Promise<Listing> =>
-  req("PUT /stories/:id", { params: { id }, payload: { open: true } })
+export const openStory = (id: StoryId, signal?: AbortSignal): Promise<Listing> =>
+  req("PUT /stories/:id", { params: { id }, payload: { open: true }, signal })
 /** `choices`: what the player set on the card's page before it began (play-choices.ts), over what it starts with. */
 export const newStory = (card: CardId, choices?: StoryChoicesDraft): Promise<Listing> =>
   req("POST /stories", { payload: { card, ...(choices && { choices }) } })
@@ -308,7 +322,7 @@ export const putLocalMetadata = (cardId: CardId, edit: (row: Local) => Pick<Loca
 // The settings (/providers, /secrets, /agents, /budget, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
 // the eye and copy read one value on purpose (secretValue).
-export const fetchCards = async (): Promise<void> => registry.set(cards, await req("GET /cards"))
+export const fetchCards = (signal?: AbortSignal): Promise<void> => load(cards, req("GET /cards", { signal }), signal)
 // The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file (its text, or a .zip bundle
 // with its files: the server tells them apart by the first bytes) or from a library; both
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
@@ -377,7 +391,7 @@ export const saveUrl = (href: string): Promise<boolean> =>
 /** Downloads via browser natively, or fetches and hands to the host app (returning false if picker cancelled). */
 export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement }): Promise<boolean> | undefined =>
   host() ? (e.preventDefault(), saveUrl(e.currentTarget.href)) : undefined
-const fetchDepots = async (): Promise<void> => registry.set(depots, await req("GET /depots"))
+const fetchDepots = (signal?: AbortSignal): Promise<void> => load(depots, req("GET /depots", { signal }), signal)
 export const addDepot = async (location: string): Promise<readonly DepotRow[]> => {
   const rows = await req("POST /depots", { payload: { location } })
   registry.set(depots, rows)
@@ -388,14 +402,16 @@ export const removeDepot = async (id: string): Promise<void> =>
 export const viewDepot = (id: string): Promise<DepotView> => req("GET /depots/:id", { params: { id } })
 export const pullCard = (depot: string, entry: CardId, replace = false): Promise<ShelfCard> =>
   shelved(req("POST /depots/:id/pull", { params: { id: depot }, payload: { entry, replace } }))
-export const fetchNames = async (): Promise<void> => registry.set(nameTable, await req("GET /models/names"))
+export const fetchNames = (signal?: AbortSignal): Promise<void> =>
+  load(nameTable, req("GET /models/names", { signal }), signal)
 /** Asks models.dev for the table now; rejects when the host cannot reach it. */
 export const pullNames = async () => {
   const next = await req("POST /models/names")
   registry.set(nameTable, next)
   return next
 }
-export const fetchProviders = async (): Promise<void> => registry.set(providers, await req("GET /providers"))
+export const fetchProviders = (signal?: AbortSignal): Promise<void> =>
+  load(providers, req("GET /providers", { signal }), signal)
 let providerWrite = Promise.resolve()
 const writeProvider = (run: () => Provider | undefined): Promise<void> =>
   (providerWrite = providerWrite
@@ -429,7 +445,7 @@ export type { ListedModel as Listed } from "@effect-tavern/provider/src/provider
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
 export const testProvider = (id: ProviderId, model?: ModelId): Promise<Probe[]> =>
   req("POST /providers/:id/test", { params: { id }, payload: model === undefined ? {} : { model } })
-const fetchSecrets = async (): Promise<void> => registry.set(secrets, await req("GET /secrets"))
+const fetchSecrets = (signal?: AbortSignal): Promise<void> => load(secrets, req("GET /secrets", { signal }), signal)
 export const addSecret = async (s: { name: string; type?: SecretView["type"]; value: string }): Promise<SecretView> => {
   const made = await req("POST /secrets", { payload: s })
   await fetchSecrets()
@@ -454,12 +470,12 @@ export const deleteSecret = async (id: string): Promise<void> => {
 }
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
   registry.set(defaultProxy, await req("PUT /network/proxy", { payload: value }))
-export const fetchAgents = async (): Promise<void> => registry.set(agents, await req("GET /agents"))
-const fetchBudget = async (): Promise<void> => registry.set(budget, await req("GET /budget"))
+export const fetchAgents = (signal?: AbortSignal): Promise<void> => load(agents, req("GET /agents", { signal }), signal)
+const fetchBudget = (signal?: AbortSignal): Promise<void> => load(budget, req("GET /budget", { signal }), signal)
 /** The roles after a write that may change what a story runs on: its view is read again (stage-sync.ts), plan and all. */
 export const rerun = async (list: Promise<readonly ResolvedAgent[]>): Promise<void> =>
   registry.set(agents, await stage.wrote(list))
-export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
+export const fetchHats = (signal?: AbortSignal): Promise<void> => load(hats, req("GET /hats", { signal }), signal)
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () =>
     registry.set(
@@ -479,7 +495,7 @@ export const deleteHat = (id: string): Promise<void> =>
       (list) => (registry.set(hats, list), Promise.all([fetchAgents(), fetchStories()])),
     ),
   )
-export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
+export const fetchPacks = (signal?: AbortSignal): Promise<void> => load(packs, req("GET /packs", { signal }), signal)
 export const pendingPackWrite = () => pendingAssetWrite("pack")
 export const transferPackItems = (
   body: RoutePayload<"POST /pack-transfers">,
@@ -535,22 +551,28 @@ export const undoReceipt = async (id: string) => {
 
 /** What the settings page reads when it opens (pages.ts): every list it draws, the cards and the model names its
  *  menus name things by. */
-export const fetchSettings = (): Promise<unknown> =>
-  Promise.all([
-    fetchProviders(),
-    fetchSecrets(),
-    fetchAgents(),
-    fetchBudget(),
-    fetchDecision(),
-    req("GET /network/proxy").then((value) => registry.set(defaultProxy, value)),
-    fetchHats(),
-    fetchPacks(),
-    fetchCards(),
-    fetchLocals(),
-    fetchDepots(),
-    fetchExternalMcp(),
-    registry.get(nameTable).version ? undefined : fetchNames(),
-  ])
+export const fetchSettings = async (signal?: AbortSignal): Promise<unknown> => {
+  try {
+    return await Promise.all([
+      fetchProviders(signal),
+      fetchSecrets(signal),
+      fetchAgents(signal),
+      fetchBudget(signal),
+      fetchDecision(signal),
+      load(defaultProxy, req("GET /network/proxy", { signal }), signal),
+      fetchHats(signal),
+      fetchPacks(signal),
+      fetchCards(signal),
+      fetchLocals(signal),
+      fetchDepots(signal),
+      fetchExternalMcp(signal),
+      registry.get(nameTable).version ? undefined : fetchNames(signal),
+    ])
+  } catch (e) {
+    if (signal?.aborted) return
+    throw e
+  }
+}
 
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: WireCommand, ends?: Ends): (() => void) =>

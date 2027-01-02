@@ -1,6 +1,7 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { draft, log } from "../src/turn-state.ts"
+import { opening } from "../src/turn.ts"
 import { settle } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import { registry } from "../src/atom.ts"
@@ -9,6 +10,7 @@ import {
   cancelRevise,
   emptyDraft,
   composition,
+  queued,
   revise,
   revising,
   takeOff,
@@ -82,8 +84,9 @@ test("eight records at most: 1..8 left with a line each, then 9 leaves too and 1
 })
 
 test("a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20", async () => {
-  // a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20: each waits
-  // for the one before, 20's line is never recorded over with the emptied boxes, and 22's read never sees it
+  // a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20: each
+  // supersedes the one before so only the winning activation attaches, 20's line is never recorded over with the
+  // emptied boxes, and 22's read never sees it
   await reading.activate(StoryId.make(20))
   updateComposition(line("mine"))
   await reading.activate(StoryId.make(21))
@@ -95,7 +98,7 @@ test("a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 
   ])
   assert.deepEqual(
     [registry.get(composition), seen.slice(-3), nodes - n, attached - a],
-    [line("mine"), ["mine", "", "mine"], 3, 3],
+    [line("mine"), ["mine", "", "mine"], 3, 1],
   )
   // a deleted story: no record, and its id named again (a pre-autoincrement library) is read afresh
   updateComposition(line("dead"))
@@ -165,14 +168,17 @@ test("Ownership starts before loading succeeds: retries and leaving a failed loa
   }
 })
 
-test("A failed read cannot release the queue while the other read is still in flight", async () => {
+test("A superseding activation aborts the prior in-flight read immediately without waiting or committing stale state", async () => {
   let release!: () => void
   let entered!: () => void
+  const signals: AbortSignal[] = []
+  let staleCardCommitted = false
   const started = new Promise<void>((resolve) => {
     entered = resolve
   })
   const partial = createReading({
-    openStory: async (id) => {
+    openStory: async (id, signal) => {
+      if (signal) signals.push(signal)
       order.push(`open ${id}`)
       return { current: id, stories: [] }
     },
@@ -187,21 +193,89 @@ test("A failed read cannot release the queue while the other read is still in fl
           release = resolve
         })
         order.push("old card finished")
+        return () => {
+          staleCardCommitted = true
+        }
       }
       return () => {}
     },
     attach: () => {},
     abandon: () => {},
   })
-  const failed = assert.rejects(partial.activate(StoryId.make(201)), /offline/)
+  const superseded = partial.activate(StoryId.make(201))
   await started
-  const next = partial.activate(StoryId.make(202))
-  await Promise.resolve()
-  assert.deepEqual(order, ["open 201"])
   first = false
+  const next = partial.activate(StoryId.make(202))
+  assert.equal(signals[0]?.aborted, true, "prior activation signal must abort immediately")
+  assert.deepEqual(order, ["open 201", "open 202"], "next activation must start without waiting for superseded read")
+  await next
   release()
-  await Promise.all([failed, next])
-  assert.deepEqual(order, ["open 201", "old card finished", "open 202"])
+  await superseded
+  assert.equal(staleCardCommitted, false, "superseded activation must never commit stale card state")
+  assert.deepEqual(order, ["open 201", "open 202", "old card finished"])
+})
+
+test("superseded activation does not clear opening for a newer activation and preserves drafts and queued turns", async () => {
+  const open201 = Promise.withResolvers<void>()
+  const open202 = Promise.withResolvers<void>()
+  const open203 = Promise.withResolvers<void>()
+  const waits = new Map<number, Promise<void>>([
+    [401, open201.promise],
+    [402, open202.promise],
+    [403, open203.promise],
+  ])
+  const signals = new Map<number, AbortSignal>()
+  const r = createReading({
+    openStory: async (id, signal) => {
+      if (signal) signals.set(id, signal)
+      await waits.get(id)
+      return { current: id, stories: [] }
+    },
+    readNodes: async (id) => {
+      await waits.get(id)
+      return () => registry.set(log, L.of({ nodes: [timelineNode(id, null, "prose", `story ${id}`)], head: id as any }))
+    },
+    readCard: async (id) => {
+      await waits.get(id)
+      return () => registry.set(card, makeCardView({ id: CardId.make(`card-${id}`) }))
+    },
+    attach: () => {},
+    abandon: () => {},
+  })
+
+  // Load 401 with an unsent draft and queued turn
+  open201.resolve()
+  await r.activate(StoryId.make(401))
+  updateComposition(line("unsent-401"))
+  registry.set(queued, { line: line("queued-401"), parked: false })
+
+  // Start switching to 402 (pending), then supersede with 403 while 402 is still in flight
+  const p402 = r.activate(StoryId.make(402))
+  assert.equal(registry.get(opening), true)
+  const p403 = r.activate(StoryId.make(403))
+  assert.equal(signals.get(402)?.aborted, true)
+  assert.equal(signals.get(403)?.aborted, false)
+  assert.equal(registry.get(opening), true)
+
+  // Let superseded 402 settle while 403 is still in flight: opening must remain true and 402 must not commit
+  open202.resolve()
+  await p402
+  assert.equal(registry.get(opening), true, "superseded activation must not clear opening for newer activation")
+  assert.notEqual(registry.get(stories)?.current, 402)
+  assert.notEqual(registry.get(card)?.id, "card-402")
+
+  // Now let 403 settle: opening becomes false and 403 commits
+  open203.resolve()
+  await p403
+  assert.equal(registry.get(opening), false)
+  assert.equal(registry.get(stories)?.current, 403)
+  assert.equal(registry.get(card)?.id, "card-403")
+
+  // Switch back to 401: both unsent draft and parked queued turn survived the aborted mid-read switch
+  await r.activate(StoryId.make(401))
+  assert.equal(registry.get(composition).text, "unsent-401")
+  assert.deepEqual(registry.get(queued), { line: line("queued-401"), parked: true })
+  r.deactivate()
 })
 
 test("revising survives story switch and cancels gracefully if the revised node was deleted", async () => {

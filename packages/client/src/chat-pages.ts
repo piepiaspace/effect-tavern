@@ -23,9 +23,9 @@ const tab = () => activeOf(registry.get(tabs))
 /** The tab onto a conversation (or a draft), the reading slots emptied under it and the conversation on the stage. */
 export const onChat = (to: Exclude<Tab["chat"], null>, patch: Pick<Tab, "beside"> = {}): Promise<void> => {
   edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined, ...patch })
-  return navigate(async (valid) => {
-    await reading.activate(null)
-    if (valid()) await chat.activate(to, valid)
+  return navigate(async (valid, signal) => {
+    await reading.activate(null, signal)
+    if (valid()) await chat.activate(to, valid, signal)
   })
 }
 
@@ -72,7 +72,7 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
     void fetchChats().catch(() => {})
     return opened(from, id)
   })
-  return beside ? Promise.resolve() : navigate(() => reading.activate(null))
+  return beside ? Promise.resolve() : navigate((_, signal) => reading.activate(null, signal))
 }
 
 /** The tab has a conversation to stand beside the workshop: the one put there, whatever its mode, else the tab's own
@@ -95,7 +95,7 @@ export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
   const on = conversationOf(tab())
   forgetChats(deleted)
   if (typeof on === "number" && deleted.includes(on))
-    await navigate((valid) => chat.activate(conversationOf(tab()), valid))
+    await navigate((valid, signal) => chat.activate(conversationOf(tab()), valid, signal))
 }
 
 const openBound = async (id: StoryId): Promise<void> => {

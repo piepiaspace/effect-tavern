@@ -660,3 +660,320 @@ test("first send survives a tab switch and never takes over the new tab", async 
     globalThis.fetch = serve
   }
 })
+
+test("switching tabs dispatches story, chat, card, and settings fetches concurrently before awaiting completion", async () => {
+  const serve = globalThis.fetch
+  const savedReading = { ...reading }
+  const chatId = StoryId.make(91)
+  const storyGate = Promise.withResolvers<void>()
+  const chatGate = Promise.withResolvers<void>()
+  const cardGate = Promise.withResolvers<void>()
+  const settingsGate = Promise.withResolvers<void>()
+  const started = new Set<string>()
+  Object.assign(
+    reading,
+    createReading({
+      openStory: async (id) => {
+        started.add(`story:${id}`)
+        await storyGate.promise
+        return { current: id, stories: rows }
+      },
+      readNodes: async () => () =>
+        registry.set(log, L.of({ nodes: [{ id: 0, parent: null }] as any, head: NodeId.make(0) })),
+      readCard: async (id) => () => registry.set(card, { id: cardOf(id) } as CardView),
+      attach: () => {},
+      abandon: settle,
+    }),
+  )
+  globalThis.fetch = (async (url: string) => {
+    const path = String(url)
+    if (path === `/api/chats/${chatId}`) {
+      started.add("chat")
+      await chatGate.promise
+      return Response.json({
+        chat: { id: chatId, title: "", busy: false, turns: 0, updated: 0, settings: {} },
+        nodes: [],
+        head: null,
+        next: 1,
+        revision: null,
+        settings: {},
+        inherited: null,
+      })
+    }
+    if (path === "/api/cards/b") {
+      started.add("card")
+      await cardGate.promise
+      return Response.json({ id: "b" })
+    }
+    if (path === "/api/providers") {
+      started.add("settings")
+      await settingsGate.promise
+      return Response.json([])
+    }
+    if (path === "/api/models/names") return Response.json({ version: 1, names: {} })
+    if (path === "/api/locals" || path === "/api/budget" || path === "/api/decision") return Response.json({})
+    if (path === "/api/network/proxy") return Response.json(null)
+    if (path.startsWith("/api/")) return Response.json([])
+    return serve(url)
+  }) as typeof fetch
+  try {
+    // Tab 1: home; Tab 2: story 1 (card "a") browsing card "b" in workshop with companion chat 91 and settings overlay
+    registry.set(stories, { current: null, stories: rows })
+    registry.set(card, null)
+    const tab1 = { id: 901, story: null, card: null, chat: null, page: "home" as const, under: [] }
+    const tab2 = {
+      id: 902,
+      story: StoryId.make(1),
+      card: CardId.make("b"),
+      chat: null,
+      beside: chatId,
+      page: "settings" as const,
+      under: ["manuscript" as const],
+      scroll: 240,
+    }
+    registry.set(tabs, { list: [tab1, tab2], active: tab1.id })
+    const scrollBefore = restored.length
+    const switching = select(tab2.id)
+    // Wait a few microtasks so all concurrent fetches are initiated, without resolving ANY gate
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    assert.deepEqual(
+      ["story:1", "chat", "card", "settings"].filter((k) => started.has(k)),
+      ["story:1", "chat", "card", "settings"],
+      "story, chat, card, and settings requests must all be dispatched concurrently before any resolves",
+    )
+    assert.equal(restored.length, scrollBefore, "scroll must not restore before concurrent fetches finish")
+    storyGate.resolve()
+    chatGate.resolve()
+    cardGate.resolve()
+    settingsGate.resolve()
+    await switching
+    assert.equal(restored.at(-1), 240)
+    assert.equal(registry.get(stories)?.current, 1)
+    assert.equal(registry.get(held)?.id, chatId)
+    assert.equal(registry.get(card)?.id, "b")
+  } finally {
+    Object.assign(reading, savedReading)
+    globalThis.fetch = serve
+  }
+})
+
+test("rapid A -> B -> C tab switches abort B immediately, start C without waiting, and never apply stale B state", async () => {
+  const serve = globalThis.fetch
+  const savedReading = { ...reading }
+  const chatB = StoryId.make(92)
+  const chatC = StoryId.make(93)
+  const signalsB: AbortSignal[] = []
+  const startedC = new Set<string>()
+  const staleBGate = Promise.withResolvers<void>()
+  Object.assign(
+    reading,
+    createReading({
+      openStory: async (id, signal) => {
+        if (id === 2) {
+          if (signal) signalsB.push(signal)
+          await staleBGate.promise
+          return { current: id, stories: rows }
+        }
+        startedC.add(`story:${id}`)
+        return { current: id, stories: rows }
+      },
+      readNodes: async (id, signal) => {
+        if (id === 2) {
+          if (signal) signalsB.push(signal)
+          await staleBGate.promise
+        }
+        return () =>
+          registry.set(log, L.of({ nodes: [{ id: Number(id), parent: null }] as any, head: NodeId.make(Number(id)) }))
+      },
+      readCard: async (id, signal) => {
+        if (id === 2) {
+          if (signal) signalsB.push(signal)
+          await staleBGate.promise
+        }
+        return () => registry.set(card, { id: cardOf(id) } as CardView)
+      },
+      attach: () => {},
+      abandon: settle,
+    }),
+  )
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const path = String(url)
+    const signal = init?.signal
+    if (path === `/api/chats/${chatB}` || path === "/api/cards/c" || path === "/api/providers") {
+      if (signal) signalsB.push(signal)
+      return new Promise<Response>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException("Aborted", "AbortError"))
+        if (signal?.aborted) return onAbort()
+        signal?.addEventListener("abort", onAbort, { once: true })
+        void staleBGate.promise.then(() => resolve(Response.json({ id: "stale" })))
+      })
+    }
+    if (path === `/api/chats/${chatC}`) {
+      startedC.add("chatC")
+      return Response.json({
+        chat: { id: chatC, title: "", busy: false, turns: 0, updated: 0, settings: {} },
+        nodes: [],
+        head: null,
+        next: 1,
+        revision: null,
+        settings: {},
+        inherited: null,
+      })
+    }
+    if (path === "/api/cards/a") {
+      startedC.add("cardA")
+      return Response.json({ id: "a" })
+    }
+    if (path === "/api/models/names") return Response.json({ version: 1, names: {} })
+    if (path === "/api/locals" || path === "/api/budget" || path === "/api/decision") return Response.json({})
+    if (path === "/api/network/proxy") return Response.json(null)
+    if (path.startsWith("/api/")) return Response.json([])
+    return serve(url)
+  }) as typeof fetch
+  try {
+    registry.set(stories, { current: null, stories: rows })
+    registry.set(failure, null)
+    const tabA = { id: 911, story: null, card: null, chat: null, page: "home" as const, under: [], scroll: 10 }
+    const tabB = {
+      id: 912,
+      story: StoryId.make(2),
+      card: CardId.make("c"),
+      chat: null,
+      beside: chatB,
+      page: "settings" as const,
+      under: ["manuscript" as const],
+      scroll: 555,
+    }
+    const tabC = {
+      id: 913,
+      story: StoryId.make(1),
+      card: CardId.make("a"),
+      chat: null,
+      beside: chatC,
+      page: "manuscript" as const,
+      under: [],
+      scroll: 777,
+    }
+    registry.set(tabs, { list: [tabA, tabB, tabC], active: tabA.id })
+    const scrollStart = restored.length
+
+    // Start switching to B (all B fetches hang on staleBGate)
+    const switchB = select(tabB.id)
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    assert.ok(signalsB.length >= 4, `expected B signals to be captured, got ${signalsB.length}`)
+    assert.ok(signalsB.every((s) => !s.aborted))
+
+    // Immediately switch to C without releasing staleBGate
+    const switchC = select(tabC.id)
+    assert.ok(
+      signalsB.every((s) => s.aborted),
+      "all of Tab B's AbortSignals must be aborted immediately upon selecting Tab C",
+    )
+    await switchC
+    assert.deepEqual([...startedC].sort(), ["chatC", "story:1"], "Tab C must start and complete without waiting for B")
+    assert.equal(registry.get(stories)?.current, 1)
+    assert.equal(registry.get(log).head, 1)
+    assert.equal(registry.get(card)?.id, "a")
+    assert.equal(registry.get(held)?.id, chatC)
+    assert.equal(registry.get(failure), null, "aborted Tab B chat request must not set failure atom")
+    assert.deepEqual(restored.slice(scrollStart), [777], "only Tab C's scroll should be restored")
+
+    // Now release staleBGate so B's reading promises finally resolve: stale state must never overwrite C
+    staleBGate.resolve()
+    await switchB
+    assert.equal(registry.get(stories)?.current, 1)
+    assert.equal(registry.get(log).head, 1)
+    assert.equal(registry.get(card)?.id, "a")
+    assert.equal(registry.get(held)?.id, chatC)
+    assert.equal(registry.get(failure), null)
+    assert.deepEqual(restored.slice(scrollStart), [777])
+  } finally {
+    Object.assign(reading, savedReading)
+    globalThis.fetch = serve
+  }
+})
+
+test("empty-story redirect fetches card before restoring scroll and own-card page inspects fresh log.nodes.size", async () => {
+  const serve = globalThis.fetch
+  const savedReading = { ...reading }
+  const events: string[] = []
+  let emptyNodes = true
+  Object.assign(
+    reading,
+    createReading({
+      openStory: async (id) => ({ current: id, stories: rows }),
+      readNodes: async () => () =>
+        registry.set(
+          log,
+          emptyNodes
+            ? L.of({ nodes: [], head: null })
+            : L.of({ nodes: [{ id: 1, parent: null }] as any, head: NodeId.make(1) }),
+        ),
+      readCard: async (id) => () =>
+        registry.set(card, {
+          id: cardOf(id),
+          greetings: [{ name: "g", text: "hi" }],
+          views: [],
+        } as unknown as CardView),
+      attach: () => {},
+      abandon: settle,
+    }),
+  )
+  const cardGate = Promise.withResolvers<void>()
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const path = String(url)
+    if (path === "/api/card") {
+      events.push(`fetchCard:${new Headers(init?.headers).get("x-tavern-story")}`)
+      await cardGate.promise
+      return Response.json({ id: "a", greetings: [{ name: "g", text: "hi" }], views: [] })
+    }
+    if (path === "/api/cards/a") {
+      events.push("fetchCardOf:a")
+      return Response.json({ id: "a", greetings: [{ name: "g", text: "hi" }], views: [] })
+    }
+    return serve(url)
+  }) as typeof fetch
+  try {
+    registry.set(stories, { current: null, stories: rows })
+    const tabHome = { id: 921, story: null, card: null, chat: null, page: "home" as const, under: [] }
+    const tabEmpty = {
+      id: 922,
+      story: StoryId.make(1),
+      card: CardId.make("a"),
+      chat: null,
+      page: "reader" as const,
+      under: [],
+      scroll: 333,
+    }
+    const tabOwnCard = {
+      id: 923,
+      story: StoryId.make(3),
+      card: CardId.make("a"),
+      chat: null,
+      page: "card" as const,
+      under: [],
+      scroll: 444,
+    }
+    registry.set(tabs, { list: [tabHome, tabEmpty, tabOwnCard], active: tabHome.id })
+    const scrollStart = restored.length
+
+    // Empty story on reader redirects to "card" and must await fetchTabCard before restoring scroll
+    const p1 = select(tabEmpty.id)
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    assert.equal(activeOf(registry.get(tabs)).page, "card")
+    assert.deepEqual(events, ["fetchCard:1"])
+    assert.equal(restored.length, scrollStart, "scroll must wait for post-redirect fetchTabCard")
+    cardGate.resolve()
+    await p1
+    assert.deepEqual(restored.slice(scrollStart), [333])
+
+    // Non-empty story on its own card page evaluates cardAlone against fresh log.nodes.size (> 0 => fetchCardOf)
+    emptyNodes = false
+    await select(tabOwnCard.id)
+    assert.deepEqual(events, ["fetchCard:1", "fetchCardOf:a"])
+    assert.deepEqual(restored.slice(scrollStart), [333, 444])
+  } finally {
+    Object.assign(reading, savedReading)
+    globalThis.fetch = serve
+  }
+})

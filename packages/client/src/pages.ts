@@ -162,14 +162,14 @@ const current = () => {
 /** On the story as if just opened, in the active tab: its reader, or its card's page while it has an opening to pick
  *  (frontend/opens.ts); nothing to go back to. The sidebar follows `focus` onto the card's
  *  workspace. No story at all (an empty library) is the first card's page over home. */
-const arrive = async (valid: () => boolean): Promise<void> => {
+const arrive = async (valid: () => boolean, signal?: AbortSignal): Promise<void> => {
   const cur = current()
-  if (!cur && !registry.get(cards).length) await wire.fetchCards()
+  if (!cur && !registry.get(cards).length) await wire.fetchCards(signal)
   if (!valid()) return
   const id = cur?.card ?? registry.get(cards)[0]?.id ?? null
   const at: Page = cur ? entryOf() : id === null ? "home" : "card"
   edit({ story: cur?.id ?? null, card: id, chat: null, page: at, under: cur || id === null ? [] : ["home"] })
-  if (at === "card") await wire.fetchTabCard(tab(), valid)
+  if (at === "card") await wire.fetchTabCard(tab(), valid, signal)
 }
 /** Back to the reader from any page: what covered it is dropped, and the card view is the tab's story's again (a card
  *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader, nor has
@@ -184,9 +184,10 @@ export const toReader = (): void => {
   const browsed = (p: Tab["under"][number]) => p === "card" || p === "manuscript"
   const fromCard = browsed(t.page) || t.under.some(browsed)
   edit({ page: "reader", under: [], card: cur.card })
-  void navigate(async (valid) => {
-    await reading.activate(t.story)
-    if (valid() && (fromCard || registry.get(card)?.id !== cur.card)) await wire.fetchCard(valid)
+  void navigate(async (valid, signal) => {
+    await reading.activate(t.story, signal)
+    if (valid() && (fromCard || registry.get(card)?.id !== cur.card))
+      await wire.fetchCard(valid, signal, t.story ?? undefined)
   })
 }
 /** The tab on a card by id, `page` over whatever it was on: the tab keeps its story (Escape takes it back), the
@@ -200,10 +201,10 @@ const onCard = (
 ): Promise<void> => {
   if (tab().card !== id) edit({ card: id })
   const target = tab()
-  return navigate(async (valid) => {
-    await reading.activate(target.story)
+  return navigate(async (valid, signal) => {
+    await reading.activate(target.story, signal)
     if (valid() && (registry.get(card)?.id !== id || reread()))
-      await wire.fetchTabCard({ ...target, page: "card" }, valid)
+      await wire.fetchTabCard({ ...target, page: "card" }, valid, signal)
     if (valid() && tab() === target) {
       if (workshop) aimWorkshop({ id, ...workshop })
       open(page)
@@ -248,9 +249,9 @@ export const openPreviewEditor = (id: CardId, workshopTab: WorkshopTab = "card",
     openSource("manuscript")
     return Promise.resolve()
   }
-  return navigate(async (valid) => {
+  return navigate(async (valid, signal) => {
     const current = () => valid() && tab() === origin
-    await wire.fetchCardOf(id, current)
+    await wire.fetchCardOf(id, current, signal)
     if (current()) {
       workshopTarget = { id, tab: workshopTab, itemId }
       edit({
@@ -273,7 +274,7 @@ export const pick = (id: number): void => {
 export const toHome = async (): Promise<void> => {
   returnFocus.delete(tab().id)
   edit({ story: null, card: null, chat: null, page: "home", under: [], scroll: undefined })
-  await navigate(() => reading.activate(null))
+  await navigate((_, signal) => reading.activate(null, signal))
 }
 /** A card picked on the shelf: its workspace, and the stage on its latest story (the open one when it is this card's,
  *  else the newest), or on its page when it has none. */
@@ -320,10 +321,10 @@ export const boot = async (): Promise<void> => {
 }
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>
-  navigate(async (valid) => {
+  navigate(async (valid, signal) => {
     acceptListing(listing)
-    await reading.activate(listing.current)
-    if (valid()) await arrive(valid)
+    await reading.activate(listing.current, signal)
+    if (valid()) await arrive(valid, signal)
   })
 /** A delete answered: nothing lands. A tab on a deleted story stays, on its card's page with no story (home under
  *  it); when that is the active tab, the slots empty under it. Every other tab, the active one included, stays where
@@ -333,29 +334,30 @@ export const onDelete = async (listing: Listing, deleted: readonly StoryId[]): P
   reading.drop(deleted) // no record of a dead story; its id named again is read afresh
   forget(deleted)
   registry.set(stories, { ...listing, current: tab().story }) // the server's pick is not the tab's
-  if (was !== null && deleted.includes(was)) await navigate(() => reading.activate(null))
+  if (was !== null && deleted.includes(was)) await navigate((_, signal) => reading.activate(null, signal))
 }
 export const openStory = (id: StoryId): Promise<void> =>
-  navigate(async (valid) => {
-    await reading.activate(id) // its own PUT answers the listing
-    if (valid()) await arrive(valid)
+  navigate(async (valid, signal) => {
+    await reading.activate(id, signal) // its own PUT answers the listing
+    if (valid()) await arrive(valid, signal)
   })
 /** Bring the reading slots back in line with the current tab after a source jump or its cancellation. */
-const restoreReading = async (valid: () => boolean): Promise<void> => {
+const restoreReading = async (valid: () => boolean, signal?: AbortSignal): Promise<void> => {
   const dest = tab()
-  await reading.activate(dest.story)
-  if (valid() && (registry.get(card)?.id !== dest.card || wire.onCardPage(dest))) await wire.fetchTabCard(dest, valid)
+  await reading.activate(dest.story, signal)
+  if (valid() && (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)))
+    await wire.fetchTabCard(dest, valid, signal)
 }
 
 /** Open a story source over its preview, retaining the original tab's story and card in the return stack. */
 export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: NodeId }): Promise<void> => {
   const origin = tab()
   if (origin.story === id) return openSource(page)
-  await navigate(async (valid) => {
-    await reading.activate(id)
+  await navigate(async (valid, signal) => {
+    await reading.activate(id, signal)
     if (!valid()) return
     const dest = current()
-    if (tab() !== origin || dest?.id !== id) return restoreReading(valid)
+    if (tab() !== origin || dest?.id !== id) return restoreReading(valid, signal)
     const nextPage = typeof page === "object" && !registry.get(log).nodes.has(page.inspect) ? "timeline" : page
     edit({
       story: id,
@@ -371,7 +373,7 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
  *  `begin` moves it once. Null when the player left meanwhile: the caller must not greet the story they are on now. */
 const newStory = async (card: CardId): Promise<StoryId | null> => {
   const made: { id: StoryId | null } = { id: null }
-  await navigate(async (valid) => {
+  await navigate(async (valid, signal) => {
     const listing = await wire.newStory(card, draftOf(card))
     dropDraft(card)
     if (!valid()) {
@@ -379,7 +381,7 @@ const newStory = async (card: CardId): Promise<StoryId | null> => {
       return
     }
     acceptListing(listing)
-    await reading.activate(listing.current)
+    await reading.activate(listing.current, signal)
     if (!valid()) return
     edit({ story: listing.current, card, chat: null, under: [] })
     made.id = listing.current

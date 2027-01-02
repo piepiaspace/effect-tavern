@@ -6,12 +6,10 @@ import type {
   ChatFailure,
   ChatFrame,
   ChatLiveTurn,
-  ChatQuestion,
   ChatAnswer,
-  ChatRunView,
   ChatWireCommand,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import type { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import * as Atom from "./atom.ts"
 import { registry, sameItems } from "./atom.ts"
@@ -26,8 +24,10 @@ import {
   fromTimeline,
   resumableLive,
   upsertChatRowIn,
+  type Ask,
   type ChatSyncTracker,
   type Held,
+  type Live,
 } from "./chat-sync.ts"
 import { refreshChange } from "./wire.ts"
 import { notify } from "./toast.ts"
@@ -38,17 +38,7 @@ import { newId } from "./id.ts"
 import { activeOf, clearHomeDraft, draftKeyOf, returnDraft, tabs } from "./tab-state.ts"
 import { flushDesk } from "./workshop-desk.ts"
 
-export interface Ask {
-  readonly ask: string
-  readonly runId: RunId
-  readonly question: ChatQuestion
-}
-/** The run in flight as followed here: its id once named, its turn so far, its open questions. */
-export interface Live {
-  readonly runId: RunId | null
-  readonly view: ChatRunView
-  readonly asks: readonly Ask[]
-}
+export type { Ask, Live }
 
 export const held = Atom.make<Held | null>(null).pipe(Atom.keepAlive)
 const liveRaw = Atom.make<Live | null>(null).pipe(Atom.keepAlive)
@@ -367,7 +357,12 @@ export const reread = async (id: StoryId, gen = generation): Promise<void> => {
 // ───────── The stage's conversation ─────────
 
 /** Opens a draft or reads a conversation, attaching when a run may still be active. */
-export const activate = async (to: StoryId | "draft" | null, valid: () => boolean = () => true): Promise<void> => {
+export const activate = async (
+  to: StoryId | "draft" | null,
+  valid: () => boolean = () => true,
+  signal?: AbortSignal,
+): Promise<void> => {
+  if (signal?.aborted) return
   const was = registry.get(held)
   if (to !== "draft" && to !== null && was?.id === to) return
   if (was) parkNext(was.id)
@@ -387,11 +382,17 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
     return
   }
   if (to === null) return
-  const tl = await wire.readChat(to).catch((e) => {
-    if (mine(gen) && valid()) registry.set(failure, failureOf(e))
+  const ctl = new AbortController()
+  reading = ctl
+  const onAbort = () => ctl.abort()
+  signal?.addEventListener("abort", onAbort, { once: true })
+  const tl = await wire.readChat(to, ctl.signal).catch((e) => {
+    if (!ctl.signal.aborted && mine(gen) && valid()) registry.set(failure, failureOf(e))
     return null
   })
-  if (!tl || !mine(gen) || !valid()) return
+  signal?.removeEventListener("abort", onAbort)
+  if (reading === ctl) reading = null
+  if (!tl || ctl.signal.aborted || !mine(gen) || !valid()) return
   registry.set(held, fromTimeline(to, tl))
   checkRevision()
   busy(to, tl.chat.busy)

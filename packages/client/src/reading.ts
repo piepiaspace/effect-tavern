@@ -39,9 +39,9 @@ import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
 
 export interface Deps {
-  openStory: (id: StoryId) => Promise<Listing> // the blank PUT: the server checks the id and answers the listing on it
-  readNodes: (id: StoryId) => Promise<() => void> // the read; the call it returns lands it
-  readCard: (id: StoryId) => Promise<() => void>
+  openStory: (id: StoryId, signal?: AbortSignal) => Promise<Listing> // the blank PUT: the server checks the id and answers the listing on it
+  readNodes: (id: StoryId, signal?: AbortSignal) => Promise<() => void> // the read; the call it returns lands it
+  readCard: (id: StoryId, signal?: AbortSignal) => Promise<() => void>
   attach: () => void
   abandon: () => void
 }
@@ -62,6 +62,8 @@ export const createReading = (d: Deps) => {
   let active: StoryId | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
   let sent: InFlight | null = null // the record's, from its story's activation until its reads land
   let loaded = false // draft ownership begins before the reads; only a completed activation can be skipped
+  let controller: AbortController | null = null
+  let generation = 0
   const inSlots = (): Unsent => {
     const next = registry.get(queued)
     return {
@@ -70,8 +72,7 @@ export const createReading = (d: Deps) => {
       queued: next && { ...next, parked: true },
     }
   }
-  /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
-  const deactivate = (): void => {
+  const clearSlots = (): void => {
     if (active != null) {
       records.delete(active)
       const d = registry.get(draft)
@@ -91,11 +92,34 @@ export const createReading = (d: Deps) => {
     registry.set(queued, null)
     registry.set(editing, null)
   }
-  const run = async (id: StoryId | null): Promise<void> => {
+  /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
+  const deactivate = (): void => {
+    generation++
+    controller?.abort()
+    controller = null
+    registry.set(opening, false)
+    clearSlots()
+  }
+  /** A story into the slots, superseding and aborting any activation still in flight; the same loaded story does
+   *  nothing. Null is no story (a tab on a card's page, an empty library): the slots empty, the log empty, and the
+   *  listing names no story, so every request after is the install's. Which card the view shows is the caller's
+   *  (tabs.ts, pages.ts). */
+  const activate = async (id: StoryId | null, externalSignal?: AbortSignal): Promise<void> => {
+    if (externalSignal?.aborted) return
     if (id === active && loaded) return
-    deactivate()
+    controller?.abort()
+    const ctl = new AbortController()
+    controller = ctl
+    const gen = ++generation
+    const isCurrent = () => gen === generation && !ctl.signal.aborted
+    const onExternalAbort = () => ctl.abort()
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true })
+    clearSlots()
     active = id
     if (id === null) {
+      externalSignal?.removeEventListener("abort", onExternalAbort)
+      if (controller === ctl) controller = null
+      registry.set(opening, false)
       registry.set(log, L.of<Node>())
       const lib = registry.get(stories)
       if (lib) registry.set(stories, { ...lib, current: null }) // no story named: requests are the install's
@@ -111,9 +135,13 @@ export const createReading = (d: Deps) => {
     }
     registry.set(opening, true)
     try {
-      // Fire listing, timeline, and card reads concurrently; a rejected read must not release the activation queue
-      // while its siblings can still resolve and write the slots.
-      const [opened, nodesRead, cardRead] = await Promise.allSettled([d.openStory(id), d.readNodes(id), d.readCard(id)])
+      // Fire listing, timeline, and card reads concurrently; superseded activations abort and never commit stale state.
+      const [opened, nodesRead, cardRead] = await Promise.allSettled([
+        d.openStory(id, ctl.signal),
+        d.readNodes(id, ctl.signal),
+        d.readCard(id, ctl.signal),
+      ])
+      if (!isCurrent()) return
       if (opened.status === "rejected") throw opened.reason
       acceptListing(opened.value) // the rows; the story left is `current` until this one lands
       registry.update(stories, (lib) => lib && { ...lib, current: id }) // every request after names this story
@@ -122,8 +150,11 @@ export const createReading = (d: Deps) => {
       if (nodesRead.status === "rejected") throw nodesRead.reason
       if (cardRead.status === "rejected") throw cardRead.reason
     } finally {
-      registry.set(opening, false)
+      externalSignal?.removeEventListener("abort", onExternalAbort)
+      if (controller === ctl) controller = null
+      if (gen === generation) registry.set(opening, false)
     }
+    if (!isCurrent()) return
     const rev = registry.get(revising)
     if (rev && !registry.get(log).nodes.has(rev.node)) cancelRevise()
     if (sent) {
@@ -139,11 +170,6 @@ export const createReading = (d: Deps) => {
     d.attach()
     loaded = true
   }
-  let last: Promise<void> = Promise.resolve()
-  /** A story into the slots, once any activate before it is done; the same one again does nothing. Null is no story
-   *  (a tab on a card's page, an empty library): the slots empty, the log empty, and the listing names no story, so
-   *  every request after is the install's. Which card the view shows is the caller's (tabs.ts, pages.ts). */
-  const activate = (id: StoryId | null): Promise<void> => (last = last.catch(() => {}).then(() => run(id)))
   /** Deleted stories: their records gone; the active one among them leaves the slots unrecorded, so the next activate,
    *  of its id too, reads afresh. */
   const drop = (ids: readonly StoryId[]): void => {
