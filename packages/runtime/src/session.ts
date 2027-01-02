@@ -176,7 +176,7 @@ export const outcome = <E>(events: Stream.Stream<Event, E>): Effect.Effect<Turn,
       return last.value.node.turn
     }),
   )
-import { defaultFreezeRun, sameRows, type RunSnapshot } from "./session-freeze.ts"
+import { defaultFreezeRun, sameFlags, sameRows, type RunSnapshot } from "./session-freeze.ts"
 export type { RunSnapshot } from "./session-freeze.ts"
 
 export const makeSession = ({
@@ -288,18 +288,26 @@ export const makeSession = ({
     | {
         prepared: PreparedCard
         rows: Rows
+        onFlags: readonly (boolean | undefined)[] | undefined
         value: Assembly
         scope?: ReturnType<typeof scope>
       }
     | undefined
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
   const assembly = (r: Rows = rows(), prepared: PreparedCard = getPrepared()) => {
-    if (cachedAssembly && cachedAssembly.prepared === prepared && sameRows(cachedAssembly.rows, r)) {
-      cachedAssembly.rows = r
+    const flags = prepared === fixed ? fixed.card.theaters : undefined
+    if (
+      cachedAssembly &&
+      cachedAssembly.prepared === prepared &&
+      (prepared !== fixed || sameFlags(cachedAssembly.onFlags, flags)) &&
+      sameRows(cachedAssembly.rows, r)
+    ) {
+      cachedAssembly.rows = { ...r }
       return cachedAssembly.value
     }
-    const value = assemble(prepared, r)
-    cachedAssembly = { prepared, rows: r, value }
+    const snap = { ...r }
+    const value = assemble(prepared, snap)
+    cachedAssembly = { prepared, rows: snap, onFlags: flags?.map((t) => t.on), value }
     return value
   }
   const now = () => {

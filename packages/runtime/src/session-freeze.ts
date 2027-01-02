@@ -34,6 +34,17 @@ export const sameRows = (a: Rows, b: Rows): boolean =>
   sameValue(a.products, b.products) &&
   a.persistedProducts === b.persistedProducts
 
+/** Whether a fixed card's theater `on` flags match an earlier snapshot (detects in-place toggles). */
+export const sameFlags = (
+  a: readonly (boolean | undefined)[] | undefined,
+  b: readonly { readonly on?: boolean }[] | undefined,
+): boolean => {
+  if (!a) return !b
+  if (!b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i].on) return false
+  return true
+}
+
 /** Default in-process freeze for sessions without a host-supplied `freezeRun` hook. */
 export const defaultFreezeRun = (deps: {
   readonly prepared: PreparedCard

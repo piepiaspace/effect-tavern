@@ -281,3 +281,28 @@ test("mid-run card and row edits invalidate cachedAssembly for future runs witho
   assert.equal(s.assembly(), A3)
   assert.equal(mediaIndexOf(s.assembly()), index3)
 })
+
+test("in-place Rows mutations and fixed-card theater toggles invalidate cachedAssembly", () => {
+  const card = { ...full, theaters: full.theaters?.map((t) => ({ ...t })) }
+  const rows: Rows = { pack: createStarterPack() }
+  const s = makeSession({
+    card,
+    rows: () => rows,
+    model: () => fake(() => ({ text: "ok" })),
+  })
+
+  const a1 = s.assembly()
+  assert.equal(s.assembly(), a1)
+
+  rows.pack = undefined
+  const a2 = s.assembly()
+  assert.notEqual(a2, a1)
+  assert.equal(s.assembly(), a2)
+
+  if (card.theaters?.length) {
+    card.theaters[0].on = !card.theaters[0].on
+    const a3 = s.assembly()
+    assert.notEqual(a3, a2)
+    assert.equal(s.assembly(), a3)
+  }
+})
