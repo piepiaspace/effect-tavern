@@ -28,7 +28,7 @@ import { decision } from "./library.ts"
 import { errorText } from "./response.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
-import { addSecret } from "./wire.ts"
+import { addSecret, deleteSecret } from "./wire.ts"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const FORMAT_OPTIONS = (Object.keys(DECISION_FORMATS) as DecisionFormat[]).map((f) => ({
@@ -326,19 +326,28 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
   })
   const [draft, setDraft] = createSignal(fresh())
   const [submitting, setSubmitting] = createSignal(false)
+  const [error, setError] = createSignal<Words | null>(null)
+  const edit = (fn: (d: ReturnType<typeof fresh>) => ReturnType<typeof fresh>) => {
+    setError(null)
+    setDraft(fn)
+  }
   onSettled(() => {
-    props.opener(() => (setDraft(fresh()), void el.open()))
+    props.opener(() => (setDraft(fresh()), setError(null), void el.open()))
   })
   const submit = async (e: SubmitEvent) => {
     e.preventDefault()
     if (submitting()) return
     setSubmitting(true)
+    setError(null)
+    let createdSecretId: string | undefined
+    let providerSaved = false
     try {
       const d = draft()
       const id = newId("provider")
       const s = d.key.trim()
         ? await addSecret({ name: d.name.trim(), type: "api_key", value: d.key.trim() })
         : undefined
+      createdSecretId = s?.id
       const modelTrimmed = d.model.trim()
       // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
       const models = modelTrimmed ? [modelTrimmed as ModelId] : []
@@ -353,11 +362,13 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
         ...(s && { secret: s.id }),
         models,
       })
+      providerSaved = true
       if (shouldActivate) await setDecisionActive({ provider: id, model: models[0] })
       el.close()
       props.onAdded(id)
-    } catch {
-      saveFail()
+    } catch (err) {
+      if (createdSecretId && !providerSaved) await deleteSecret(createdSecretId).catch(() => undefined)
+      setError(words(() => errorText(err)))
     } finally {
       setSubmitting(false)
     }
@@ -375,7 +386,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
                 required
                 placeholder={DECISION_FORMATS[draft().format].name}
                 value={draft().name}
-                onInput={(e) => setDraft((d) => ({ ...d, name: e.currentTarget.value }))}
+                onInput={(e) => edit((d) => ({ ...d, name: e.currentTarget.value }))}
               />
             </label>
             <label class="field-group">
@@ -384,7 +395,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
                 class="field mono"
                 placeholder={t("providers.enterKey")}
                 value={draft().key}
-                onInput={(e) => setDraft((d) => ({ ...d, key: e.currentTarget.value }))}
+                onInput={(e) => edit((d) => ({ ...d, key: e.currentTarget.value }))}
               />
             </label>
           </div>
@@ -395,7 +406,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
                 label={t("decision.service")}
                 value={draft().format}
                 options={FORMAT_OPTIONS}
-                onPick={(format) => setDraft((d) => ({ ...d, format }))}
+                onPick={(format) => edit((d) => ({ ...d, format }))}
               />
             </div>
             <label class="field-group">
@@ -403,7 +414,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
               <CodeInput
                 placeholder={DECISION_FORMATS[draft().format].model}
                 value={draft().model}
-                onInput={(e) => setDraft((d) => ({ ...d, model: e.currentTarget.value }))}
+                onInput={(e) => edit((d) => ({ ...d, model: e.currentTarget.value }))}
               />
             </label>
           </div>
@@ -415,7 +426,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
                 <Switch
                   on={draft().exact}
                   label={t("decision.exact")}
-                  onFlip={() => setDraft((d) => ({ ...d, exact: !d.exact }))}
+                  onFlip={() => edit((d) => ({ ...d, exact: !d.exact }))}
                 />
               </span>
             </div>
@@ -423,12 +434,13 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
               value={draft().url}
               placeholder={DECISION_FORMATS[draft().format].url}
               aria-label={t("providers.apiUrl")}
-              onInput={(e) => setDraft((d) => ({ ...d, url: e.currentTarget.value }))}
+              onInput={(e) => edit((d) => ({ ...d, url: e.currentTarget.value }))}
             />
             <div class="resolved pl-0.5 font-mono text-caption text-ink-3 truncate">
               {decisionUrl({ format: draft().format, url: draft().url, exact: draft().exact })}
             </div>
           </div>
+          <ErrLine text={error()?.text()} />
         </div>
         <DialogFoot onCancel={() => el.close()}>
           <button type="submit" class="btn primary" disabled={submitting()}>
