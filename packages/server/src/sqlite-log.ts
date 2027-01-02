@@ -107,6 +107,7 @@ export const logStore = <T extends Noded, M extends Filing>(
   // Existing IDs and the stored objects each names, so an ordinary append asks for no GC scan.
   let existing: Map<NodeId, readonly string[]> | undefined
   let last: { id: NodeId; text: NodeText; refs?: Set<ObjectId> } | undefined
+  const calls = storyCalls(db, story)
   return {
     read: (): Snapshot<T> => {
       const [storyRes, nodeRes] = readBatch(db, [
@@ -122,6 +123,7 @@ export const logStore = <T extends Noded, M extends Filing>(
       })
       existing = prior
       last = undefined
+      calls.reset()
       return {
         nodes,
         head: head === null ? null : NodeId.make(Number(head)),
@@ -238,9 +240,12 @@ export const logStore = <T extends Noded, M extends Filing>(
             : releasedHashes(db, story, dropped, landed)
       const gc = gcHashesSteps(released, 0)
       let trace: Step[] = []
+      let commitTrace: (() => void) | undefined
       if (filed?.calls.length)
         try {
-          trace = storyCalls(db, story).file(filed.node, filed.calls)
+          const prepared = calls.prepare(filed.node, filed.calls)
+          trace = prepared.steps
+          commitTrace = prepared.commit
         } catch (cause) {
           lost?.(cause)
         }
@@ -265,13 +270,17 @@ export const logStore = <T extends Noded, M extends Filing>(
       }
       if (!trace.length) {
         commit([...steps, ...gc])
+        if (released.length) calls.forget(released)
         return
       }
       try {
         commit([...steps, ...trace, ...gc])
+        commitTrace?.()
+        if (released.length) calls.forget(released)
       } catch (cause) {
         // the batch rolled back whole: the change alone next, and what that throws is the change's own failure
         commit([...steps, ...gc])
+        if (released.length) calls.forget(released)
         lost?.(cause)
       }
     },
