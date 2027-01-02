@@ -18,6 +18,8 @@ import {
   plain,
   trimPending,
 } from "../src/markdown.ts"
+import { inlineCacheStats } from "../src/markdown-inline.ts"
+import { quoteCacheStats } from "../src/markdown-quote.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
 const inlines = (block: string, open = false) => {
@@ -477,4 +479,109 @@ test("trimPending / prepareLive: pending line marks keep valid prefixes and let 
     assert.equal(trimPending(input), input)
     assert.equal(prepareLive(input), input)
   }
+})
+
+test("incremental inline parser matches fromMarkdown across underscores, soft breaks, headings, blockquotes, links, and CJK", () => {
+  const refOptions = {
+    extensions: [gfm(), cjkFriendlyExtension(), { disable: { null: ["codeIndented"] } }],
+    mdastExtensions: [gfmFromMarkdown()],
+  }
+  const shape = (ns: readonly unknown[]): unknown =>
+    ns.map((n) => {
+      const node = n as Record<string, unknown>
+      const out: Record<string, unknown> = { type: node.type }
+      if (node.depth !== undefined) out.depth = node.depth
+      if (node.value !== undefined) out.value = node.value
+      if (node.url !== undefined) out.url = node.url
+      if (node.title !== undefined) out.title = node.title
+      if (Array.isArray(node.children)) out.children = shape(node.children)
+      return out
+    })
+
+  const cases = [
+    // Underscores, snake_case, and CJK boundaries
+    "a _b_ c and __bold__ text",
+    "foo_bar_baz and _italic_ and __strong__",
+    "a _b_c_ d and __x_y__ z",
+    "(_a_) and （_a_） and “_a_”",
+    "她 _b_ 她 and 她_b_她 and 她_“对吧？”_她",
+    "、_b_、 and 、_“b”_、",
+    "_b_. and _b_。 and ._b_ and 。_b_",
+    "foo_bar_ baz and foo _bar_baz",
+    "她**“对吧？”**她 and 她*—等等—*她",
+    "Hello! *world*! **Amazing**!",
+    // Soft line breaks and hard break fallback
+    "first line\nsecond line",
+    "first line \n  second line",
+    "**bold**\n_italic_\n`code`",
+    "*multi\nline* and _also\nline_",
+    "hard break  \nnext line",
+    // Headings
+    "# Heading with **bold** and _italic_!",
+    "## `code` and [docs](https://example.com/a_b)",
+    "### Trailing hashes ###",
+    // Blockquotes (single-line, multi-line, multi-paragraph, fallback cases)
+    "> Single line **bold** and _italic_!",
+    "> Line 1 with **bold**\n> Line 2 with _italic_ and `code`",
+    "> First **paragraph**.\n>\n> Second _paragraph_ with __strong__.",
+    "> Nested:\n> > inner quote",
+    "> Hard break  \n> second line",
+    ">",
+    // Simple and complex links, raw HTML, bare URLs
+    "Read [guide](https://example.com/a_b?x=1) now!",
+    'Read [guide](https://example.com/a "title") and [**bold**](https://example.com)',
+    "Visit https://example.com and <b>html</b> and ![img](https://example.com/i.png)",
+  ]
+
+  for (const s of cases) {
+    assert.deepEqual(shape(parse(s)), shape(fromMarkdown(s, refOptions).children), `AST mismatch for:\n${s}`)
+  }
+})
+
+test("incremental inline and blockquote caches reuse committed AST node references and invalidate on earlier edits", () => {
+  const beforeInline = inlineCacheStats().inlinePrefixHits
+  const p1 = parseLive("She said **“hello”**她 and _whispered_ softly")
+  const p2 = parseLive("She said **“hello”**她 and _whispered_ softly into the night")
+  const p3 = parseLive("She said **“hello”**她 and _whispered_ softly into the night [unclosed](https://example")
+  assert.equal(p1[0]?.type, "paragraph")
+  assert.equal(p2[0]?.type, "paragraph")
+  assert.equal(p3[0]?.type, "paragraph")
+  const c1 = (p1[0] as { children: unknown[] }).children
+  const c2 = (p2[0] as { children: unknown[] }).children
+  const c3 = (p3[0] as { children: unknown[] }).children
+  assert.equal(c1[0], c2[0], "committed leading text node must keep strict identity")
+  assert.equal(c1[1], c2[1], "committed strong node must keep strict identity")
+  assert.equal(c1[2], c2[2], "committed middle text node must keep strict identity")
+  assert.equal(c1[3], c2[3], "committed emphasis node must keep strict identity")
+  assert.equal(c1[1], c3[1], "committed strong node must keep identity even during tail fallback")
+  assert.equal(c1[3], c3[3], "committed emphasis node must keep identity even during tail fallback")
+  assert.ok(inlineCacheStats().inlinePrefixHits > beforeInline, "streaming paragraph must hit inline prefix cache")
+
+  // Heading prefix reuse
+  const h1 = parseLive("## Chapter **One** and _Two_ starts")
+  const h2 = parseLive("## Chapter **One** and _Two_ starts now")
+  assert.equal(h1[0]?.type, "heading")
+  assert.equal(h2[0]?.type, "heading")
+  const hc1 = (h1[0] as { children: unknown[] }).children
+  const hc2 = (h2[0] as { children: unknown[] }).children
+  assert.equal(hc1[1], hc2[1], "streaming heading must reuse committed strong node")
+  assert.equal(hc1[3], hc2[3], "streaming heading must reuse committed emphasis node")
+
+  // Blockquote multi-paragraph and inline prefix reuse
+  const beforeQuote = quoteCacheStats().quotePrefixHits
+  const q1 = parseLive("> First **quote** line\n>\n> Second _para_ starts")
+  const q2 = parseLive("> First **quote** line\n>\n> Second _para_ starts growing")
+  assert.equal(q1[0]?.type, "blockquote")
+  assert.equal(q2[0]?.type, "blockquote")
+  const qp1 = (q1[0] as { children: { children: unknown[] }[] }).children
+  const qp2 = (q2[0] as { children: { children: unknown[] }[] }).children
+  assert.equal(qp1[0], qp2[0], "streaming blockquote must reuse committed earlier paragraph node")
+  assert.equal(qp1[1].children[1], qp2[1].children[1], "streaming blockquote must reuse committed inline prefix node")
+  assert.ok(quoteCacheStats().quotePrefixHits > beforeQuote, "streaming blockquote must hit quote prefix cache")
+
+  // Earlier edit / retry must invalidate cached prefix immediately
+  const edited = parseLive("She cried **“hello”**她 and _whispered_ softly into the night")
+  const editedChildren = (edited[0] as { children: { type: string; value?: string }[] }).children
+  assert.equal(editedChildren[0]?.value, "She cried ")
+  assert.notEqual(editedChildren[0], c2[0], "edit earlier than cached prefix must invalidate cached nodes")
 })

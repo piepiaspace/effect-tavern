@@ -1,136 +1,15 @@
-// Fast-path and incremental Markdown parsers (single-line inline spans, fenced code blocks, flat lists, and GFM tables)
-// plus streaming pending-syntax trimming. Every construct delegates ambiguous or complex edge cases back to
-// `fromMarkdown` so the resulting mdast stays strictly equivalent to CommonMark + GFM + CJK-friendly.
-import type { AlignType, Code, List, ListItem, PhrasingContent, RootContent, Table, TableCell, TableRow } from "mdast"
-import { fromMarkdown, type Options } from "mdast-util-from-markdown"
+// Fast-path and incremental Markdown parsers (inline paragraphs/headings/blockquotes, fenced code blocks, flat lists,
+// and GFM tables). Every construct delegates ambiguous or complex edge cases back to `fromMarkdown` so the resulting
+// mdast stays strictly equivalent to CommonMark + GFM + CJK-friendly.
+import type { AlignType, Code, List, ListItem, RootContent, Table, TableCell, TableRow } from "mdast"
+import type { Options } from "mdast-util-from-markdown"
 import { detachString, FENCE, FENCE_CLOSE, MAY_BE_BLOCK } from "@effect-tavern/runtime/src/blocks.ts"
-import { nextCodePoint, prevCodePoint } from "./markdown-blocks.ts"
+import { parseFastInlineBlock, parseInlineLine } from "./markdown-inline.ts"
+import { parseFastBlockquote } from "./markdown-quote.ts"
 
-const OTHER_INLINE_META = /[_\\[\]<>!&]|https?:|www\.|@/i
-const INLINE_FAST_TRIGGER = /[*`~]/
-const UNICODE_PUNCT = /[\p{P}\p{S}]/u
+export { parseInlineLine }
+
 const THEMATIC_BREAK = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
-
-/** Fast-path a single-line plain paragraph that contains only non-nested `**strong**`, `*emphasis*`, `` `code` ``, or
- *  `~~delete~~` spans. Returns `null` on any ambiguous case so `fromMarkdown` decides. */
-const parseSimpleInline = (s: string): PhrasingContent[] | null => {
-  const out: PhrasingContent[] = []
-  let i = 0
-  let textStart = 0
-  const n = s.length
-  while (i < n) {
-    const code = s.charCodeAt(i)
-    if (code === 42 /* * */) {
-      let run = 1
-      while (i + run < n && s.charCodeAt(i + run) === 42) run++
-      if (run > 2) return null
-      const openEnd = i + run
-      const beforeOpen = prevCodePoint(s, i)
-      const afterOpen = nextCodePoint(s, openEnd)
-      if (afterOpen === "" || /\s/.test(afterOpen)) return null
-      if (
-        beforeOpen !== "" &&
-        !/\s/.test(beforeOpen) &&
-        !UNICODE_PUNCT.test(beforeOpen) &&
-        UNICODE_PUNCT.test(afterOpen)
-      )
-        return null
-
-      let j = openEnd
-      while (j < n) {
-        const c = s.charCodeAt(j)
-        if (c === 42) break
-        if (c === 96 || c === 126) return null
-        j++
-      }
-      if (j >= n || j === openEnd) return null
-      let closeRun = 0
-      while (j + closeRun < n && s.charCodeAt(j + closeRun) === 42) closeRun++
-      if (closeRun !== run) return null
-      const closeEnd = j + closeRun
-      const beforeClose = prevCodePoint(s, j)
-      const afterClose = nextCodePoint(s, closeEnd)
-      if (beforeClose === "" || /\s/.test(beforeClose)) return null
-      if (
-        afterClose !== "" &&
-        !/\s/.test(afterClose) &&
-        !UNICODE_PUNCT.test(afterClose) &&
-        UNICODE_PUNCT.test(beforeClose)
-      )
-        return null
-
-      if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
-      const inner: PhrasingContent[] = [{ type: "text", value: s.slice(openEnd, j) }]
-      out.push(run === 2 ? { type: "strong", children: inner } : { type: "emphasis", children: inner })
-      i = closeEnd
-      textStart = closeEnd
-      continue
-    }
-
-    if (code === 96 /* ` */) {
-      if (i + 1 < n && s.charCodeAt(i + 1) === 96) return null
-      const openEnd = i + 1
-      const j = s.indexOf("`", openEnd)
-      if (j <= openEnd) return null
-      if (j + 1 < n && s.charCodeAt(j + 1) === 96) return null
-      if (s.charCodeAt(openEnd) === 32 && s.charCodeAt(j - 1) === 32) return null
-      if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
-      out.push({ type: "inlineCode", value: s.slice(openEnd, j) })
-      i = j + 1
-      textStart = i
-      continue
-    }
-
-    if (code === 126 /* ~ */) {
-      let run = 1
-      while (i + run < n && s.charCodeAt(i + run) === 126) run++
-      if (run === 1) {
-        if (s.indexOf("~", i + 1) >= 0) return null
-        i++
-        continue
-      }
-      if (run !== 2) return null
-      const openEnd = i + 2
-      const afterOpen = nextCodePoint(s, openEnd)
-      if (afterOpen === "" || /\s/.test(afterOpen)) return null
-      let j = openEnd
-      while (j < n) {
-        const c = s.charCodeAt(j)
-        if (c === 126) break
-        if (c === 42 || c === 96) return null
-        j++
-      }
-      if (j >= n || j === openEnd) return null
-      let closeRun = 0
-      while (j + closeRun < n && s.charCodeAt(j + closeRun) === 126) closeRun++
-      if (closeRun !== 2) return null
-      const beforeClose = prevCodePoint(s, j)
-      if (beforeClose === "" || /\s/.test(beforeClose)) return null
-      if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
-      out.push({ type: "delete", children: [{ type: "text", value: s.slice(openEnd, j) }] })
-      i = j + 2
-      textStart = i
-      continue
-    }
-
-    i++
-  }
-  if (textStart < n) out.push({ type: "text", value: s.slice(textStart) })
-  return out
-}
-
-export const parseInlineLine = (raw: string, options: Options): PhrasingContent[] => {
-  const trimmed = raw.replace(/^[ \t]+|[ \t]+$/g, "")
-  if (!trimmed) return []
-  if (!OTHER_INLINE_META.test(trimmed)) {
-    if (!INLINE_FAST_TRIGGER.test(trimmed)) return [{ type: "text", value: trimmed }]
-    const fast = parseSimpleInline(trimmed)
-    if (fast) return fast
-  }
-  const ns = fromMarkdown(trimmed, options).children
-  if (ns.length === 1 && ns[0].type === "paragraph") return ns[0].children
-  return [{ type: "text", value: trimmed }]
-}
 
 const FENCE_OPEN_FULL = /^( {0,3})(`{3,}|~{3,})([^\n]*)$/
 
@@ -464,18 +343,13 @@ const parseSimpleList = (block: string, options: Options): RootContent[] | null 
 
 /** Try all fast-path / incremental block parsers before falling back to `fromMarkdown`. */
 export const parseFastBlock = (block: string, options: Options): RootContent[] | null => {
-  if (!block.includes("\n")) {
-    if (!block.includes("|") && !MAY_BE_BLOCK.test(block) && !OTHER_INLINE_META.test(block)) {
-      const trimmed = block.replace(/^[ \t]+|[ \t]+$/g, "")
-      if (!trimmed) return []
-      if (!INLINE_FAST_TRIGGER.test(trimmed))
-        return [{ type: "paragraph", children: [{ type: "text", value: trimmed }] }]
-      const fast = parseSimpleInline(trimmed)
-      if (fast) return [{ type: "paragraph", children: fast }]
-    }
-    return null
-  }
   const c0 = block.charCodeAt(0)
+  if (c0 === 62 /* > */ || (c0 === 32 && block.trimStart().startsWith(">"))) {
+    return parseFastBlockquote(block, options)
+  }
+  if (!block.includes("\n")) {
+    return parseFastInlineBlock(block, options)
+  }
   if (c0 === 96 /* ` */ || c0 === 126 /* ~ */ || c0 === 32 /* space */) {
     const fenced = parseSimpleFence(block)
     if (fenced) return fenced
@@ -488,5 +362,5 @@ export const parseFastBlock = (block: string, options: Options): RootContent[] |
     const list = parseSimpleList(block, options)
     if (list) return list
   }
-  return null
+  return parseFastInlineBlock(block, options)
 }

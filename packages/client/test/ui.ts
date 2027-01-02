@@ -318,6 +318,10 @@ const fixtures: FixtureEntry[] = [
     () => "fenced code highlights, scrolls in its block, copies by its name and holds while it streams",
   ],
   [
+    "test/prose-live.tsx",
+    () => "streaming formatted paragraphs, headings, and blockquotes keep stable prefix DOM and user selection",
+  ],
+  [
     "test/checkpoint-editors.tsx",
     () => "editor saves, conflicts and checkpoint recovery agree with SQLite",
     [],

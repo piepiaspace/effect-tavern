@@ -153,13 +153,13 @@ const inline = (n: PhrasingContent): JSX.Element => {
 /** Blocks in a row. */
 const run = (ns: readonly RootContent[]): JSX.Element => (ns.length ? ns.map((c) => block(c)) : undefined)
 
-/** Blocks in a row, their text counted from the reveal's start. */
-const runAll = (ns: readonly RootContent[], reveal?: RevealState): JSX.Element => {
-  if (!reveal) return run(ns)
+/** One inline node whose text starts at the `at`th character of the reveal's count. */
+const inlineAt = (n: PhrasingContent, at: number, reveal?: RevealState): JSX.Element => {
+  if (!reveal) return inline(n)
   const prev = activeWalk
-  activeWalk = { offset: 0, reveal }
+  activeWalk = { offset: at, reveal }
   try {
-    return run(ns)
+    return inline(n)
   } finally {
     activeWalk = prev
   }
@@ -334,24 +334,17 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
     },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   )
-  // Prose alone is one expression, one source for whatever draws the page: a long story is hundreds of these blocks.
-  // A block holding a fence, table, or list draws node by node so streaming updates reuse stable Code/row/item DOM.
-  const structured = createMemo(
-    () => !isPlain() && nodes().some((n) => n.type === "code" || n.type === "table" || n.type === "list"),
-  )
+  // Non-plain blocks render node by node through LiveNode so fences, tables, lists, paragraphs, headings, and
+  // blockquotes keep stable parent elements and committed prefix DOM nodes across streaming frames.
   return (
     <Show when={!isPlain()} fallback={<PlainParagraph text={plainText()} reveal={reveal()} />}>
-      {structured() ? (
+      <Show when={nodes().length > 0} fallback={block({ type: "paragraph", children: [] })}>
         <For each={nodes()} keyed={false}>
           {(n, i) => (
             <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={live()} renderers={liveRenderers} />
           )}
         </For>
-      ) : nodes().length ? (
-        runAll(nodes(), reveal())
-      ) : (
-        block({ type: "paragraph", children: [] })
-      )}
+      </Show>
     </Show>
   )
 }
@@ -394,8 +387,11 @@ const renderTableCells = (row: TableRow, align: Table["align"], th: boolean, at:
 }
 
 const liveRenderers: LiveRenderers = {
+  inlineLength,
+  blockLength,
   rowLength: tableRowLength,
   itemLength: (item: ListItem) => blockLength(item.children),
+  renderInline: inlineAt,
   renderCells: renderTableCells,
   renderItem: runAt,
 }
