@@ -16,6 +16,7 @@ permissions:
 jobs:
   homebrew:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 10
     steps:
       - uses: useblacksmith/checkout@v1
         with:
@@ -28,6 +29,7 @@ jobs:
 
   docker:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 20
     steps:
       - uses: useblacksmith/checkout@v1
         with:

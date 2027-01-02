@@ -22,6 +22,7 @@ permissions:
 jobs:
   plan:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
     steps:
@@ -36,6 +37,7 @@ jobs:
     needs: plan
     name: build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -83,6 +85,7 @@ jobs:
   app:
     name: app ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -240,6 +243,7 @@ jobs:
   # Trusted Publishing (OIDC) on tags.
   sdk:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@v1
       - uses: oven-sh/setup-bun@v2
@@ -263,6 +267,7 @@ jobs:
     needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write
       contents: read
@@ -282,6 +287,7 @@ jobs:
     needs: [build, app, sdk]
     if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@v1
         with:
@@ -345,6 +351,7 @@ jobs:
     needs: [publish]
     if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 20
     steps:
       - uses: useblacksmith/checkout@v1
       - uses: ./.github/actions/distribute-docker
@@ -356,6 +363,7 @@ jobs:
   homebrew:
     needs: publish
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 10
     steps:
       - uses: useblacksmith/checkout@v1
       - uses: ./.github/actions/distribute-homebrew

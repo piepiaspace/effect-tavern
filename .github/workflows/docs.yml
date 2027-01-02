@@ -24,6 +24,7 @@ permissions:
 jobs:
   build:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 15
     concurrency:
       group: docs-build-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -79,6 +80,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 10
     needs: build
     steps:
       - name: Deploy to GitHub Pages
