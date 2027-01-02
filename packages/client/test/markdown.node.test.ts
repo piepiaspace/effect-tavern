@@ -14,6 +14,7 @@ import {
   mend,
   parse,
   parseLive,
+  parsePrepared,
   prepareLive,
   plain,
   trimPending,
@@ -406,9 +407,13 @@ test("fast paths (inline code/del, fences, incremental tables & lists) match fro
     "~~~py\nx = 1\n~~~",
     "```ts\nunclosed()\n",
     "```ts\ncode\n```\ntrailing paragraph",
-    // Tables (with alignment, escaped pipes, inline code/bold)
+    // Tables (with alignment, escaped pipes, inline code/bold, post-table thematic breaks)
     "| ID | 名称 | 状态 |\n| ---: | --- | :---: |\n| 1 | **节点** | `ok` |\n| 2 | a\\|b | ~~off~~ |",
     "| a | b |\n| - | - |\n| `x|y` | z |",
+    "| A | B |\n| --- | --- |\n| 1 | 2 |\n---",
+    "| A | B |\n| --- | --- |\n| 1 | 2 |\n***",
+    "| A | B |\n| --- | --- |\n| 1 | 2 |\n___",
+    "| A | B |\n| --- | --- |\n| 1 | 2 |\n   ---",
     // Flat & complex lists
     "- **条目 1**：`a` 与 ~~b~~\n- **条目 2**：*c*\n-",
     "1. 第一项\n2. 第二项\n3. 第三项",
@@ -462,19 +467,86 @@ test("trimPending / prepareLive / parseLive: holds back undecided trailing synta
 
 test("trimPending / prepareLive: pending line marks keep valid prefixes and let adversarial lines through", () => {
   // Valid pending line prefixes are still held back
-  for (const pending of [">", "###", "- -", "1.", "123", "123456789.", "1)", "> 1. "]) {
+  for (const pending of [">", "###", "- -", "1.", "123456789.", "1)", "> 1. ", "*", "+", "|"]) {
     assert.equal(trimPending(pending), "", `expected pending line to be trimmed: ${JSON.stringify(pending)}`)
   }
 
-  // Whitespace-only lines and digit runs longer than 9 digits are not treated as pending markers
-  assert.equal(trimPending("   \t "), "   \t ")
-  assert.equal(trimPending("1234567890"), "1234567890")
-  assert.equal(trimPending("1234567890."), "1234567890.")
-  assert.equal(trimPending("1.."), "1..")
+  // Whitespace-only lines, standalone numeric lines, numeric table rows, and 10+ digit runs pass through
+  for (const pass of [
+    "   \t ",
+    "123",
+    "42",
+    "2025-01-01",
+    "100 - 50",
+    "1234567890",
+    "1234567890.",
+    "1..",
+    "| 1 | 2 |",
+    "| 100 | 200 | 300 |",
+    "| -5 | +10 |",
+  ]) {
+    assert.equal(trimPending(pass), pass, `expected line to pass through unchanged: ${JSON.stringify(pass)}`)
+  }
 
   // Inputs that made the old pattern backtrack exponentially are not held back
-  for (const input of ["- ".repeat(25) + "a", "> " + "1".repeat(24) + "a", "- ".repeat(200) + "a"]) {
+  for (const input of [
+    "- ".repeat(25) + "a",
+    "> " + "1".repeat(24) + "a",
+    "- ".repeat(200) + "a",
+    "| A | B |\n" + "| :--- ".repeat(200) + "a",
+  ]) {
     assert.equal(trimPending(input), input)
     assert.equal(prepareLive(input), input)
+  }
+})
+
+test("parseLive / parsePrepared / parse: open-table promotion stability, aligned delimiters, numeric rows, and post-table thematic breaks", () => {
+  // Header stays promoted across trailing newline and partial aligned delimiters
+  for (const open of [
+    "| A | B |",
+    "| A | B |\n",
+    "| A | B |\r\n",
+    "| A | B |\n|",
+    "| A | B |\n| :---",
+    "| A | B |\n| :---: |",
+    "| A | B |\n| ---: |",
+    "| A | B |\n| :--- | :",
+  ]) {
+    const nodes = parseLive(open)
+    assert.equal(nodes.length, 1, `expected single node for ${JSON.stringify(open)}`)
+    assert.equal(nodes[0]?.type, "table", `expected table node for ${JSON.stringify(open)}`)
+    assert.equal((nodes[0] as { children: unknown[] }).children.length, 1)
+  }
+
+  // promoteOpenTable also preserves promotion directly when prepared retains a trailing newline or partial delimiter
+  for (const prepared of ["| A | B |\n", "| A | B |\n| :---", "| A | B |\n| :---: |", "| A | B |\n| ---: |"]) {
+    const nodes = parsePrepared(prepared, true)
+    assert.equal(nodes.length, 1)
+    assert.equal(nodes[0]?.type, "table")
+    assert.equal((nodes[0] as { children: unknown[] }).children.length, 1)
+  }
+
+  // Complete aligned delimiter transitions cleanly to aligned table and numeric body rows render immediately
+  const withRow = parseLive("| A | B |\n| --- | --- |\n| 1 | 2 |")
+  assert.equal(withRow.length, 1)
+  assert.equal(withRow[0]?.type, "table")
+  assert.equal((withRow[0] as { children: unknown[] }).children.length, 2)
+
+  const aligned = parseLive("| A | B |\n| :--- | ---: |\n| -5 | +10 |")
+  assert.equal(aligned.length, 1)
+  assert.equal(aligned[0]?.type, "table")
+  assert.deepEqual((aligned[0] as { align: unknown[] }).align, ["left", "right"])
+  assert.equal((aligned[0] as { children: unknown[] }).children.length, 2)
+
+  // Non-delimiter second line falls back to normal paragraph parsing
+  assert.deepEqual(types("| A | B |\nplain line"), ["paragraph"])
+  assert.deepEqual(
+    parseLive("| A | B |\nplain line").map((n) => n.type),
+    ["paragraph"],
+  )
+
+  // Post-table thematic breaks close the table and emit a thematicBreak
+  for (const sep of ["---", "***", "___", "   ---"]) {
+    assert.deepEqual(types(`| A | B |\n| --- | --- |\n| 1 | 2 |\n${sep}`), ["table", "thematicBreak"])
   }
 })

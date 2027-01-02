@@ -3,14 +3,58 @@
 import type { RootContent, Table } from "mdast"
 import type { Options } from "mdast-util-from-markdown"
 import { FENCE, FENCE_CLOSE } from "@effect-tavern/runtime/src/blocks.ts"
-import { parseInlineLine, splitTableRow } from "./markdown-fast.ts"
+import { parseInlineLine, splitTableRow, TABLE_DELIM_LINE } from "./markdown-fast.ts"
 
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const PENDING_LINE_MARKS = /^[ \t]*(?:(?:[>#*+_~`|-]|\d{1,9}(?!\d)[.)]?)[ \t]*)+$/
+const PENDING_QUOTE_PREFIX = /^[ \t]*(?:>[ \t]*)+/
+const PENDING_HEADING = /^#{1,6}[ \t]*$/
+const PENDING_UNORDERED = /^(?:(?:-[ \t]*)+|(?:\*[ \t]*)+|(?:_[ \t]*)+|\+[ \t]*)$/
+const PENDING_ORDERED = /^\d{1,9}[.)][ \t]*$/
+const PENDING_FENCE_PREFIX = /^(?:`{1,2}|~{1,2})[ \t]*$/
+const PENDING_PIPE = /^\|[ \t]*$/
 const PENDING_FENCE_OPEN = /^ {0,3}(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/
 const PENDING_FENCE_CLOSE_PREFIX = /^ {0,3}([`~]+)[ \t]*$/
 const OPEN_TABLE_HEADER_LINE = /^ {0,3}\|[^|\n]+\|/
+const TABLE_DELIM_PREFIX = /^ {0,3}[|:-][|: \t-]*$/
+const TABLE_DELIM_CELL = /^:?-{1,}:?$/
+const TABLE_DELIM_PARTIAL_CELL = /^(?::?|:?-+:?)$/
+
+const isPendingBlockPrefix = (line: string): boolean => {
+  const quoteMatch = PENDING_QUOTE_PREFIX.exec(line)
+  const rest = quoteMatch ? line.slice(quoteMatch[0].length) : line.replace(/^[ \t]+/, "")
+  if (!rest) return quoteMatch !== null
+  return (
+    PENDING_HEADING.test(rest) ||
+    PENDING_UNORDERED.test(rest) ||
+    PENDING_ORDERED.test(rest) ||
+    PENDING_FENCE_PREFIX.test(rest) ||
+    PENDING_PIPE.test(rest)
+  )
+}
+
+const openTableHeaderParts = (line: string): string[] | null => {
+  if (!line || line.includes("<") || !OPEN_TABLE_HEADER_LINE.test(line)) return null
+  const parts = splitTableRow(line)
+  return parts && parts.length >= 2 ? parts : null
+}
+
+const isCompleteTableDelimiter = (line: string, expectedCols: number): boolean => {
+  if (!TABLE_DELIM_LINE.test(line)) return false
+  const parts = splitTableRow(line)
+  return !!parts && parts.length === expectedCols && parts.every((p) => TABLE_DELIM_CELL.test(p.trim()))
+}
+
+const isPartialTableDelimiter = (line: string, expectedCols: number): boolean => {
+  if (!TABLE_DELIM_PREFIX.test(line)) return false
+  if (isCompleteTableDelimiter(line, expectedCols)) return false
+  const parts = splitTableRow(line)
+  if (!parts || parts.length > expectedCols) return false
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!TABLE_DELIM_CELL.test(parts[i].trim())) return false
+  }
+  return TABLE_DELIM_PARTIAL_CELL.test(parts[parts.length - 1].trim())
+}
 
 /** Hold back trailing undecided syntax at the streaming edge so raw punctuation does not flash before `mend()`. */
 export const trimPendingWith = (block: string, mendFn: (s: string) => string): string => {
@@ -49,7 +93,13 @@ export const trimPendingWith = (block: string, mendFn: (s: string) => string): s
   const lastNl = block.lastIndexOf("\n")
   const lineStart = lastNl + 1
   const lastLine = block.slice(lineStart)
-  if (lastLine.length > 0 && (PENDING_LINE_MARKS.test(lastLine) || PENDING_FENCE_OPEN.test(lastLine))) {
+  if (firstNl >= 0 && firstNl === lastNl) {
+    const headerParts = openTableHeaderParts(firstLine)
+    if (headerParts && (lastLine.trim() === "" || isPartialTableDelimiter(lastLine, headerParts.length))) {
+      return firstLine
+    }
+  }
+  if (lastLine.length > 0 && (isPendingBlockPrefix(lastLine) || PENDING_FENCE_OPEN.test(lastLine))) {
     return lastNl < 0 ? "" : block.slice(0, lastNl)
   }
 
@@ -78,11 +128,20 @@ export const trimPendingWith = (block: string, mendFn: (s: string) => string): s
 
 /** Promote a streaming pipe header line (`| A | B |`) into a header-only table before the delimiter row arrives. */
 export const promoteOpenTable = (prepared: string, options: Options): RootContent[] | null => {
-  if (!prepared || prepared.includes("\n") || prepared.includes("<") || !OPEN_TABLE_HEADER_LINE.test(prepared)) {
+  if (!prepared || prepared.includes("<")) return null
+  const firstNl = prepared.indexOf("\n")
+  let headerLine = prepared
+  let trailingLine: string | null = null
+  if (firstNl >= 0) {
+    if (prepared.indexOf("\n", firstNl + 1) >= 0) return null
+    headerLine = prepared.slice(0, firstNl > 0 && prepared.charCodeAt(firstNl - 1) === 13 ? firstNl - 1 : firstNl)
+    trailingLine = prepared.slice(firstNl + 1)
+  }
+  const parts = openTableHeaderParts(headerLine)
+  if (!parts) return null
+  if (trailingLine !== null && trailingLine.trim() !== "" && !isPartialTableDelimiter(trailingLine, parts.length)) {
     return null
   }
-  const parts = splitTableRow(prepared)
-  if (!parts || parts.length < 2) return null
   const table: Table = {
     type: "table",
     align: parts.map(() => null),
