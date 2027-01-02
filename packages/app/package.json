@@ -6,8 +6,9 @@
   "scripts": {
     "web": "bun web/build.ts",
     "test": "bun --bun vp test run --root ../.. --project app",
+    "lint:go": "gofmt -l . | (! grep .) && go vet ./...",
     "test:go": "go test -count=1 ./...",
-    "verify": "bun run test:go && bun run test"
+    "verify": "bun run lint:go && bun run test:go && bun run test"
   },
   "dependencies": {
     "@effect-tavern/provider": "workspace:*",
