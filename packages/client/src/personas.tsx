@@ -4,7 +4,7 @@ import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { heldAsset } from "./held-assets.ts"
-import { ask, Avatar, blurField, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
+import { ask, Avatar, blurField, DetailEmpty, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { personas } from "./library.ts"
@@ -113,7 +113,20 @@ export const Personas = (props: Pane) => {
         </div>
       </aside>
       <section class="detail-card" aria-label={t("settings.personaDetail")}>
-        <Show when={persona()} fallback={<div class="empty">{t("settings.noPersonas")}</div>}>
+        <Show
+          when={persona()}
+          fallback={
+            <DetailEmpty
+              title={t("settings.personas")}
+              message={t("settings.noPersonas")}
+              action={t("settings.newPersona")}
+              disabled={creating()}
+              backLabel={props.backLabel}
+              onBack={props.onBack}
+              onAction={() => void create()}
+            />
+          }
+        >
           {(x) => (
             <>
               <header class="detail-header">

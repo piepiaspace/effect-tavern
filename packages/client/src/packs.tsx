@@ -13,7 +13,7 @@ import { Notice, type PackNotice } from "./pack-workbench.tsx"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { heldAsset } from "./held-assets.ts"
-import { ask, blurField, Name, newId, TextInput, ToList, type Pane } from "./controls.tsx"
+import { ask, blurField, DetailEmpty, Name, newId, TextInput, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
 import { packs, type Pack } from "./library.ts"
@@ -188,7 +188,19 @@ export const Packs = (props: Pane) => {
         </div>
       </aside>
       <section ref={(el) => (detail = el)} class="detail-card pack-detail-card" aria-label={t("settings.packs")}>
-        <Show when={pack()} fallback={<div class="empty">{t("packs.noPacks")}</div>}>
+        <Show
+          when={pack()}
+          fallback={
+            <DetailEmpty
+              title={t("settings.packs")}
+              message={t("packs.noPacks")}
+              action={t("packs.newPack")}
+              backLabel={props.backLabel}
+              onBack={props.onBack}
+              onAction={() => void create()}
+            />
+          }
+        >
           {(p) => {
             const holes = () => packHoles(p())
             const held = () => heldAsset("pack", p().id) !== undefined

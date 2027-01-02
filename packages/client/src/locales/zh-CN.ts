@@ -781,6 +781,7 @@ const zh = {
     nameExample: "例如 OpenAI / 硅基中转",
     noListing: "无模型列表",
     noMatch: "无匹配模型",
+    noProviderMatch: "没有匹配的服务商",
     noModels: "尚未添加模型",
     none: "尚未添加服务商",
     notListing: "列表无法解析",
@@ -1663,7 +1664,7 @@ const zh = {
     selectModel: "设为当前决策模型 {model}",
     clearModel: "停用当前决策模型 {model}",
     addCustom: "添加决策服务商",
-    none: "暂无决策服务商，点击左下角添加",
+    none: "尚未添加决策服务商",
   },
   promptTree: {
     title: "提示词树",

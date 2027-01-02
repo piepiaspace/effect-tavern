@@ -782,6 +782,7 @@ const en: Dict = {
     nameExample: "e.g. OpenAI / a relay",
     noListing: "No model list",
     noMatch: "No matching model",
+    noProviderMatch: "No matching provider",
     noModels: "No model yet",
     none: "No provider yet",
     notListing: "Unreadable list",
@@ -1667,7 +1668,7 @@ const en: Dict = {
     selectModel: "Use {model} as active decision model",
     clearModel: "Stop using {model} as active decision model",
     addCustom: "Add decision provider",
-    none: "No decision providers yet — click Add below",
+    none: "No decision provider yet",
   },
   promptTree: {
     title: "Prompt Tree",

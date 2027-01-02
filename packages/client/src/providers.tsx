@@ -11,6 +11,7 @@ import {
   ask,
   Avatar,
   copyKey,
+  DetailEmpty,
   DialogFoot,
   Drawer,
   FORMAT,
@@ -61,7 +62,6 @@ import { registry } from "./atom.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
-import { wide } from "./viewport.ts"
 import { t, type Words, words } from "./i18n.ts"
 import { CONNECTION_REFUSED, errorText } from "./response.ts"
 import { createTyped } from "./typed.ts"
@@ -399,7 +399,15 @@ export const Providers = (props: Pane) => {
           <Show
             when={tab() === "llm"}
             fallback={
-              <For each={shownDecision()} keyed={(p) => p.id}>
+              <For
+                each={shownDecision()}
+                keyed={(p) => p.id}
+                fallback={
+                  <Show when={search()}>
+                    <p class="none">{t("providers.noProviderMatch")}</p>
+                  </Show>
+                }
+              >
                 {(p) => (
                   <button
                     type="button"
@@ -415,7 +423,15 @@ export const Providers = (props: Pane) => {
               </For>
             }
           >
-            <For each={shownLlm()} keyed={(p) => p.id}>
+            <For
+              each={shownLlm()}
+              keyed={(p) => p.id}
+              fallback={
+                <Show when={search()}>
+                  <p class="none">{t("providers.noProviderMatch")}</p>
+                </Show>
+              }
+            >
               {(p) => (
                 <button
                   type="button"
@@ -454,20 +470,14 @@ export const Providers = (props: Pane) => {
                 when={currentDecision()?.id}
                 keyed
                 fallback={
-                  <>
-                    <Show when={!wide()}>
-                      <header class="detail-header">
-                        <ToList label={props.backLabel} onBack={props.onBack} />
-                        <h2>{t("decision.title")}</h2>
-                      </header>
-                    </Show>
-                    <div class="empty flex flex-col items-center gap-3">
-                      <span>{t("decision.none")}</span>
-                      <button type="button" class="btn sm" onClick={() => openAddDecision()}>
-                        <Plus /> <span>{t("providers.addProvider")}</span>
-                      </button>
-                    </div>
-                  </>
+                  <DetailEmpty
+                    title={t("decision.title")}
+                    message={t("decision.none")}
+                    action={t("providers.addProvider")}
+                    backLabel={props.backLabel}
+                    onBack={props.onBack}
+                    onAction={() => openAddDecision()}
+                  />
                 }
               >
                 {(id) => (
@@ -488,7 +498,20 @@ export const Providers = (props: Pane) => {
               </Show>
             }
           >
-            <Show when={currentLlm()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
+            <Show
+              when={currentLlm()?.id}
+              keyed
+              fallback={
+                <DetailEmpty
+                  title={t("providers.llmTab")}
+                  message={t("providers.none")}
+                  action={t("providers.addProvider")}
+                  backLabel={props.backLabel}
+                  onBack={props.onBack}
+                  onAction={() => openAddLlm()}
+                />
+              }
+            >
               {(id) => (
                 <ProviderDetail
                   id={id}
