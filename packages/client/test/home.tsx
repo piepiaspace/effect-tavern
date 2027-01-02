@@ -1,6 +1,6 @@
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
-// Home page in a real browser (#209, #352): finalized rosette-04 emblem, empty-shelf onboarding until a card exists,
-// shared free-chat composer, mobile surfaces Workshop & Manage cards on the home stage instead of inside the drawer,
+// Home page in a real browser (#209, #352): finalized rosette-04 emblem, card import and Workshop on the stage with or
+// without a card, shared free-chat composer, mobile keeps those two on the home stage instead of inside the drawer,
 // per-tab drafts stay isolated across home tabs and survive switching away and back, desktop "+" auto-focuses the
 // composer, the composer's Send waits for a line (what a line opens is test/chat.tsx's), and a player's card whose id
 // is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
@@ -51,7 +51,7 @@ fixture.run(
   async () => {
     await quiet()
 
-    // 1. Default noir-vinyl-cosmos interactive figure, figure switcher, empty-shelf onboarding visible, auto-focused on desktop.
+    // 1. Default noir-vinyl-cosmos interactive figure, figure switcher, home actions visible, auto-focused on desktop.
     const emblem = () => document.querySelector<SVGSVGElement>(".home-emblem")
     check(
       emblem()?.getAttribute("data-brand") === "noir-vinyl-cosmos" &&
@@ -119,11 +119,17 @@ fixture.run(
       soundToggle.click()
       await quiet()
     }
-    check(document.querySelector(".home-first") !== null, "empty-shelf onboarding should render when shelf is empty")
+    const homeActions = () =>
+      [...document.querySelectorAll<HTMLButtonElement>(".home-actions button")].map((b) => b.textContent?.trim())
+    const bothActions = [t("cards.importFile"), t("side.workshop")].join(", ")
+    check(
+      homeActions().join(", ") === bothActions,
+      `an empty shelf offers import-card and workshop (got [${homeActions().join(", ")}])`,
+    )
     const box = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
     check(document.activeElement === box(), "home composer should auto-focus on desktop entry")
 
-    // 2. Mobile drawer omits Workshop & Manage cards while Home surfaces them once a card exists.
+    // 2. Mobile drawer omits Workshop, which Home keeps on its stage.
     document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
     check(
       await until(() => document.querySelector(".drawer .sidebar") !== null),
@@ -154,17 +160,13 @@ fixture.run(
     await quiet()
     check(box().value === "第一页草稿", "switching back to home tab A restores its draft")
 
-    // 4. Empty-shelf onboarding hides once a card exists, whatever its id.
+    // 4. The same two actions stand once a card exists, whatever its id.
     const named: ShelfCard = { id: CardId.make("_free-chat"), title: "旧角色卡", origin: { via: "file" } }
     registry.set(cards, [named])
     await quiet()
-    check(document.querySelector(".home-first") === null, "onboarding hides once a card exists")
-    const homeActions = [...document.querySelectorAll<HTMLButtonElement>(".home-actions button")].map((b) =>
-      b.textContent?.trim(),
-    )
     check(
-      homeActions.includes(t("side.workshop")) && homeActions.includes(t("cards.importFile")),
-      `home actions should expose import-card and workshop (got [${homeActions.join(", ")}])`,
+      homeActions().join(", ") === bothActions,
+      `a shelf with a card offers the same two actions, once (got [${homeActions().join(", ")}])`,
     )
     document.querySelector<HTMLButtonElement>(".home-actions button")!.click()
     check(

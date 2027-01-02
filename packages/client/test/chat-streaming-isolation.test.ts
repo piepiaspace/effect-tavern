@@ -1,5 +1,5 @@
 // Structural regression tests for Round 2 streaming isolation:
-// 1. `chatIndex` runs 0 times across pure text/reasoning streaming bursts and rebuilds when `tool-end` completes.
+// 1. `chatIndex` runs 0 times across text/reasoning bursts and tools it does not read, and rebuilds when one it reads completes.
 // 2. rAF coalescing batches consecutive text/reasoning deltas into 1 update per frame and flushes ahead of structural frames.
 // 3. Per-parent `siblingsOf` projections isolate historical turns when new turns land under another parent.
 // 4. `segmentTurnPartsIncremental` preserves exact object identity for completed segments while only the tail streams.
@@ -44,7 +44,7 @@ const resetChat = () => {
   flush()
 }
 
-test("chatIndex rebuilds 0 times during pure text/reasoning streaming and rebuilds when tool-end completes", async () => {
+test("chatIndex rebuilds 0 times during pure text/reasoning streaming or an unrelated tool-end and rebuilds on an indexed one", async () => {
   resetChat()
   const convId = StoryId.make(42)
   const n0 = makeTurn(1, null)
@@ -136,6 +136,23 @@ test("chatIndex rebuilds 0 times during pure text/reasoning streaming and rebuil
     flush()
     assert.equal(indexRuns, runsAfterStart, "pure text/reasoning streaming must trigger 0 chatIndex rebuilds")
 
+    // A tool the index does not read completes: the turn shows it, the index stays the same object.
+    const indexBefore = lastIndex
+    const docs = { toolCallId: "tc0", name: "docs_read", input: { path: "cards" } }
+    controller.enqueue(
+      sseFrames([
+        ["tool-call", { kind: "tool-call", node: pending.id, step: 1, part: 0, ...docs }],
+        ["tool-end", { kind: "tool-end", node: pending.id, step: 1, call: { ...docs, status: "completed" } }],
+      ]),
+    )
+    await waitUntil(() => {
+      const part = registry.get(live)?.view.turn?.steps[1]?.parts[0]
+      return part?.type === "tool-call" && part.call.status === "completed"
+    })
+    flush()
+    assert.equal(indexRuns, runsAfterStart, "a tool outside the index must trigger 0 chatIndex rebuilds")
+    assert.equal(lastIndex, indexBefore)
+
     // Emit a completed tool-end with a draft -> chatIndex MUST rebuild and pick up the draft!
     controller.enqueue(
       sseFrames([
@@ -144,7 +161,7 @@ test("chatIndex rebuilds 0 times during pure text/reasoning streaming and rebuil
           {
             kind: "tool-call",
             node: pending.id,
-            step: 1,
+            step: 2,
             part: 0,
             toolCallId: "tc1",
             name: "cards_draft",
@@ -156,7 +173,7 @@ test("chatIndex rebuilds 0 times during pure text/reasoning streaming and rebuil
           {
             kind: "tool-end",
             node: pending.id,
-            step: 1,
+            step: 2,
             call: {
               toolCallId: "tc1",
               name: "cards_draft",

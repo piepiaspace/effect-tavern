@@ -1,10 +1,9 @@
 // Home (#209): where a fresh start and "+" land — an editorial, spacious stage with the interactive Projector Rosette
-// mechanism, direct Workshop and Card management cards, and at its foot the free chat's own composer
-// (chat-composer.tsx), whose words the mechanism answers as they are typed. Empty-shelf onboarding ("Add cards · Card
-// workshop") stays visible until the player has a card. Drafts are stored per home tab so opening "+" starts blank and
-// switching back preserves unfinished words. A line sent from here (Send, ⌘↵) opens a free chat in one step (#352,
-// chat-pages.ts `sendFirst`): the tab lands on the chat's reader with the line drawn as sent, and the conversation
-// exists once the server names it.
+// mechanism, the card import and Workshop keys (the same with or without a card on the shelf), and at its foot the free
+// chat's own composer (chat-composer.tsx), whose words the mechanism answers as they are typed. Drafts are stored per
+// home tab so opening "+" starts blank and switching back preserves unfinished words. A line sent from here (Send, ⌘↵)
+// opens a free chat in one step (#352, chat-pages.ts `sendFirst`): the tab lands on the chat's reader with the line
+// drawn as sent, and the conversation exists once the server names it.
 import { createEffect, createSignal, onSettled, Show } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
@@ -16,7 +15,6 @@ import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
 import { Import, Next, Prev, Workshop } from "./icons.tsx"
 import { open, showCard } from "./pages.ts"
-import { cards } from "./library.ts"
 import { tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
@@ -37,7 +35,6 @@ let booted = false
 
 export const Home = () => {
   const reveal = !booted
-  const shelf = read(cards)
   const strip = read(tabs)
   const tabId = () => strip().active
   const [pulse, setPulse] = createSignal(0)
@@ -151,63 +148,31 @@ export const Home = () => {
               <BrandLockup />
             </h1>
           </header>
-          {/* a new install has no card: keep onboarding visible; once cards exist, surface card import and workshop
-              directly on the home stage */}
           <div class={{ "home-reveal": reveal, "home-reveal-3": true }}>
-            <Show
-              when={!shelf().length}
-              fallback={
-                <div class="home-actions">
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
-                  >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Import />
-                    </span>
-                    <span class="home-card-label">{t("cards.importFile")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="home-card"
-                    onPointerEnter={onCardHover}
-                    onClick={runCard(() => open("workshop"))}
-                  >
-                    <span class="home-card-icon" aria-hidden="true">
-                      <Workshop />
-                    </span>
-                    <span class="home-card-label">{t("side.workshop")}</span>
-                  </button>
-                </div>
-              }
-            >
-              <div class="home-first">
-                <button
-                  type="button"
-                  class="home-card"
-                  onPointerEnter={onCardHover}
-                  onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
-                >
-                  <span class="home-card-icon" aria-hidden="true">
-                    <Import />
-                  </span>
-                  <span class="home-card-label">{t("cards.importFile")}</span>
-                </button>
-                <button
-                  type="button"
-                  class="home-card"
-                  onPointerEnter={onCardHover}
-                  onClick={runCard(() => open("workshop"))}
-                >
-                  <span class="home-card-icon" aria-hidden="true">
-                    <Workshop />
-                  </span>
-                  <span class="home-card-label">{t("side.workshop")}</span>
-                </button>
-              </div>
-            </Show>
+            <div class="home-actions">
+              <button
+                type="button"
+                class="home-card"
+                onPointerEnter={onCardHover}
+                onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
+              >
+                <span class="home-card-icon" aria-hidden="true">
+                  <Import />
+                </span>
+                <span class="home-card-label">{t("cards.importFile")}</span>
+              </button>
+              <button
+                type="button"
+                class="home-card"
+                onPointerEnter={onCardHover}
+                onClick={runCard(() => open("workshop"))}
+              >
+                <span class="home-card-icon" aria-hidden="true">
+                  <Workshop />
+                </span>
+                <span class="home-card-label">{t("side.workshop")}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
