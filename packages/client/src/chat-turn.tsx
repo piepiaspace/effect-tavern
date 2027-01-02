@@ -68,6 +68,8 @@ export const TurnView = (props: {
   conv: StoryId
   /** The conversation is Agent's (its mode is fixed when it opens): its turns are retried and copied, no more. */
   agent: boolean
+  /** Failed turns may open an analysis chat (false when this conversation is already an analysis). */
+  canAnalyze: boolean
   /** The turn's versions (the siblings under its parent, itself among them), oldest first. */
   versions: readonly ChatTurn[]
   /** The run in flight is this turn's. */
@@ -78,7 +80,6 @@ export const TurnView = (props: {
 }) => {
   const [supplying, setSupplying] = createSignal(false)
   const names = read(nameTable)
-  const open = read(held)
   const comparing = () => props.comparing && props.versions.length > 1
   const id = () => props.turn.id
   const index = () => props.versions.findIndex((v) => v.id === id())
@@ -126,7 +127,7 @@ export const TurnView = (props: {
           <Show when={props.turn.status === "failed" && props.turn.fault} fallback={statusText(props.turn)}>
             {(fault) => (
               // an analysis that fails itself is not analyzed in its turn
-              <ChatFault fault={fault()} onAnalyze={open() && !open()!.grant ? analyze : undefined} />
+              <ChatFault fault={fault()} onAnalyze={props.canAnalyze ? analyze : undefined} />
             )}
           </Show>
         </div>

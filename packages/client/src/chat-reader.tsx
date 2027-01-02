@@ -40,7 +40,7 @@ import { chatFollow } from "./chat-follow.ts"
 import { ChatWaiting } from "./chat-thought-chain.tsx"
 import { ChatHistory } from "./chat-trace.tsx"
 import { ensureExternalMcp } from "./external-mcp.ts"
-import { chatIndex } from "./chat-activity.ts"
+import { chatIndex, EMPTY_INDEX, extendChatIndex, type ChatIndex } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
 import { ChatTitle } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
@@ -124,12 +124,17 @@ export const ChatPage = () => {
   })
   const row = () => rows().find((r) => r.id === target())
   const scroll = chatFollow()
+  const convId = createMemo(() => h()?.id)
+  const canAnalyze = createMemo(() => Boolean(h() && !h()!.grant))
   const [compared, setCompared] = createSignal<{ chat: StoryId; parent: ChatTurn["parent"] }>()
-  const comparing = (turn: ChatTurn) =>
-    turn.status !== "pending" && compared()?.chat === h()?.id && compared()?.parent === turn.parent
+  const comparing = (turn: ChatTurn) => {
+    if (turn.status === "pending") return false
+    const c = compared()
+    return c !== undefined && c.parent === turn.parent && c.chat === convId()
+  }
   const compare = (turn: ChatTurn) => {
     scroll.pause()
-    setCompared(comparing(turn) ? undefined : { chat: h()!.id, parent: turn.parent })
+    setCompared(comparing(turn) ? undefined : { chat: convId()!, parent: turn.parent })
   }
   const retryCompare = async () => {
     const chat = registry.get(held)?.id
@@ -153,7 +158,6 @@ export const ChatPage = () => {
     }
   }
   const emptyAsks: readonly Ask[] = []
-  const convId = createMemo(() => h()?.id)
   const isAgent = createMemo(() => h()?.settings.mode === "agent")
   const liveTurn = () => lv()?.view.turn ?? null
   const liveId = createMemo(() => liveTurn()?.id)
@@ -165,11 +169,27 @@ export const ChatPage = () => {
     prevLiveId = next
   }, {})
   const isLive = (id: NodeId) => Boolean(liveByNode[id])
-  const indexedLive = read(liveIndexTurn)
-  const index = createMemo(() => {
-    const liveSnap = indexedLive()
-    return chatIndex(turns().map((n) => (liveSnap && liveSnap.id === n.id ? liveSnap : n)))
+  const committedTurns = createMemo(
+    () => {
+      const activeId = liveId()
+      return turns().filter((n) => n.id !== activeId && n.status !== "pending")
+    },
+    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+  )
+  let prevCommitted: readonly ChatTurn[] = []
+  let prevBase: ChatIndex = EMPTY_INDEX
+  const baseIndex = createMemo(() => {
+    const next = committedTurns()
+    const nextBase =
+      next.length === prevCommitted.length + 1 && prevCommitted.every((t, i) => next[i] === t)
+        ? extendChatIndex(prevBase, next[next.length - 1])
+        : chatIndex(next)
+    prevCommitted = next
+    prevBase = nextBase
+    return nextBase
   })
+  const indexedLive = read(liveIndexTurn)
+  const index = createMemo(() => extendChatIndex(baseIndex(), indexedLive()))
   // the conversation's bond to a failed turn, one Incident for as long as it is the one open
   const incident = createMemo(() => (ready() && h()?.grant ? h()!.id : undefined))
   const asks = createMemo(() => lv()?.asks ?? emptyAsks, { equals: (a, b) => a === b || (!a.length && !b.length) })
@@ -297,6 +317,7 @@ export const ChatPage = () => {
                           }}
                           conv={convId()!}
                           agent={isAgent()}
+                          canAnalyze={canAnalyze()}
                           versions={versions()}
                           live={liveNow()}
                           busy={going()}

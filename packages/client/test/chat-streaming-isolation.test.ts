@@ -4,15 +4,16 @@
 // 3. Per-parent `siblingsOf` projections isolate historical turns when new turns land under another parent.
 // 4. `segmentTurnPartsIncremental` preserves exact object identity for completed segments while only the tail streams.
 import assert from "node:assert/strict"
-import { createEffect, createMemo, createRoot, flush } from "solid-js"
+import { createEffect, createMemo, createRoot, createSignal, flush } from "solid-js"
 import { test } from "vite-plus/test"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import type { ChatLiveStep } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatLiveStep, ChatLiveToolCall, ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import { registry } from "../src/atom.ts"
-import { chatIndex } from "../src/chat-index.ts"
+import { read } from "../src/bridge.ts"
+import { chatIndex, EMPTY_INDEX, extendChatIndex, sameCompletedTools } from "../src/chat-index.ts"
 import { segmentTurnPartsIncremental, type SegmentMemo } from "../src/chat-segments.ts"
 import { activate, held, line, live, liveIndexTurn, run, siblingsOf as chatSiblingsOf } from "../src/chat-state.ts"
 import { siblingsOf as storySiblingsOf } from "../src/reading-line.ts"
@@ -539,4 +540,567 @@ test("stale aborted chat follow settling late does not cancel the new conversati
     globalThis.fetch = origFetch
     resetChat()
   }
+})
+
+test("non-indexed tool-end triggers 0 liveIndexTurn updates while indexed tool-end overlays onto baseIndex without rescanning history", async () => {
+  resetChat()
+  const convId = StoryId.make(44)
+  const n0: ChatTurn = {
+    ...makeTurn(1, null),
+    steps: [
+      {
+        parts: [
+          {
+            type: "tool-call",
+            call: {
+              toolCallId: "base-draft",
+              name: "cards_draft",
+              input: { edit: { card: "card-1" } },
+              status: "completed",
+              draftId: "d-1",
+              output: { storage: "inline", value: { draft: { id: "d-1", title: "Shuen", card: "card-1" } } },
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const pending = makeTurn(2, 1, "pending")
+  registry.set(held, {
+    id: convId,
+    log: L.of({ nodes: [n0], head: n0.id }),
+    revision: Revision.make("1"),
+    settings: {},
+    inherited: null,
+  })
+  flush()
+
+  let baseRuns = 0
+  let indexEffects = 0
+  let lastIndex = EMPTY_INDEX
+  const stop = createRoot((dispose) => {
+    const lv = read(live)
+    const liveId = createMemo(() => lv()?.view.turn?.id)
+    const turns = read(line)
+    const committedTurns = createMemo(
+      () => {
+        const activeId = liveId()
+        return turns().filter((n) => n.id !== activeId && n.status !== "pending")
+      },
+      { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+    )
+    const baseIndex = createMemo(() => {
+      baseRuns++
+      return chatIndex(committedTurns())
+    })
+    const indexedLive = read(liveIndexTurn)
+    const idx = createMemo(() => extendChatIndex(baseIndex(), indexedLive()))
+    createEffect(idx, (v) => {
+      indexEffects++
+      lastIndex = v
+    })
+    return dispose
+  })
+  flush()
+  assert.equal(baseRuns, 1)
+  assert.equal(indexEffects, 1)
+  assert.deepEqual(lastIndex.drafts.get("d-1"), { title: "Shuen", card: "card-1" })
+
+  const origFetch = globalThis.fetch
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url.includes("/commands")) {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            controller = c
+          },
+        }),
+      )
+    }
+    if (url.endsWith(`/chats/${convId}`)) {
+      return Response.json({
+        chat: { id: convId, busy: false, settings: {} },
+        nodes: [n0, { ...pending, status: "generated" }],
+        head: pending.id,
+        next: NodeId.make(3),
+        revision: Revision.make("3"),
+        settings: {},
+        inherited: { model: null },
+      })
+    }
+    return Response.json([])
+  }) as typeof fetch
+
+  try {
+    const runningRun = run({ kind: "send", input: { text: "check" } })
+    while (!controller) await Promise.resolve()
+
+    controller.enqueue(
+      sseFrames([
+        ["run", { kind: "run", runId: "r-idx" }],
+        ["change", { kind: "change", node: pending, head: pending.id, revision: Revision.make("2") }],
+      ]),
+    )
+    await waitUntil(() => registry.get(live)?.view.turn?.id === pending.id)
+    flush()
+    assert.equal(baseRuns, 1, "starting a pending turn must not rescan committed history")
+    assert.equal(indexEffects, 1, "starting a pending turn must not invalidate ChatHistory")
+
+    // Non-indexed tool-end frames must trigger 0 liveIndexTurn updates and 0 ChatHistory invalidations.
+    controller.enqueue(
+      sseFrames([
+        [
+          "tool-call",
+          { kind: "tool-call", node: pending.id, step: 0, part: 0, toolCallId: "ni-1", name: "docs_read", input: {} },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 0,
+            call: {
+              toolCallId: "ni-1",
+              name: "docs_read",
+              input: {},
+              status: "completed",
+              output: { storage: "inline", value: { title: "Guide" } },
+            },
+          },
+        ],
+        [
+          "tool-call",
+          { kind: "tool-call", node: pending.id, step: 0, part: 1, toolCallId: "ni-2", name: "world_act", input: {} },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 0,
+            call: {
+              toolCallId: "ni-2",
+              name: "world_act",
+              input: {},
+              status: "completed",
+              output: { storage: "inline", value: {} },
+            },
+          },
+        ],
+      ]),
+    )
+    await waitUntil(() => (registry.get(live)?.view.turn?.steps[0]?.parts.length ?? 0) === 2)
+    flush()
+    assert.equal(registry.get(liveIndexTurn), null, "non-indexed tool-end must not update liveIndexTurn")
+    assert.equal(baseRuns, 1, "non-indexed tool-end must not rescan committed history")
+    assert.equal(indexEffects, 1, "non-indexed tool-end must not invalidate ChatHistory")
+
+    // Indexed cards_draft replacing committed d-1 (with blob output) must inherit title/card from base.drafts.
+    controller.enqueue(
+      sseFrames([
+        [
+          "tool-call",
+          {
+            kind: "tool-call",
+            node: pending.id,
+            step: 1,
+            part: 0,
+            toolCallId: "ix-1",
+            name: "cards_draft",
+            input: { edit: { draft: "d-1" } },
+          },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 1,
+            call: {
+              toolCallId: "ix-1",
+              name: "cards_draft",
+              input: { edit: { draft: "d-1" } },
+              status: "completed",
+              draftId: "d-2",
+              output: {
+                storage: "blob",
+                hash: "0".repeat(64),
+                head: "",
+                tail: "",
+                totalLines: 10,
+                byteLength: 100,
+              },
+            },
+          },
+        ],
+      ]),
+    )
+    await waitUntil(() => registry.get(liveIndexTurn)?.id === pending.id)
+    flush()
+    assert.equal(baseRuns, 1, "indexed live tool-end must skip historical turns")
+    assert.equal(indexEffects, 2, "indexed live tool-end must update ChatHistory once")
+    assert.equal(lastIndex.retired.get("d-1"), "replaced")
+    assert.deepEqual(lastIndex.drafts.get("d-2"), { title: "Shuen", card: "card-1" })
+
+    // Another non-indexed tool-end after an indexed tool must STILL trigger 0 updates.
+    const snapAfterFirstIndexed = registry.get(liveIndexTurn)
+    controller.enqueue(
+      sseFrames([
+        [
+          "tool-call",
+          {
+            kind: "tool-call",
+            node: pending.id,
+            step: 1,
+            part: 1,
+            toolCallId: "ni-3",
+            name: "docs_search",
+            input: { query: "x" },
+          },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 1,
+            call: {
+              toolCallId: "ni-3",
+              name: "docs_search",
+              input: { query: "x" },
+              status: "completed",
+              output: { storage: "inline", value: { hits: [] } },
+            },
+          },
+        ],
+      ]),
+    )
+    await waitUntil(() => (registry.get(live)?.view.turn?.steps[1]?.parts.length ?? 0) === 2)
+    flush()
+    assert.equal(
+      registry.get(liveIndexTurn),
+      snapAfterFirstIndexed,
+      "non-indexed tool-end after indexed tool must keep liveIndexTurn stable",
+    )
+    assert.equal(indexEffects, 2, "non-indexed tool-end after indexed tool must not invalidate ChatHistory")
+
+    // Indexed cards_discard and config_apply must update retired and receipts accurately.
+    controller.enqueue(
+      sseFrames([
+        [
+          "tool-call",
+          {
+            kind: "tool-call",
+            node: pending.id,
+            step: 2,
+            part: 0,
+            toolCallId: "ix-2",
+            name: "cards_discard",
+            input: { draft: "d-2" },
+          },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 2,
+            call: {
+              toolCallId: "ix-2",
+              name: "cards_discard",
+              input: { draft: "d-2" },
+              status: "completed",
+              output: { storage: "inline", value: { withdrawn: "d-2" } },
+            },
+          },
+        ],
+        [
+          "tool-call",
+          {
+            kind: "tool-call",
+            node: pending.id,
+            step: 2,
+            part: 1,
+            toolCallId: "ix-3",
+            name: "config_apply",
+            input: { target: { kind: "pack", id: "pack-1" } },
+          },
+        ],
+        [
+          "tool-end",
+          {
+            kind: "tool-end",
+            node: pending.id,
+            step: 2,
+            call: {
+              toolCallId: "ix-3",
+              name: "config_apply",
+              input: { target: { kind: "pack", id: "pack-1" } },
+              status: "completed",
+              receiptId: "r-1",
+              output: { storage: "inline", value: { receipt: { id: "r-1", targetKind: "pack", targetId: "pack-1" } } },
+            },
+          },
+        ],
+      ]),
+    )
+    await waitUntil(() => (registry.get(liveIndexTurn)?.steps[2]?.parts.length ?? 0) === 2)
+    flush()
+    assert.equal(baseRuns, 1, "subsequent indexed live tool-ends must still skip historical turns")
+    assert.equal(lastIndex.retired.get("d-2"), "withdrawn")
+    assert.deepEqual(lastIndex.receipts.get("r-1"), { kind: "pack", id: "pack-1" })
+
+    controller.enqueue(sseFrames([["done", { kind: "done" }]]))
+    controller.close()
+    await runningRun
+  } finally {
+    globalThis.fetch = origFetch
+    stop()
+    resetChat()
+  }
+})
+
+test("extendChatIndex returns base by reference on no-ops and copies only changed maps", () => {
+  const base = chatIndex([
+    {
+      steps: [
+        {
+          parts: [
+            {
+              type: "tool-call",
+              call: {
+                toolCallId: "c1",
+                name: "cards_draft",
+                input: { card: { id: "card-a", title: "Alpha" } },
+                status: "completed",
+                draftId: "d-1",
+                output: { storage: "inline", value: { draft: { id: "d-1", title: "Alpha", card: "card-a" } } },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  ])
+
+  assert.equal(extendChatIndex(base, null), base)
+  assert.equal(extendChatIndex(base, { steps: [] }), base)
+  assert.equal(
+    extendChatIndex(base, {
+      steps: [
+        {
+          parts: [
+            {
+              type: "tool-call",
+              call: { toolCallId: "n1", name: "docs_read", input: {}, status: "completed" },
+            },
+          ],
+        },
+      ],
+    }),
+    base,
+    "non-indexed tools must return base by reference",
+  )
+  assert.equal(
+    extendChatIndex(base, {
+      steps: [
+        {
+          parts: [
+            {
+              type: "tool-call",
+              call: {
+                toolCallId: "r1",
+                name: "cards_read",
+                input: { draft: "d-1" },
+                status: "completed",
+                output: { storage: "inline", value: { draft: { id: "d-1", title: "Alpha", card: "card-a" } } },
+              },
+            },
+          ],
+        },
+      ],
+    }),
+    base,
+    "repeating existing draft metadata must return base by reference",
+  )
+
+  const withReceipt = extendChatIndex(base, {
+    steps: [
+      {
+        parts: [
+          {
+            type: "tool-call",
+            call: {
+              toolCallId: "a1",
+              name: "config_apply",
+              input: { target: { kind: "pack", id: "p-1" } },
+              status: "completed",
+              receiptId: "rc-1",
+              output: { storage: "inline", value: { receipt: { id: "rc-1", targetKind: "pack", targetId: "p-1" } } },
+            },
+          },
+        ],
+      },
+    ],
+  })
+  assert.notEqual(withReceipt, base)
+  assert.equal(withReceipt.drafts, base.drafts, "unchanged drafts map must be shared by reference")
+  assert.equal(withReceipt.retired, base.retired, "unchanged retired map must be shared by reference")
+  assert.notEqual(withReceipt.receipts, base.receipts)
+  assert.deepEqual(withReceipt.receipts.get("rc-1"), { kind: "pack", id: "p-1" })
+})
+
+test("held revision updates trigger 0 comparing() and canAnalyze re-evaluations across 500 mounted turns", () => {
+  resetChat()
+  const convId = StoryId.make(500)
+  const turns: ChatTurn[] = []
+  for (let i = 1; i <= 500; i++) {
+    turns.push(makeTurn(i, i === 1 ? null : i - 1))
+  }
+  registry.set(held, {
+    id: convId,
+    log: L.of({ nodes: turns, head: turns[turns.length - 1].id }),
+    revision: Revision.make("1"),
+    settings: {},
+    inherited: null,
+  })
+  flush()
+
+  let comparingEvals = 0
+  let grantEvals = 0
+  let setComparedFn!: (v: { chat: StoryId; parent: ChatTurn["parent"] } | undefined) => void
+  let lastCanAnalyze = false
+  const stop = createRoot((dispose) => {
+    const h = read(held)
+    const conv = createMemo(() => h()?.id)
+    const canAnalyze = createMemo(() => Boolean(h() && !h()!.grant))
+    const [compared, setCompared] = createSignal<{ chat: StoryId; parent: ChatTurn["parent"] }>()
+    setComparedFn = setCompared
+    const comparing = (turn: ChatTurn) => {
+      comparingEvals++
+      if (turn.status === "pending") return false
+      const c = compared()
+      return c !== undefined && c.parent === turn.parent && c.chat === conv()
+    }
+    for (const turn of turns) {
+      // Three <Show> guards per TurnView reading comparing()
+      for (let g = 0; g < 3; g++) {
+        const m = createMemo(() => comparing(turn))
+        createEffect(m, () => {})
+      }
+      // Failed-turn analyze guard reading props.canAnalyze
+      const gm = createMemo(() => {
+        grantEvals++
+        return canAnalyze()
+      })
+      createEffect(gm, (v) => {
+        lastCanAnalyze = v
+      })
+    }
+    return dispose
+  })
+  flush()
+  assert.equal(lastCanAnalyze, true)
+
+  // Reset counters after initial mount, then update held revision.
+  comparingEvals = 0
+  grantEvals = 0
+  registry.update(held, (h) => h && { ...h, revision: Revision.make("2") })
+  flush()
+  assert.equal(comparingEvals, 0, "held revision update must trigger 0 comparing() re-evaluations when not comparing")
+  assert.equal(grantEvals, 0, "held revision update must trigger 0 canAnalyze re-evaluations across 500 turns")
+
+  // Even while comparing one parent, held revision updates must still trigger 0 re-evaluations.
+  setComparedFn({ chat: convId, parent: NodeId.make(10) })
+  flush()
+  comparingEvals = 0
+  grantEvals = 0
+  registry.update(held, (h) => h && { ...h, revision: Revision.make("3") })
+  flush()
+  assert.equal(comparingEvals, 0, "held revision update must trigger 0 comparing() re-evaluations while comparing")
+  assert.equal(grantEvals, 0, "held revision update must trigger 0 canAnalyze re-evaluations while comparing")
+
+  // Setting grant flips canAnalyze to false.
+  registry.update(
+    held,
+    (h) => h && { ...h, grant: { conversation: convId, node: NodeId.make(1), source: StoryId.make(1) } as never },
+  )
+  flush()
+  assert.equal(lastCanAnalyze, false)
+
+  stop()
+  resetChat()
+})
+
+test("500-turn incremental overlay handles 20 sequential tool-end frames without rescanning history", () => {
+  const N = 500
+  const committed: ChatTurn[] = []
+  for (let i = 1; i <= N; i++) {
+    committed.push({
+      ...makeTurn(i, i === 1 ? null : i - 1),
+      steps: [
+        {
+          parts: [
+            {
+              type: "tool-call",
+              call: {
+                toolCallId: `r-${i}`,
+                name: "docs_read",
+                input: { id: `doc-${i}` },
+                status: "completed",
+                output: { storage: "inline", value: { title: `Doc ${i}` } },
+              },
+            },
+          ],
+        },
+      ],
+    })
+  }
+  const base = chatIndex(committed)
+  const liveTurn: ChatLiveTurn = {
+    id: NodeId.make(N + 1),
+    parent: NodeId.make(N),
+    input: { text: "live" },
+    status: "pending",
+    steps: [{ parts: [] }],
+  }
+
+  let prevSnap: ChatLiveTurn | null = null
+  let currentIndex = base
+  let liveIndexUpdates = 0
+  const parts: ChatLiveStep["parts"][number][] = []
+  for (let k = 0; k < 20; k++) {
+    const isIndexed = k % 5 === 4
+    const call: ChatLiveToolCall = isIndexed
+      ? {
+          toolCallId: `live-${k}`,
+          name: "cards_draft",
+          input: { card: { id: `lc-${k}`, title: `LC ${k}` } },
+          status: "completed" as const,
+          draftId: `ld-${k}`,
+          output: {
+            storage: "inline" as const,
+            value: { draft: { id: `ld-${k}`, title: `LC ${k}`, card: `lc-${k}` } },
+          },
+        }
+      : {
+          toolCallId: `live-${k}`,
+          name: "docs_read",
+          input: { id: `ldoc-${k}` },
+          status: "completed" as const,
+          output: { storage: "inline" as const, value: { title: `LDoc ${k}` } },
+        }
+    parts.push({ type: "tool-call", call })
+    const nextLive: ChatLiveTurn = { ...liveTurn, steps: [{ parts: [...parts] }] }
+    if (!sameCompletedTools(prevSnap, nextLive)) {
+      prevSnap = nextLive
+      liveIndexUpdates++
+      currentIndex = extendChatIndex(base, nextLive)
+    }
+  }
+  assert.equal(liveIndexUpdates, 4, "only the 4 indexed tool-end events should update liveIndexTurn")
+  assert.equal(currentIndex.drafts.size, 4)
+  assert.deepEqual(currentIndex.drafts.get("ld-19"), { title: "LC 19", card: "lc-19" })
 })

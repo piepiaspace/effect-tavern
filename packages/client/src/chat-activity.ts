@@ -10,6 +10,7 @@ import type { Key } from "./i18n.ts"
 export {
   chatIndex,
   EMPTY_INDEX,
+  extendChatIndex,
   groupTraceParts,
   retiredDrafts,
   type ChatIndex,
