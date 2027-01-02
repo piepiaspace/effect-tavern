@@ -1,3 +1,4 @@
+import { prepareCard } from "../src/assembly.ts"
 import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
@@ -155,7 +156,7 @@ test("the media and dock cards validate, project media/views, and preserve branc
         },
       ],
     }
-    const playing = { ...dock, theaters: dock.theaters!.map((p) => ({ ...p })) }
+    let playing = prepareCard(dock, 0)
     const inner = { mood: "平静", whisper: "心声占位。" }
     const M = fake((o) => {
       const doc = readStage(o)
@@ -165,7 +166,7 @@ test("the media and dock cards validate, project media/views, and preserve branc
       return defaultAnswer(doc, { inner, options: ["点头"], state: { 好感: 18 } })
     })
     const S = makeSession({
-      card: playing,
+      card: () => playing,
       rows: () => ({ pack }),
       model: () => M,
     })
@@ -210,7 +211,10 @@ test("the media and dock cards validate, project media/views, and preserve branc
       ),
       "/__media/dock/audio/morning.mp3",
     )
-    playing.theaters.find((p) => p.id === "inner")!.on = false
+    playing = prepareCard(
+      { ...dock, theaters: dock.theaters!.map((p) => (p.id === "inner" ? { ...p, on: false } : p)) },
+      1,
+    )
     const next = await collect(S.perform({ kind: "advance", parent: first.id, input: { text: "继续。" } }))
     assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)

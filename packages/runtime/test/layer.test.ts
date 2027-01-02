@@ -510,7 +510,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       ],
     })
     const c = { ...chat, lore: [{ id: "own", layers: ["The card's own."], unlock: { all: [] }, offer: { any: [] } }] }
-    const rows: Rows = { pack: packA }
+    let rows: Rows = { pack: packA }
     const S = makeSession({
       card: c,
       rows: () => rows,
@@ -540,7 +540,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
 
     // Unmounted, read on the next request: nothing throws, the old node's delivery reads "", the frame and the index drop
     // it, and no empty message reaches the provider, from the transcript or from a reword reusing the read.
-    rows.pack = undefined
+    rows = {}
     assert.deepEqual(S.node(n1.id).delivered, n1.delivered)
     assert.deepEqual(
       S.snapshot().nodes.map((n) => n.id),
