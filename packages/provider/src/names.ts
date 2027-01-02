@@ -1,6 +1,7 @@
-// Model directory: models.dev's models.json reduced to display identity plus objective model metadata
-// (reasoning, tools, vision, context/output limits) per `owner/model` key. The server's names.ts fetches and stores
-// it, GET /models/names hands it to the client; user per-model overrides stay in `ModelEntry`.
+// Model directory: models.dev's api.json reduced to one entry per `owner/model` key: display identity plus what the
+// directory claims of the model. A claim is for reading, never for gating: a relay may serve anything under a name. The
+// server's names.ts fetches and stores it, GET /models/names hands the client what its views show; user per-model
+// overrides stay in `ModelEntry`.
 export interface ModelMeta {
   /** Model supports internal reasoning / thinking. */
   readonly reasoning?: boolean
@@ -13,9 +14,19 @@ export interface ModelMeta {
   /** Max output tokens ceiling. */
   readonly output?: number
 }
+export type ReasoningOption =
+  | { readonly type: "toggle" }
+  | { readonly type: "budget_tokens" }
+  | { readonly type: "effort"; readonly values: readonly string[] }
 export interface NameEntry extends ModelMeta {
   readonly name: string
   readonly family: string
+  /** Model supports schema-bound JSON output. */
+  readonly structuredOutput?: boolean
+  /** The reasoning controls the maker's own API takes. */
+  readonly reasoningOptions?: readonly ReasoningOption[]
+  /** List price, USD per million tokens. */
+  readonly cost?: { readonly input?: number; readonly output?: number }
 }
 export type Names = Readonly<Record<string, NameEntry>>
 /** The table with its upstream version (short ETag hash from models.dev, empty when unknown). */
@@ -23,10 +34,8 @@ export interface NameTable {
   version: string
   names: Names
 }
-export interface Named extends ModelMeta {
-  owner: string
-  name: string
-  family: string
+export interface Named extends NameEntry {
+  readonly owner: string
 }
 /** The one cut of a model id: `bare` is the model, `path` what a relay files it under (`z-ai` of `z-ai/glm-5.3`, empty
  *  without one). The id itself stays whole wherever it is stored or sent; only its name on screen is the bare one. */
@@ -81,24 +90,26 @@ const realignColonSize = (s: string): string => {
   return at > 0 && COLON_SIZE_TAG.test(s.slice(at + 1)) ? `${s.slice(0, at)}-${s.slice(at + 1)}` : s
 }
 
-/** Normalize the bare segment before suffix peeling: case, Bedrock ARN prefix/revision, MiniMax shorthand, `:20b` tag,
- *  and pure `-latest` / `:latest` aliases. Keeps dots intact so peeled tags read cleanly. */
+/** Normalize the bare segment before suffix peeling: case, Bedrock ARN prefix/revision, MiniMax shorthand and `:20b` tag.
+ *  Keeps dots intact so peeled tags read cleanly. */
 const normalizeBase = (id: string): string => {
   let s = splitId(id).bare.toLowerCase()
   s = s.replace(BEDROCK_DOTTED, "").replace(BEDROCK_REVISION, "")
   if (s.startsWith("mm-")) s = `minimax-${s.slice(3)}`
-  s = realignColonSize(s)
-  return s.replace(/[-:]latest$/, "")
+  return realignColonSize(s)
 }
 
 /** Map lookup key: fold version separators (`.`, `,`, `_`, Fireworks `p` between digits) and underscores to `-`. */
 const keyOf = (s: string): string => s.replace(/(\d)[,._p](?=\d)/g, "$1-").replaceAll("_", "-")
 
-const stripDate = (s: string): string => s.replace(/@.*$/, "").replace(DATE_SNAPSHOT, "")
+const LATEST = /[-:]latest$/
+const nameOf = (key: string): string => keyOf(normalizeBase(key))
+const stripDate = (s: string): string => s.replace(LATEST, "").replace(/@.*$/, "").replace(DATE_SNAPSHOT, "")
 
-/** Peel one trailing suffix (paren tag, colon tag, `@` revision, date snapshot, quantization, or relay tier/variant),
+/** Peel one trailing suffix (pure `latest` alias, paren tag, colon tag, `@` revision, date snapshot, quantization, or relay tier/variant),
  *  returning the remaining stem and the stripped tag for display disambiguation. */
 const peelOne = (s: string): { stem: string; tag: string } | null => {
+  if (LATEST.test(s)) return { stem: s.replace(LATEST, ""), tag: "" }
   for (const p of PAREN_SUFFIXES) {
     if (s.endsWith(p)) {
       const stem = s.slice(0, -p.length).trimEnd()
@@ -107,8 +118,7 @@ const peelOne = (s: string): { stem: string; tag: string } | null => {
   }
   const colon = s.lastIndexOf(":")
   if (colon > 0) {
-    const tag = s.slice(colon + 1)
-    return { stem: s.slice(0, colon), tag: tag === "latest" ? "" : tag }
+    return { stem: s.slice(0, colon), tag: s.slice(colon + 1) }
   }
   const at = s.lastIndexOf("@")
   if (at > 0) return { stem: s.slice(0, at), tag: s.slice(at + 1) }
@@ -131,47 +141,123 @@ const peelOne = (s: string): { stem: string; tag: string } | null => {
   return null
 }
 
-/** Look up `stem` in the table, or after dropping 1–2 leading host/aggregator dash segments (`aihubmix-gpt-5.4`,
- *  `databricks-gemini-3-flash`, `zai-org-glm-4.5`), using the table itself as the oracle. */
-const lookupStem = (m: Map<string, Named>, stem: string): Named | undefined => {
+/** Who makes a family (its first word), where the maker goes by another name than the family does. */
+const MAKERS: Readonly<Record<string, string>> = {
+  claude: "anthropic",
+  codestral: "mistral",
+  command: "cohere",
+  devstral: "mistral",
+  ernie: "baidu",
+  flux: "black-forest-labs",
+  gemini: "google",
+  gemma: "google",
+  glm: "zhipuai",
+  glmv: "zhipuai",
+  gpt: "openai",
+  granite: "ibm",
+  grok: "xai",
+  hy: "tencent",
+  kimi: "moonshotai",
+  llama: "meta",
+  mimo: "xiaomi",
+  ministral: "mistral",
+  nemotron: "nvidia",
+  nova: "amazon",
+  o: "openai",
+  phi: "microsoft",
+  qwen: "alibaba",
+  seed: "bytedance-seed",
+  step: "stepfun",
+  text: "openai",
+  voxtral: "mistral",
+  whisper: "openai",
+}
+
+interface Hit {
+  readonly key: string
+  readonly known: Named
+}
+/** How near an entry's owner is to the maker of its family: the maker, a storefront of its name, anyone else. */
+const distance = ({ key, known }: Hit): number => {
+  const family = /^[a-z]+/.exec(known.family.toLowerCase() || nameOf(key))?.[0]
+  if (!family) return 2
+  const maker = Object.hasOwn(MAKERS, family) ? MAKERS[family] : family
+  const owner = known.owner.toLowerCase()
+  return owner === maker ? 0 : owner.startsWith(maker) || owner.startsWith(family) ? 1 : 2
+}
+/** The one entry a name shared by several means, whatever order the table lists them in: its maker's, and of one
+ *  owner's the plainest key, then the latest snapshot. Owners nothing tells apart (every router's `auto`) leave it
+ *  unsettled. */
+const settle = (hits: readonly Hit[]): Hit | undefined => {
+  if (hits.length === 1) return hits[0]
+  const nearest = Math.min(...hits.map(distance))
+  const near = hits.filter((h) => distance(h) === nearest)
+  const owners = new Set(near.map((h) => h.known.owner.toLowerCase()))
+  if (owners.size > 1) return undefined
+  return near.reduce((a, b) => ((b.key.length - a.key.length || (b.key > a.key ? -1 : 1)) < 0 ? b : a))
+}
+
+/** Entries by normalized `owner/model`, and by the model alone; `undefined` holds a name its owners leave unsettled. */
+interface Index {
+  readonly owned: ReadonlyMap<string, Hit | undefined>
+  readonly bare: ReadonlyMap<string, Hit | undefined>
+}
+/** The last word of a path, as owners are compared. */
+const ownerOf = (path: string): string => splitId(path).bare.toLowerCase()
+
+const cache = new WeakMap<Names, Index>()
+/** The table by normalized id, built once per table: exact keys first, then aliases without date or `latest` where no
+ *  exact key of as near an owner holds the name (`gpt-4o-2024-11-20` keeps its own entry, `claude-3.7-sonnet` falls to
+ *  the dated one). */
+const index = (names: Names): Index => {
+  const had = cache.get(names)
+  if (had) return had
+  const rows = Object.entries(names).map(([key, v]) => {
+    const owner = splitId(splitId(key).path).bare
+    const hit: Hit = { key, known: { ...v, owner, name: v.name.replace(/ \(latest\)$/i, "") } }
+    const base = normalizeBase(key)
+    return { hit, owner: owner.toLowerCase(), exact: keyOf(base), alias: keyOf(stripDate(base)) }
+  })
+  const by = (name: (row: (typeof rows)[number], stem: string) => string) => {
+    const map = new Map<string, Hit | undefined>()
+    for (const stem of ["exact", "alias"] as const) {
+      const groups = new Map<string, Hit[]>()
+      for (const row of rows) {
+        const k = row[stem] && name(row, row[stem])
+        if (!k) continue
+        const group = groups.get(k)
+        if (group) group.push(row.hit)
+        else groups.set(k, [row.hit])
+      }
+      for (const [k, hits] of groups) {
+        const had = map.get(k)
+        const hit = settle(hits)
+        if (!map.has(k) || (hit && (!had || distance(hit) < distance(had)))) map.set(k, hit)
+      }
+    }
+    return map
+  }
+  const built = { owned: by((row, stem) => `${row.owner}/${stem}`), bare: by((_, stem) => stem) }
+  cache.set(names, built)
+  return built
+}
+
+/** Look up `stem` under the owner the id names (an alias there yields to a nearer owner's entry), then alone, then after
+ *  dropping 1–2 leading host/aggregator dash segments (`aihubmix-gpt-5.4`, `databricks-gemini-3-flash`,
+ *  `zai-org-glm-4.5`), using the table as the oracle. A lone word left over (`fast`, `auto`) is a tier, not a model. */
+const lookupStem = ({ owned, bare }: Index, owner: string, stem: string): Hit | undefined => {
   const k = keyOf(stem)
-  const direct = m.get(k)
-  if (direct) return direct
+  const own = owned.get(`${owner}/${k}`)
+  const alone = bare.get(k)
+  if (own && (!alone || nameOf(own.key) === k || distance(own) <= distance(alone))) return own
+  if (bare.has(k)) return alone
   const segs = k.split("-")
   for (let n = 1; n <= 2 && n < segs.length; n++) {
-    const hit = m.get(segs.slice(n).join("-"))
+    const rest = segs.slice(n).join("-")
+    const hit = /[-\d]/.test(rest) ? bare.get(rest) : undefined
     if (hit) return hit
   }
   return undefined
-}
-
-const cache = new WeakMap<Names, Map<string, Named>>()
-/** The table by normalized id, built once per table: exact keys first, then date-stripped aliases only where no exact
- *  key holds the name (`gpt-4o-2024-11-20` keeps its own entry, `claude-3.7-sonnet` falls to the dated one). */
-const index = (names: Names) => {
-  let map = cache.get(names)
-  if (map) return map
-  map = new Map()
-  const entry = (k: string, v: NameEntry): Named => {
-    const slash = k.indexOf("/")
-    return {
-      owner: slash >= 0 ? k.slice(0, slash) : "",
-      name: v.name.replace(/ \(latest\)$/i, ""),
-      family: v.family,
-      ...(v.reasoning !== undefined && { reasoning: v.reasoning }),
-      ...(v.tools !== undefined && { tools: v.tools }),
-      ...(v.vision !== undefined && { vision: v.vision }),
-      ...(v.context !== undefined && { context: v.context }),
-      ...(v.output !== undefined && { output: v.output }),
-    }
-  }
-  for (const [k, v] of Object.entries(names)) map.set(keyOf(normalizeBase(k)), entry(k, v))
-  for (const [k, v] of Object.entries(names)) {
-    const b = keyOf(stripDate(normalizeBase(k)))
-    if (b && !map.has(b)) map.set(b, entry(k, v))
-  }
-  cache.set(names, map)
-  return map
 }
 
 /** What a model id says, read once for every view: its bare name and path, who makes it, its display name, and the
@@ -179,30 +265,42 @@ const index = (names: Names) => {
 export interface Identity {
   path: string
   bare: string
-  /** the table's owner, else the path's last part, else the bare name's first word: what the lists group by */
+  /** who makes it by the table, else the path's last part, else the bare name's first word: what the lists group by */
   owner: string
   /** what the UI shows: the table's name (with any peeled variant/date tags in parens so sibling tiers stay distinct),
    *  else the bare id */
   displayName: string
   /** the table's entry, matched directly, after host reprefix stripping, or after fixpoint suffix peeling */
   known?: Named
+  /** the table's own key for `known` */
+  readonly matchedId?: string
 }
 
 export const identify = (names: Names, id: string): Identity => {
   const { path, bare } = splitId(id)
-  const m = index(names)
+  const ix = index(names)
+  const filed = ownerOf(path)
   let stem = normalizeBase(id)
   const tags: string[] = []
-  let known = lookupStem(m, stem)
-  while (!known) {
+  let hit = lookupStem(ix, filed, stem)
+  while (!hit) {
     const peeled = peelOne(stem)
     if (!peeled) break
     stem = peeled.stem
     if (peeled.tag) tags.unshift(peeled.tag)
-    known = lookupStem(m, stem)
+    hit = lookupStem(ix, filed, stem)
   }
-  const owner = known?.owner || (path ? splitId(path).bare : bare.split(/[-_]/)[0]).toLowerCase()
-  const kept = known ? tags.filter((tag) => !known.name.toLowerCase().includes(tag.toLowerCase())) : []
-  const displayName = known ? (kept.length > 0 ? `${known.name} (${kept.join(", ")})` : known.name) : bare
-  return { path, bare, owner, displayName, ...(known && { known }) }
+  if (!hit) return { path, bare, owner: filed || bare.split(/[-_]/)[0].toLowerCase(), displayName: bare }
+  const { key, known } = hit
+  // a host's own entry for another's model (`azure/gpt-5`) still groups under who makes it
+  const maker = ix.bare.get(nameOf(key)) ?? hit
+  const kept = tags.filter((tag) => !known.name.toLowerCase().includes(tag.toLowerCase()))
+  return {
+    path,
+    bare,
+    owner: maker.known.owner || filed || bare.split(/[-_]/)[0].toLowerCase(),
+    displayName: kept.length > 0 ? `${known.name} (${kept.join(", ")})` : known.name,
+    known,
+    matchedId: key,
+  }
 }

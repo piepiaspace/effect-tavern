@@ -3,15 +3,19 @@ import {
   DirectResult,
   Draft,
   EventTag,
+  fmt,
   From,
   FROM,
   Icon,
+  PaneSwitcher,
   Part,
   Pills,
   PTEXT,
+  Slot,
   sourceLabel,
   toolName,
   type Glyph,
+  type Pane,
 } from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
@@ -101,7 +105,7 @@ import {
 import { compiledOf } from "./card-state.ts"
 import { KeyValues, Reading, Value } from "./readings.tsx"
 import { Analyze, CallFault, StageFailure } from "./stage-failures.tsx"
-import { SearchField, Segment, WrapMark } from "./controls.tsx"
+import { SearchField, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { WindowTag } from "./budget-fields.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
@@ -130,22 +134,12 @@ const CHANNEL = { act: "act", note: "note", both: "act + note", invoke: "invoke"
 // answered, so a failed attempt shows beside what landed, and a turn whose calls are gone still shows its record. On a
 // phone the two are one tab each: a tap on a line opens its detail, and the chain keeps its place behind it. Opens on
 // the path's last node; prev / next walk the path, `[` `]` too, Escape goes back (pages.ts).
-const fmt = (n: number) => n.toLocaleString("en-US")
 const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
 const TRUNC = "min-w-0 truncate"
 const UNDER = "under shrink-0 inline-flex items-center gap-0.5 text-warn text-caption"
 const HITS = "hits shrink-0 px-1 rounded-pill bg-ink text-surface-1 font-mono text-caption"
 const COL = "flex-1 min-h-0 flex flex-col"
 
-/** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has any. */
-const Slot = (p: { mark: string; value?: number }) => (
-  <span class="empty:hidden">
-    <Show when={p.value !== undefined}>
-      <i class="not-italic opacity-70">{p.mark}</i>
-      {fmt(p.value!)}
-    </Show>
-  </span>
-)
 const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) => (
   <span class="metrics inline-flex shrink-0 gap-3 text-ink-3 font-mono text-caption whitespace-nowrap">
     <span class="empty:hidden">{props.ms === undefined ? "" : secs(props.ms)}</span>
@@ -1007,7 +1001,7 @@ export const Inspect = (props: { id: Id }) => {
   const all = read(log)
   const line = read(path)
   const view = read(card)
-  const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline") // the phone's tab; "node" is the detail
+  const [pane, setPane] = createSignal<Pane>("pipeline") // the phone's tab; "node" is the detail
   const [q, setQ] = createSignal("")
   const at = () => line().findIndex((n) => n.id === props.id) // -1: a sibling off the reading line
   const vs = createMemo(() => {
@@ -1071,18 +1065,7 @@ export const Inspect = (props: { id: Id }) => {
             <Sums id={props.id} />
           </Loading>
         </Errored>
-        <span class="panes">
-          <Segment
-            small
-            label={t("common.view")}
-            value={pane()}
-            options={[
-              { value: "pipeline", label: t("inspector.pipeline") },
-              { value: "node", label: t("inspector.detail") },
-            ]}
-            onPick={setPane}
-          />
-        </span>
+        <PaneSwitcher value={pane()} onPick={setPane} />
       </header>
       <AsyncView>
         <InspectBody id={props.id} q={q().trim()} onOpen={() => setPane("node")} />

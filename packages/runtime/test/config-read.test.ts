@@ -2,6 +2,8 @@
 // A write that names one place twice, or a place inside another, is refused naming both.
 import { it } from "@effect/vitest"
 import type { Provider } from "@effect-tavern/provider"
+import { DEFAULTS } from "@effect-tavern/provider/src/capabilities.ts"
+import type { Names } from "@effect-tavern/provider/src/names.ts"
 import { Effect, type Schema } from "effect"
 import assert from "node:assert/strict"
 import { configProposeOp, configReadOp, configTestProviderOp } from "../src/catalog/config.ts"
@@ -53,6 +55,8 @@ it.effect("lists revisions only, then reads the named settings in request order 
       { kind: "hat", id: "relay-hat", name: "Relay hat", revision: snapshotHash(HAT) },
       { kind: "pack", id: "pack-1", name: "基础写作包", revision: snapshotHash(PACK) },
     ])
+    assert.ok(index.targets.every((t) => !("facts" in t)))
+    const authoring = { completion: "json", prefers: ["tools", "structured"], cost: "quality", hat: true }
     const ids = [VENDOR.id, narrator.id, HAT.id, narrator.id, "builtin:author"]
     const named = yield* configReadOp.run({ ids }, ctx)
     const listed = (id: string) => index.targets.find((t) => t.id === id)!
@@ -72,16 +76,120 @@ it.effect("lists revisions only, then reads the named settings in request order 
               models: "https://relay.example/v1/models",
             },
           },
-          modelFormats: { main: "anthropic", "main-spare": "anthropic" },
+          models: {
+            main: { format: "anthropic", capabilities: DEFAULTS.anthropic },
+            "main-spare": { format: "anthropic", capabilities: DEFAULTS.anthropic },
+          },
         },
       },
-      { ...listed(narrator.id), value: DELTA },
+      {
+        ...listed(narrator.id),
+        value: DELTA,
+        facts: {
+          works: {
+            narrate: { completion: "prose", prefers: ["prefill"], cost: "quality", hat: true },
+            polish: { completion: "json", prefers: ["prefill"], cost: "quality", hat: true },
+          },
+        },
+      },
       { ...listed(HAT.id), value: HAT },
-      { ...listed("builtin:author"), value: {} },
+      {
+        ...listed("builtin:author"),
+        value: {},
+        facts: {
+          works: {
+            chat: {
+              completion: "text",
+              needs: ["tools"],
+              prefers: ["tools", "structured"],
+              cost: "quality",
+              hat: false,
+            },
+            compile: authoring,
+            sort: authoring,
+            review: authoring,
+          },
+        },
+      },
     ])
+    // the passes a decision service answers are no work of a language model
+    const sweep = (yield* configReadOp.run({ ids: ["builtin:sweep"] }, ctx)).targets[0]
+    const economy = { prefers: ["structured"], cost: "economy" }
+    assert.deepEqual(sweep.facts, {
+      works: {
+        title: { completion: "text", ...economy, hat: false },
+        observe: { completion: "json", ...economy, hat: false },
+        motifs: { completion: "json", ...economy, hat: true },
+      },
+    })
     const missing = yield* Effect.flip(configReadOp.run({ ids: [narrator.id, "vendr"] }, ctx))
     assert.equal(missing.code, "rejected")
     assert.equal(missing.message, "config.read: no setting vendr: config.read with no ids lists them all")
+  }),
+)
+
+it.effect("the directory's claims stand beside what a model runs as, and move no revision, write or gate", () =>
+  Effect.gen(function* () {
+    const relay: Provider = {
+      ...VENDOR,
+      models: [
+        { id: ModelId.make("relay/glm-5:free") },
+        { id: ModelId.make("house-blend"), format: "openai-compatible", capabilities: { prefill: false } },
+        // a request resolves an id listed twice to its first entry
+        { id: ModelId.make("house-blend"), format: "gemini" },
+      ],
+    }
+    const claims = {
+      name: "GLM-5",
+      reasoning: true,
+      reasoningOptions: [{ type: "effort", values: ["low", "high"] }],
+      tools: false,
+      structuredOutput: true,
+      context: 200_000,
+    } as const
+    const under = (names: Names): OpContext => {
+      const { ports, modelNames } = settingsHost({ providers: [relay], agents: { [narrator.id]: DELTA }, names })
+      return { surface: "chat", ports: { writes: ports, modelNames } }
+    }
+    const priced = (input: number): Names => ({ "zhipuai/glm-5": { family: "glm", ...claims, cost: { input } } })
+    const read = (names: Names) =>
+      Effect.map(configReadOp.run({ ids: [relay.id, narrator.id] }, under(names)), (r) => r.targets)
+    const [before, agentBefore] = yield* read(priced(1))
+    assert.deepEqual(before.facts?.["models"], {
+      "relay/glm-5:free": {
+        format: "anthropic",
+        capabilities: DEFAULTS.anthropic,
+        claimed: { matchedId: "zhipuai/glm-5", ...claims, cost: { input: 1 } },
+      },
+      "house-blend": {
+        format: "openai-compatible",
+        capabilities: { ...DEFAULTS["openai-compatible"], prefill: false },
+      },
+    })
+    const [after, agentAfter] = yield* read(priced(7))
+    assert.notDeepEqual(after.facts, before.facts)
+    assert.deepEqual([after.revision, agentAfter], [before.revision, agentBefore])
+
+    // the list asks the directory nothing
+    const unasked: OpContext = {
+      surface: "chat",
+      ports: { ...under({}).ports, modelNames: () => assert.fail("the index read the directory") },
+    }
+    const index = yield* configReadOp.run({}, unasked)
+    assert.equal(index.targets.find((t) => t.id === relay.id)?.revision, before.revision)
+
+    // a work that needs tools takes the model whose claim says it has none: what runs is `capabilities`
+    const ctx = under(priced(7))
+    const proposed = yield* configProposeOp.run(
+      {
+        target: { kind: "agent", id: "builtin:author" },
+        set: [{ path: "/works/chat/model", value: { provider: relay.id, model: "relay/glm-5:free" } }],
+        summary: "Chat on the relay",
+      },
+      ctx,
+    )
+    assert.ok(proposed.proposal, proposed.problems.join())
+    yield* applyWrite("config.apply", ctx, proposed.proposal)
   }),
 )
 
@@ -245,10 +353,10 @@ it.effect("providerFacts lists raw and completed URLs, masks embedded credential
           error: "A provider URL must be a valid absolute URL.",
         },
       },
-      modelFormats: {
-        "gpt-5": "openai-compatible",
-        "claude-4": "anthropic",
-        "gemini-2.5": "gemini",
+      models: {
+        "gpt-5": { format: "openai-compatible", capabilities: DEFAULTS["openai-compatible"] },
+        "claude-4": { format: "anthropic", capabilities: DEFAULTS.anthropic },
+        "gemini-2.5": { format: "gemini", capabilities: DEFAULTS.gemini },
       },
     })
   }),

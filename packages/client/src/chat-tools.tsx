@@ -1,12 +1,7 @@
 // The foot of the free chat's composer: what can be put in (a text file), who answers (the mode, until the first line
 // fixes it), on which model, and, once a playground sets it, how hard it thinks (an Agent's is its role's).
-import type {
-  ChatMode,
-  ChatModelPair,
-  ChatSettings,
-  ChatSettingsPatch,
-  EffortLevel,
-} from "@effect-tavern/runtime/src/chat.ts"
+import type { Effort } from "@effect-tavern/provider/src/effort.ts"
+import type { ChatMode, ChatModelPair, ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import {
   Menu as ActionMenu,
@@ -43,7 +38,7 @@ const Ticked = () => (
   </MenuItemIndicator>
 )
 /** The connection's own effort, and the five there are. */
-const EffortRows = (props: { value: EffortLevel | undefined; pick: (level: EffortLevel | null) => void }) => (
+const EffortRows = (props: { value: Effort | undefined; pick: (level: Effort | null) => void }) => (
   <MenuRadioGroup
     aria-label={t("chat.set.effort")}
     value={props.value ?? "inherit"}

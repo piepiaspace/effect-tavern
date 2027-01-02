@@ -10,7 +10,7 @@ import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { registry } from "../src/atom.ts"
 import { Confirm } from "../src/controls.tsx"
-import { t } from "../src/i18n.ts"
+import { chooseLocale, locale, t } from "../src/i18n.ts"
 import { decision, defaultProxy, providers, secrets } from "../src/library.ts"
 import { DECISION } from "../src/providers.tsx"
 import { Settings } from "../src/settings.tsx"
@@ -35,6 +35,7 @@ let probeOk = true
 /** Where each probe went, and what the page's writes wait for before they land. */
 const probed: string[] = []
 let slowWrites: Promise<void> | undefined
+let failNextPutProvider = false
 
 globalThis.fetch = tracked(async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
@@ -67,6 +68,11 @@ globalThis.fetch = tracked(async (input, init) => {
   const putMatch = path.match(/^\/api\/decision\/providers\/([^/]+)$/)
   if (putMatch && method === "PUT") {
     await slowWrites
+    if (failNextPutProvider) {
+      failNextPutProvider = false
+      writes.push({ method, path, body })
+      return Response.json({ message: "provider save failed" }, { status: 400 })
+    }
     const id = ProviderId.make(decodeURIComponent(putMatch[1]))
     const next: DecisionProvider = { id, ...(body as Omit<DecisionProvider, "id">) }
     writes.push({ method, path, body: next })
@@ -88,7 +94,13 @@ globalThis.fetch = tracked(async (input, init) => {
 
   if (path === "/api/decision/active" && method === "PUT") {
     writes.push({ method, path, body })
-    state = { ...state, active: body as DecisionTarget | null }
+    const target = body as DecisionTarget | null
+    if (target !== null) {
+      const p = state.providers.find((x) => x.id === target.provider)
+      if (!p || !p.enabled || !p.models.includes(target.model))
+        return Response.json({ message: "invalid decision active target" }, { status: 400 })
+    }
+    state = { ...state, active: target }
     return Response.json(state)
   }
 
@@ -108,6 +120,12 @@ globalThis.fetch = tracked(async (input, init) => {
     await slowWrites
     writes.push({ method, path, body })
     storedSecrets = storedSecrets.map((s) => (s.id === keyMatch[1] ? { ...s, hint: "sk-re****0000" } : s))
+    return Response.json(storedSecrets)
+  }
+  if (keyMatch && method === "DELETE") {
+    writes.push({ method, path })
+    const gone = decodeURIComponent(keyMatch[1])
+    storedSecrets = storedSecrets.filter((s) => s.id !== gone)
     return Response.json(storedSecrets)
   }
   if (path === "/api/secrets" && method === "GET") return Response.json(storedSecrets)
@@ -206,7 +224,17 @@ async function run() {
   visible<HTMLButtonElement>(".m-probe")[0].click()
   check(await until(() => probing), "Model probe started")
   const urlInput = visible<HTMLInputElement>(`input[aria-label="${t("providers.apiUrl")}"]`)[0]
-  enter(urlInput, "https://relay.example/v1")
+  urlInput.value = "https://relay.example/v1"
+  urlInput.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  check(
+    await until(
+      () =>
+        document.querySelector(".detail-card .resolved")?.textContent?.trim() ===
+        `https://relay.example/v1${DECISION_FORMATS.openrouter.path}`,
+    ),
+    "Inline API URL preview updates immediately before blur",
+  )
+  urlInput.dispatchEvent(new Event("change", { bubbles: true }))
   urlInput.blur()
   check(
     await until(() => !visible<HTMLButtonElement>(".m-probe")[0]?.disabled),
@@ -298,14 +326,61 @@ async function run() {
     registry.get(decision).active?.model === "cloudflare/clef",
     "Clicking model row sets it as active Decision model",
   )
+  check(
+    document.querySelector(".m-row .tag.ok")?.textContent?.trim() === t("decision.active"),
+    "Active model renders green Active badge",
+  )
+  if (wide()) check(!!document.querySelector(".master-list .dot.on"), "Active enabled provider lights sidebar dot")
 
-  // 6. Disabling provider preserves active selection; mobile back returns to list; adding second provider works side by side.
+  // Clicking the active model row again clears decision.active via PUT /decision/active (null).
+  await click(`button[aria-label="${t("decision.clearModel", { model: "cloudflare/clef" })}"]`)
+  check(
+    registry.get(decision).active === null &&
+      writes.at(-1)?.path === "/api/decision/active" &&
+      writes.at(-1)?.body === null,
+    "Clicking active model row sends null and clears active selection",
+  )
+  check(!document.querySelector(".m-row .tag.ok"), "Clearing active model removes Active badge")
+  if (wide()) check(!document.querySelector(".master-list .dot.on"), "Clearing active model turns off sidebar dot")
+  // Re-activate cloudflare/clef before testing disabled provider state.
+  await click(`button[aria-label="${t("decision.selectModel", { model: "cloudflare/clef" })}"]`)
+  check(registry.get(decision).active?.model === "cloudflare/clef", "Model can be re-activated after clearing")
+
+  // 6. Disabling provider preserves active selection, shows muted paused badge, disables unselected rows;
+  //    mobile back returns to list; failed add rolls back secret and shows inline error.
   await click(`.detail-header button[role="switch"][aria-label="${t("providers.enabled")}"]`)
   check(
     registry.get(decision).providers[0]?.enabled === false &&
       registry.get(decision).active?.model === "cloudflare/clef",
     "Disabling provider preserves active selection",
   )
+  check(!document.querySelector(".m-row .tag.ok"), "Disabled provider never shows green Active badge")
+  check(
+    document.querySelector(".m-row .tag:not(.ok)")?.textContent?.trim() === t("decision.paused"),
+    "Disabled provider shows muted Paused badge on selected model",
+  )
+  if (wide()) check(!document.querySelector(".master-list .dot.on"), "Disabling provider turns off sidebar dot")
+  const unselectedBtn = document.querySelector<HTMLButtonElement>(
+    `button[aria-label="${t("decision.selectModel", { model: "cloudflare/clef-flash" })}"]`,
+  )
+  const selectedBtn = document.querySelector<HTMLButtonElement>(
+    `button[aria-label="${t("decision.clearModel", { model: "cloudflare/clef" })}"]`,
+  )
+  check(unselectedBtn?.disabled === true, "Unselected model row is disabled while provider is off")
+  check(selectedBtn?.disabled === false, "Selected paused model row stays clickable to clear")
+
+  // New locale keys update reactively on language switch.
+  const prevLocale = locale()
+  chooseLocale(prevLocale === "en" ? "zh-CN" : "en")
+  await quiet()
+  check(
+    document.querySelector(".m-row .tag:not(.ok)")?.textContent?.trim() === t("decision.paused") &&
+      !!document.querySelector(`button[aria-label="${t("decision.clearModel", { model: "cloudflare/clef" })}"]`),
+    "New decision locale keys update reactively on language switch",
+  )
+  chooseLocale(prevLocale)
+  await quiet()
+
   if (!wide()) {
     await click(`.detail-header button[aria-label="${t("controls.backToList")}"]`)
     check(pane() === "list", "Mobile back returns from Decision detail to Decision list")
@@ -313,10 +388,30 @@ async function run() {
   await click(".master-foot .btn", t("providers.addProvider"))
   check(await until(() => document.querySelector(".modal[data-open]")), "Second add provider modal opened")
   const m2 = document.querySelector<HTMLElement>(".modal[data-open]")!
-  enter(
-    m2.querySelector<HTMLInputElement>(`input[placeholder="${DECISION_FORMATS.openrouter.name}"]`)!,
-    "Google Backup",
+  const m2Name = m2.querySelector<HTMLInputElement>(`input[placeholder="${DECISION_FORMATS.openrouter.name}"]`)!
+  const m2Key = m2.querySelector<HTMLInputElement>(`input[placeholder="${t("providers.enterKey")}"]`)!
+  enter(m2Name, "Google Backup")
+  enter(m2Key, "sk-backup-temp-0123456789")
+  const secretsBeforeFail = storedSecrets.length
+  failNextPutProvider = true
+  await click(".modal .btn.primary", t("common.add"))
+  check(
+    await until(() => m2.querySelector('[role="alert"]')?.textContent?.trim() === t("common.actionFailed")),
+    "Failed provider add renders localized inline error",
   )
+  check(!!document.querySelector(".modal[data-open]"), "Failed provider add keeps modal open")
+  check(
+    m2Name.value === "Google Backup" && m2Key.value === "sk-backup-temp-0123456789",
+    "Draft stays intact after error",
+  )
+  check(
+    storedSecrets.length === secretsBeforeFail &&
+      writes.some((w) => w.method === "DELETE" && w.path.startsWith("/api/secrets/")),
+    "Failed provider add deletes newly created secret with zero orphans",
+  )
+  enter(m2Key, "")
+  await quiet()
+  check(!m2.querySelector('[role="alert"]'), "Editing input clears inline error")
   await click(".modal .btn.primary", t("common.add"))
   check(
     await until(() => registry.get(decision).providers.length === 2),

@@ -93,7 +93,7 @@ export const DecisionProviderDetail = (props: {
   const state = read(decision)
   const vault = read(secrets)
   const p = () => state().providers.find((x) => x.id === props.id)
-  const isActive = (provider: ProviderId, model: ModelId) => {
+  const isSelected = (provider: ProviderId, model: ModelId) => {
     const a = state().active
     return a?.provider === provider && a.model === model
   }
@@ -169,8 +169,11 @@ export const DecisionProviderDetail = (props: {
   const models = (x: DecisionProvider) => x.models.filter((id) => hit(id, mq()))
   const testAll = (x: DecisionProvider) =>
     probing.testAll(groupedModels(models(x), nameTable().names).flatMap(([, ids]) => ids))
-  const pickActive = (provider: ProviderId, model: ModelId) =>
-    void setDecisionActive({ provider, model }).catch(saveFail)
+  const pickActive = (provider: DecisionProvider, model: ModelId) => {
+    const selected = isSelected(provider.id, model)
+    if (!selected && !props.isEnabled(provider)) return
+    void setDecisionActive(selected ? null : { provider: provider.id, model }).catch(saveFail)
+  }
 
   return (
     <Show when={p()}>
@@ -280,7 +283,9 @@ export const DecisionProviderDetail = (props: {
                   <Gear />
                 </Tip>
               </div>
-              <div class="resolved pl-0.5 font-mono text-caption text-ink-3 truncate">{decisionUrl(x())}</div>
+              <div class="resolved pl-0.5 font-mono text-caption text-ink-3 truncate">
+                {decisionUrl({ format: x().format, url: baseUrl.text(), exact: x().exact })}
+              </div>
             </div>
 
             <div class="flex flex-col gap-2">
@@ -346,20 +351,29 @@ export const DecisionProviderDetail = (props: {
                   )}
                   row={(id, twin) => {
                     const probe = () => slotOf(id())
-                    const active = () => isActive(x().id, id())
+                    const selected = () => isSelected(x().id, id())
+                    const enabled = () => props.isEnabled(x())
+                    const active = () => enabled() && selected()
                     return (
                       <>
                         <div class={{ "m-row": true, added: active() }}>
                           <button
                             type="button"
                             class="m-face m-open"
-                            aria-pressed={active() ? "true" : "false"}
-                            aria-label={t("decision.selectModel", { model: id() })}
-                            onClick={() => pickActive(x().id, id())}
+                            disabled={!enabled() && !selected()}
+                            aria-pressed={selected() ? "true" : "false"}
+                            aria-label={
+                              selected()
+                                ? t("decision.clearModel", { model: id() })
+                                : t("decision.selectModel", { model: id() })
+                            }
+                            onClick={() => pickActive(x(), id())}
                           >
                             <ModelFace id={id()} twin={twin()} />
-                            <Show when={active()}>
-                              <span class="tag ok shrink-0">{t("decision.active")}</span>
+                            <Show when={selected()}>
+                              <span class={{ tag: true, ok: active(), "shrink-0": true }}>
+                                {active() ? t("decision.active") : t("decision.paused")}
+                              </span>
                             </Show>
                           </button>
                           <ProbeButton

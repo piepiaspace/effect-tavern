@@ -53,10 +53,7 @@ export const chatTitles = ({
     const task: Asking = { over }
     asking.set(id, task)
     task.fiber = Effect.runFork(
-      Effect.suspend(() => {
-        const invocation = prepareTitle(role, model)
-        return invocation.run(askTitle(model, turns, invocation))
-      }).pipe(
+      Effect.suspend(() => askTitle(model, turns, prepareTitle(role, model))).pipe(
         Effect.map((made) => {
           if (made === null) return null
           const title = data.chats.entitle(id, made, task.over)

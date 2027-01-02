@@ -375,6 +375,8 @@ export const ordinals = (rs: readonly Row[]): (number | undefined)[] => {
     return same.length > 1 ? same.indexOf(i) + 1 : undefined
   })
 }
+export const fmt = (n: number) => n.toLocaleString("en-US")
+
 /** Whether the cache slot exists: any call of the turn read or wrote the cache. */
 export const cached = (calls: readonly Call[]): boolean =>
   calls.some((c) => c.usage.cacheRead > 0 || c.usage.cacheWrite > 0)

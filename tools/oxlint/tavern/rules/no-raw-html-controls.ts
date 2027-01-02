@@ -3,8 +3,8 @@
 // fields of fields.tsx (TextInput, TextArea, Manuscript, SearchField, InlineSearch, SecretInput), never in a raw
 // <input> or <textarea>. A file picker (`type="file"`, literal) has no face and stays raw. `allow` names the files that
 // are themselves such a field: fields.tsx, and the composers.
-import { defineRule } from "@oxlint/plugins"
-import type { ESTree } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
+import type { ESTree } from "vite-plus/lint/plugins"
 
 const BANNED_ELEMENTS = new Set(["select", "dialog"])
 const FIELD_ELEMENTS = new Set(["input", "textarea"])

@@ -1,11 +1,14 @@
+import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { PackTransferSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { Button } from "@ui-sdk/solid/button"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createSignal, For, Show } from "solid-js"
+import { type Accessor, createEffect, createSignal, For, Show } from "solid-js"
 import { Code } from "./code.tsx"
-import { blurField, dialogHandle, Field, SearchField } from "./controls.tsx"
+import { ask, blurField, DialogFoot, dialogHandle, Field, Modal, SearchField } from "./controls.tsx"
 import { type Key, t, type Words } from "./i18n.ts"
 import { notify } from "./toast.ts"
 import { Plus } from "./icons.tsx"
+import { ItemTransferActions } from "./pack-transfer.tsx"
 
 export interface PackNotice extends Words {
   error?: boolean
@@ -142,6 +145,132 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
     beginSave,
     onMoved,
   }
+}
+
+type PackEditor<T> = ReturnType<typeof usePackEditor<T>>
+
+interface PackEditTransfer<T> {
+  pack: Layer
+  packs?: readonly Layer[]
+  when?: (editing: T) => boolean
+  section: (editing: T) => PackTransferSection
+  itemId: (editing: T) => string
+  itemName?: (editing: T) => string
+  beforeTransfer?: () => boolean | void | Promise<boolean | void>
+  onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
+}
+
+interface PackEditDelete<T> {
+  when: (editing: T) => boolean
+  name: (editing: T) => string
+  onDelete: (editing: T) => void | Promise<void>
+}
+
+export const PackEditModal = <T,>(props: {
+  editor: PackEditor<T>
+  title: string
+  narrow?: boolean
+  transfer?: PackEditTransfer<T>
+  headerExtra?: (editing: Accessor<T>) => JSX.Element
+  delete?: PackEditDelete<T>
+  saveDisabled?: (editing: T) => boolean
+  onSubmit: (editing: T) => void | Promise<unknown>
+  children: (editing: Accessor<T>) => JSX.Element
+}) => {
+  const showTransfer = (e: T) => Boolean(props.transfer && (props.transfer.when ? props.transfer.when(e) : true))
+  return (
+    <Modal
+      title={props.title}
+      narrow={props.narrow}
+      controller={props.editor.dlg}
+      onClose={props.editor.onClose}
+      extra={
+        props.transfer || props.headerExtra ? (
+          <Show when={props.editor.editing()}>
+            {(e) => (
+              <>
+                <Show when={showTransfer(e())}>
+                  <ItemTransferActions
+                    pack={props.transfer!.pack}
+                    packs={props.transfer!.packs ?? []}
+                    section={props.transfer!.section(e())}
+                    itemId={props.transfer!.itemId(e())}
+                    itemName={props.transfer!.itemName?.(e())}
+                    beforeTransfer={props.transfer!.beforeTransfer}
+                    onCopied={(_, renamed) => {
+                      const tr = props.transfer
+                      tr?.onTransferred?.(tr.pack.id, renamed)
+                    }}
+                    onMoved={(_, renamed) => {
+                      const tr = props.transfer
+                      props.editor.onMoved()
+                      tr?.onTransferred?.(tr.pack.id, renamed)
+                    }}
+                    onError={props.editor.setFormError}
+                  />
+                </Show>
+                {props.headerExtra?.(e)}
+              </>
+            )}
+          </Show>
+        ) : undefined
+      }
+    >
+      <Show when={props.editor.editing()}>
+        {(e) => (
+          <form
+            class="polish-modal-form contents"
+            novalidate
+            onSubmit={(ev) => {
+              ev.preventDefault()
+              void props.onSubmit(e())
+            }}
+          >
+            <div class="modal-body">
+              {props.children(e)}
+              <Show when={props.editor.formError()}>
+                {(msg) => (
+                  <p class="warn" role="alert">
+                    {msg().text()}
+                  </p>
+                )}
+              </Show>
+            </div>
+            <DialogFoot
+              held={props.editor.saving()}
+              onCancel={() => props.editor.dlg.close()}
+              start={
+                props.delete ? (
+                  <Show when={props.delete.when(e())}>
+                    <Button
+                      class="btn ghost danger"
+                      disabled={props.editor.saving()}
+                      onClick={() => {
+                        const item = e()
+                        const del = props.delete!
+                        const run = () => void del.onDelete(item)
+                        ask(t("common.confirmDeleteItem", { name: del.name(item) }), run)
+                      }}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </Show>
+                ) : undefined
+              }
+            >
+              <Button
+                type="submit"
+                class="btn primary"
+                disabled={props.editor.saving() || Boolean(props.saveDisabled?.(e()))}
+              >
+                {t("common.save")}
+              </Button>
+            </DialogFoot>
+          </form>
+        )}
+      </Show>
+    </Modal>
+  )
 }
 
 export const PackToolbar = <F extends string>(props: {

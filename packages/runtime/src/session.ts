@@ -49,7 +49,6 @@ import { storyLog } from "./pipeline/story.ts"
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
 export type Phase = (typeof phases)[number]
-export type RouteStage = Phase | "author"
 export { Pair } from "./ids.ts"
 
 export type { Node } from "./derived.ts" // internal complete projection; clients use projection.ts
