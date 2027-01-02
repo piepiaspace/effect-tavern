@@ -263,8 +263,10 @@ export const patchStory = (id: StoryId, change: RoutePayload<"PATCH /stories/:id
 export const nameStory = (id: StoryId, title: string): Promise<void> => patchStory(id, { title })
 /** Starred or not: the same write as a name. */
 export const starStory = (id: StoryId, starred: boolean): Promise<void> => patchStory(id, { starred })
-/** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
-export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
+/** The search of a card's stories (every card's without one): those whose turns hold `q`, as hits by story (stories.ts
+ *  `Hit`). */
+export const searchStories = (q: string, card: CardId | null): Promise<Hit[]> =>
+  req("GET /stories/search", { query: { q, card: card ?? undefined } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
 export const exportUrl = (id: StoryId, ext: "md" | "json", kind: "story" | "chat" = "story"): string =>
   `${base}/${kind === "chat" ? "chats" : "stories"}/${id}/export.${ext}`

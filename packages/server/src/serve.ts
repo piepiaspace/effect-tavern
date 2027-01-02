@@ -192,7 +192,7 @@ export const handle = (
       .handle("deleteMany", ({ headers, payload }) =>
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
       )
-      .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "")))
+      .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "", query.card)))
       .handle("update", ({ params, headers }) =>
         storyRoute(params.id, (id) =>
           reply(() => {

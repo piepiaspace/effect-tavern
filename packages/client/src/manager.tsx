@@ -85,7 +85,8 @@ export const Manager = (props: {
   const ask = (text: string) => {
     setQ(text)
     setHits(new Map())
-    run(text, props.chats ? searchChats : searchStories, setHits)
+    const card = at()
+    run(text, props.chats ? searchChats : (query) => searchStories(query, card), setHits)
   }
   const list = createMemo(
     () =>

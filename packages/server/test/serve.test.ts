@@ -683,9 +683,13 @@ test("the HTTP API over a real listener", () =>
       choices: { persona: unknown }
     }
     assert.deepEqual([onNun.choices.persona, onNun.updated], [{ kind: "persona", id: "nun" }, acted.updated]) // this story's alone, like a star
-    const search = async (q: string) =>
-      (await (await fetch(`${base}/stories/search?q=${encodeURIComponent(q)}`)).json()) as unknown[]
-    assert.deepEqual(await search("onward"), [{ id: story, turn: 1, kind: "input", text: "onward", count: 1 }])
+    const search = async (q: string, card?: string) =>
+      (await (
+        await fetch(`${base}/stories/search?${new URLSearchParams({ q, ...(card !== undefined && { card }) })}`)
+      ).json()) as unknown[]
+    const onward = [{ id: story, turn: 1, kind: "input", text: "onward", count: 1 }]
+    assert.deepEqual([await search("onward"), await search("onward", chat.id)], [onward, onward])
+    assert.deepEqual(await search("onward", "other-card"), [])
     assert.deepEqual(
       (await search("HELLO")).map((h) => (h as { id: number; kind: string }).kind), // the prose, ASCII case folded
       ["reply", "reply"], // this story's turn and the first story's (the fake answers every act with "hello world")
