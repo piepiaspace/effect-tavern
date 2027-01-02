@@ -10,6 +10,7 @@ import {
   ask,
   Avatar,
   blurField,
+  DetailEmpty,
   DialogFoot,
   dialogHandle,
   Drawer,
@@ -93,7 +94,20 @@ export const ExternalMcp = (props: Pane) => {
       </aside>
       <section class="detail-card" aria-label={t("externalMcp.detail")}>
         {/* keyed by id: another server is a fresh detail, a save is not */}
-        <Show when={current()?.id} keyed fallback={<div class="empty">{t("externalMcp.none")}</div>}>
+        <Show
+          when={current()?.id}
+          keyed
+          fallback={
+            <DetailEmpty
+              title={t("settings.mcp")}
+              message={t("externalMcp.none")}
+              action={t("externalMcp.add")}
+              backLabel={props.backLabel}
+              onBack={props.onBack}
+              onAction={() => openAdd()}
+            />
+          }
+        >
           {(id) => (
             <Show when={servers().find((s) => s.id === id)}>
               {(s) => <Detail server={s()} backLabel={props.backLabel} onBack={props.onBack} />}

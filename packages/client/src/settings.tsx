@@ -6,6 +6,7 @@ import { read } from "./bridge.ts"
 import {
   ask,
   blurField,
+  DetailEmpty,
   DialogFoot,
   dialogHandle,
   Modal,
@@ -17,12 +18,13 @@ import {
   WrapMark,
   type Pane,
 } from "./controls.tsx"
-import { Close, Down, Expand, Export, Import, Send, Plus, Stack, Trash } from "./icons.tsx"
+import { Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { NARRATOR, notesOn, roleOf, settingsOf, templateConflicts } from "./agents.ts"
 import { conflictText, toolNameOk, uniqueAssetName, validToolInput, withDeliver } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
 import { MessageFields } from "./hat-message-fields.tsx"
 import { HatMount, toastNotes, wearers } from "./hat-mount.tsx"
+import { SlotEditor } from "./hat-slots.tsx"
 import { Agents } from "./agent-settings.tsx"
 import { Appearance } from "./appearance.tsx"
 import { Cards } from "./cards.tsx"
@@ -30,9 +32,8 @@ import { ExternalMcp } from "./external-mcp-settings.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { shownRevision } from "./checkpoint-wire.ts"
-import { type EntryRole, switchEntryRole, withReasoning } from "./hat-entries.ts"
+import type { EntryRole } from "./hat-entries.ts"
 import { heldAsset } from "./held-assets.ts"
-import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
 import { Personas } from "./personas.tsx"
 import { Providers } from "./providers.tsx"
@@ -489,7 +490,20 @@ const Templates = (props: Pane) => {
         </div>
       </aside>
       <section class="detail-card" aria-label={t("settings.hatDetail")}>
-        <Show when={hat()} fallback={<div class="empty">{t("settings.noHats")}</div>}>
+        <Show
+          when={hat()}
+          fallback={
+            <DetailEmpty
+              title={t("settings.templates")}
+              message={t("settings.noHats")}
+              action={t("settings.newHatShort")}
+              disabled={creating()}
+              backLabel={props.backLabel}
+              onBack={props.onBack}
+              onAction={() => void create()}
+            />
+          }
+        >
           {(h) => {
             const held = () => heldAsset("hat", h().id) !== undefined
             const slot = (s: Slot) => (
@@ -684,228 +698,3 @@ const Templates = (props: Pane) => {
     </>
   )
 }
-
-/** One message or tool-handshake capsule inside a template slot. */
-const SlotCapsule = (props: {
-  entry: HatEntry
-  unfinished?: string
-  stageTool: (raw?: string) => void
-  index: number
-  total: number
-  conflict: boolean
-  onOpenModal: () => void
-  onStage: (f: (said: HatEntry[]) => HatEntry[]) => void
-  onEdit: (f: (said: HatEntry[]) => HatEntry[]) => void
-}) => {
-  const [showReasoning, setShowReasoning] = createSignal(false)
-  let reasonBox: HTMLTextAreaElement | undefined
-  const reasoningOpen = () =>
-    (props.entry.role === "assistant" || props.entry.role === "tool") &&
-    (Boolean(props.entry.reasoning) || showReasoning())
-  const toolName = () => (props.entry.role === "tool" ? props.entry.toolName : "")
-  const toolInput = () => (props.entry.role === "tool" ? (props.unfinished ?? props.entry.toolInput ?? "{}") : "{}")
-
-  const swapWith = (delta: -1 | 1) => {
-    const idx = props.index
-    props.onEdit((l) => {
-      const next = [...l]
-      const a = next[idx]
-      const b = next[idx + delta]
-      if (a && b) {
-        next[idx] = b
-        next[idx + delta] = a
-      }
-      return next
-    })
-  }
-
-  return (
-    <div class={{ "msg-capsule": true, conflict: props.conflict }}>
-      <MessageFields
-        mode="inline"
-        role={props.entry.role}
-        reasoning={props.entry.reasoning ?? ""}
-        reasoningOpen={reasoningOpen()}
-        text={props.entry.text}
-        toolName={toolName()}
-        toolInput={toolInput()}
-        toolInputOk={validToolInput(toolInput())}
-        onReasonRef={(el) => (reasonBox = el)}
-        onPickRole={(role) => {
-          const idx = props.index
-          if (role !== "assistant" && role !== "tool") setShowReasoning(false)
-          if (role !== "tool") props.stageTool()
-          props.onEdit((l) => l.map((x, j) => (j === idx ? switchEntryRole(x, role) : x)))
-        }}
-        onToggleReasoning={() => {
-          if (props.entry.reasoning?.trim()) {
-            reasonBox?.focus()
-            return
-          }
-          if (props.entry.reasoning) {
-            const idx = props.index
-            setShowReasoning(false)
-            props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, "", true) : x)))
-            return
-          }
-          const next = !showReasoning()
-          setShowReasoning(next)
-          if (next) requestAnimationFrame(() => reasonBox?.focus())
-        }}
-        onReasonFocus={() => setShowReasoning(true)}
-        onReasonInput={(reasoning) => {
-          const idx = props.index
-          setShowReasoning(true)
-          props.onStage((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning) : x)))
-        }}
-        onReasonChange={(reasoning) => {
-          const idx = props.index
-          if (!reasoning.trim()) setShowReasoning(false)
-          props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning, true) : x)))
-        }}
-        onTextInput={(text) => {
-          const idx = props.index
-          props.onStage((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-        }}
-        onTextChange={(text) => {
-          const idx = props.index
-          props.onEdit((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-        }}
-        onToolNameInput={(nextName) => {
-          const idx = props.index
-          props.onStage((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)))
-        }}
-        onToolNameChange={(raw) => {
-          const idx = props.index
-          const nextName = raw.trim()
-          if (!toolNameOk(nextName)) return // shown with why, staged as typed
-          props.onEdit((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)))
-        }}
-        onToolInputInput={(nextInput) => {
-          const idx = props.index
-          if (!validToolInput(nextInput)) {
-            props.stageTool(nextInput)
-            return
-          }
-          props.stageTool()
-          props.onStage((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
-        }}
-        onToolInputChange={(raw) => {
-          const idx = props.index
-          if (!validToolInput(raw)) return
-          const nextInput = raw.trim() || "{}"
-          props.stageTool()
-          props.onEdit((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
-        }}
-        onKeyDown={leaveArea}
-        onInputKeyDown={leaveInput}
-        barExtra={
-          <>
-            <span class="spacer" />
-            <Show when={props.total > 1}>
-              <button
-                type="button"
-                class="icon sm"
-                disabled={props.index === 0}
-                aria-label={t("settings.moveUp")}
-                onClick={() => swapWith(-1)}
-              >
-                <Send aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="icon sm"
-                disabled={props.index === props.total - 1}
-                aria-label={t("settings.moveDown")}
-                onClick={() => swapWith(1)}
-              >
-                <Down aria-hidden="true" />
-              </button>
-            </Show>
-            <button type="button" class="icon sm" aria-label={t("common.expand")} onClick={() => props.onOpenModal()}>
-              <Expand aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="icon sm"
-              aria-label={t("settings.removeMessage")}
-              onClick={() => {
-                const idx = props.index
-                props.onEdit((l) => l.filter((_, j) => j !== idx))
-              }}
-            >
-              <Close aria-hidden="true" />
-            </button>
-          </>
-        }
-      />
-    </div>
-  )
-}
-
-/** One slot of a template: compact empty bar when unconfigured; unified inline capsules when populated, with `+ 添加`
- *  and `<Expand />` opening the focused message modal. */
-const SlotEditor = (props: {
-  label: string
-  said: readonly HatEntry[]
-  toolDraft: (index: number) => string | undefined
-  stageTool: (index: number, raw?: string) => void
-  muted?: boolean
-  conflictIndex?: number
-  onOpenModal: (index: number | null) => void
-  onStage: (f: (said: HatEntry[]) => HatEntry[]) => void
-  onEdit: (f: (said: HatEntry[]) => HatEntry[]) => void
-}) => (
-  <section class="hat-slot" aria-label={props.label}>
-    <Show
-      when={props.said.length > 0}
-      fallback={
-        <div class={{ "hat-slot-empty": true, muted: !!props.muted }}>
-          <h3 class="text-body font-semibold">{props.label}</h3>
-          <button
-            type="button"
-            class="btn sm ghost"
-            aria-label={t("settings.addMessage")}
-            onClick={() => props.onOpenModal(null)}
-          >
-            <Plus aria-hidden="true" /> <span>{t("common.add")}</span>
-          </button>
-        </div>
-      }
-    >
-      <div class="flex flex-col gap-2">
-        <div class="block-title">
-          <h3>{props.label}</h3>
-          <span class="text-footnote text-ink-3 tabular-nums">{props.said.length}</span>
-          <div class="right">
-            <button
-              type="button"
-              class="btn sm"
-              aria-label={t("settings.addMessage")}
-              onClick={() => props.onOpenModal(null)}
-            >
-              <Plus aria-hidden="true" /> <span>{t("common.add")}</span>
-            </button>
-          </div>
-        </div>
-        <div class="flex flex-col gap-2">
-          <For each={props.said} keyed={false}>
-            {(m, i) => (
-              <SlotCapsule
-                entry={m()}
-                unfinished={props.toolDraft(i)}
-                stageTool={(raw) => props.stageTool(i, raw)}
-                index={i}
-                total={props.said.length}
-                conflict={props.conflictIndex === i}
-                onOpenModal={() => props.onOpenModal(i)}
-                onStage={(f) => props.onStage(f)}
-                onEdit={(f) => props.onEdit(f)}
-              />
-            )}
-          </For>
-        </div>
-      </div>
-    </Show>
-  </section>
-)

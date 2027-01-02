@@ -359,6 +359,30 @@ const fixtures: FixtureEntry[] = [
     () => "decision model selection, missing targets and connection tests work in a browser",
   ],
   [
+    "test/detail-empty.tsx",
+    () => "empty detail panes show mobile back navigation and creation actions across all six settings sections",
+    ["--window-size=390,844", COARSE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
+    "test/detail-empty.tsx",
+    () => "empty detail panes omit mobile headers on desktop and provider search shows localized zero-match text",
+    ["--window-size=1280,800", FINE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
     "test/proxy-page.tsx",
     () => "proxy validation, retry and clearing, and the model names' update, work through settings",
   ],
