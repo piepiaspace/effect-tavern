@@ -23,32 +23,39 @@ const SQL_NEIGHBOR_CHAR_CAP = 3_500
 const USER_TEXT = (alias: string) =>
   `case when trim(coalesce(${alias}.note, ''), ${SPACE}) = '' then coalesce(${alias}.text, '') when trim(coalesce(${alias}.text, ''), ${SPACE}) = '' then coalesce(${alias}.note, '') else ${alias}.text || char(10) || ${alias}.note end`
 
+/** `ordered`: the anchor (?2, or the head) and its ancestors in chat ?1 with their turn number; `step` counts back from
+ *  the anchor. It sorts keys alone: the text is joined by `hydratedCte`, on the nodes a query has narrowed to. */
 const CHAT_BRANCH_CTE = `seed as (
   select s.id as story, s.title, s.updated, coalesce(?2, s.head) as anchor
   from story s
   where s.id = ?1 and s.kind = 'chat' and coalesce(?2, s.head) is not null
 ),
-ancestors(story, title, updated, id, parent, step) as (
-  select sd.story, sd.title, sd.updated, n.id, n.parent, 0
+ancestors(id, parent, step) as (
+  select n.id, n.parent, 0
   from seed sd
   join node n on n.story = sd.story and n.id = sd.anchor
   union all
-  select a.story, a.title, a.updated, n.id, n.parent, a.step + 1
+  select n.id, n.parent, a.step + 1
   from ancestors a
-  join node n on n.story = a.story and n.id = a.parent
+  join node n on n.story = ?1 and n.id = a.parent
 ),
 ordered as (
   select
-    a.story,
-    a.title,
-    a.updated,
     a.id,
     a.step,
-    ${USER_TEXT("nt")} as user_text,
-    coalesce(nt.prose, '') as prose,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
-  left join node_text nt on nt.story = a.story and nt.node = a.id
+  left join node_text nt on nt.story = ?1 and nt.node = a.id
+)`
+
+/** The nodes of `keys` with their chat's row and their text. */
+const hydratedCte = (keys: string) => `hydrated as materialized (
+  select sd.story, sd.title, sd.updated, k.id, k.step, k.turn,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose
+  from ${keys} k
+  cross join seed sd
+  left join node_text nt on nt.story = sd.story and nt.node = k.id
 )`
 
 const snippetProjection = (termsParam: string, orderBy: string) => `roles as (
@@ -69,15 +76,19 @@ ${snippetSelectSql(termsParam, "story, title, id, turn, role", orderBy)}`
 
 const branchSearchSql = (fts: boolean) => `with recursive
 ${CHAT_BRANCH_CTE},
-${fts ? `${branchFtsHitsCte("?1", "?5")},\n` : ""}page as materialized (
-  select o.*
-  from ordered o
+${fts ? `${branchFtsHitsCte("?1", "?5")},\n` : ""}candidates as (
+  select id, step, turn from ordered${fts ? " where id in (select id from fts_hits)" : ""}
+),
+${hydratedCte("candidates")},
+page as materialized (
+  select h.*
+  from hydrated h
   where not exists (
     select 1 from json_each(?3) t
-    where instr(lower(o.user_text), t.value) = 0
-      and instr(lower(o.prose), t.value) = 0
-  )${fts ? " and o.id in (select id from fts_hits)" : ""}
-  order by o.step asc
+    where instr(lower(h.user_text), t.value) = 0
+      and instr(lower(h.prose), t.value) = 0
+  )
+  order by h.step asc
   limit ?4
 ),
 ${snippetProjection("?3", "step asc")}`
@@ -158,23 +169,24 @@ ${CHAT_BRANCH_CTE},
 target as (
   select step from ordered where id = ?3
 ),
-windowed as (
-  select o.title, o.id, o.step, o.turn, o.user_text, o.prose
+windowed as materialized (
+  select o.id, o.step, o.turn
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
-)
+),
+${hydratedCte("windowed")}
 select
-  w.title,
-  w.id,
-  w.turn,
-  substr(w.user_text, case when w.id = ?3 then ?6 + 1 else 1 end, case when w.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_text,
-  length(w.user_text) > (case when w.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_cut,
-  substr(w.prose, case when w.id = ?3 then ?6 + 1 else 1 end, case when w.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose,
-  length(w.prose) > (case when w.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose_cut,
+  h.title,
+  h.id,
+  h.turn,
+  substr(h.user_text, case when h.id = ?3 then ?6 + 1 else 1 end, case when h.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_text,
+  length(h.user_text) > (case when h.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as user_cut,
+  substr(h.prose, case when h.id = ?3 then ?6 + 1 else 1 end, case when h.id = ?3 then ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose,
+  length(h.prose) > (case when h.id = ?3 then ?6 + ${SQL_FIELD_CHAR_CAP} else ${SQL_NEIGHBOR_CHAR_CAP} end) as prose_cut,
   case when instr(n.json, '"inputs"') > 0 then n.json else null end as node_json
-from windowed w
-join node n on n.story = ?1 and n.id = w.id
-order by w.step desc`
+from hydrated h
+cross join node n on n.story = ?1 and n.id = h.id
+order by h.step desc`
 
 const BRANCH_FTS_SQL = branchSearchSql(true)
 const BRANCH_SHORT_SQL = branchSearchSql(false)

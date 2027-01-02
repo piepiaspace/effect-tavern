@@ -18,9 +18,8 @@ import type { Database } from "bun:sqlite"
 import { namedBodies } from "./sqlite-refs.ts"
 import { branchFtsHitsCte, ftsRecallQuery, holdsAll, holdsAny, snippetSelectSql, SPACE } from "./sqlite-search.ts"
 
-/** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
- *  the anchor. A node's line and note read as runtime history.ts `historyOf` reads them: only where it was narrated
- *  (its prose not blank), never the intent of a turn that failed or was never narrated. */
+/** `ordered`: the anchor (?2) and its ancestors in story ?1 with their turn number; `step` counts back from the
+ *  anchor. It sorts keys alone: the text is joined by `hydratedCte`, on the nodes a query has narrowed to. */
 const BRANCH_CTE = `ancestors(id, parent, step) as (
   select n.id, n.parent, 0
   from node n
@@ -34,32 +33,44 @@ ordered as (
   select
     a.id,
     a.step,
-    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.text, '') end as text,
-    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.note, '') end as note,
-    coalesce(nt.prose, '') as prose,
-    coalesce(nt.told, '') as told,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = ?1 and nt.node = a.id
+)`
+
+/** The nodes of `keys` with their text. A node's line and note read as runtime history.ts `historyOf` reads them: only
+ *  where it was narrated (its prose not blank), never the intent of a turn that failed or was never narrated. */
+const hydratedCte = (keys: string) => `hydrated as materialized (
+  select k.id, k.step, k.turn,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.text, '') end as text,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.note, '') end as note,
+    coalesce(nt.prose, '') as prose,
+    coalesce(nt.told, '') as told
+  from ${keys} k
+  left join node_text nt on nt.story = ?1 and nt.node = k.id
 )`
 
 /** evidence.ts `matchTerms` in SQL, over one page of the branch, newest first: the snippet is cut here so full prose
  *  never crosses the MyGo `/__db` sync bridge. */
 const branchSearchSql = (fts: boolean) => `with recursive
 ${BRANCH_CTE},
-${fts ? `${branchFtsHitsCte("?1", "?9")},\n` : ""}page as materialized (
-  select o.*
-  from ordered o
-  where o.id >= ?6
-    and o.id not in (select value from json_each(?7))
-    and not exists (
+${fts ? `${branchFtsHitsCte("?1", "?9")},\n` : ""}candidates as (
+  select id, step, turn from ordered
+  where id >= ?6
+    and id not in (select value from json_each(?7))${fts ? "\n    and id in (select id from fts_hits)" : ""}
+),
+${hydratedCte("candidates")},
+page as materialized (
+  select h.*
+  from hydrated h
+  where not exists (
     select 1 from json_each(?3) t
-    where instr(lower(o.text), t.value) = 0
-      and (?8 = 1 or instr(lower(o.note), t.value) = 0)
-      and instr(lower(o.prose), t.value) = 0
-      and instr(lower(o.told), t.value) = 0
-  )${fts ? " and o.id in (select id from fts_hits)" : ""}
-  order by o.step
+    where instr(lower(h.text), t.value) = 0
+      and (?8 = 1 or instr(lower(h.note), t.value) = 0)
+      and instr(lower(h.prose), t.value) = 0
+      and instr(lower(h.told), t.value) = 0
+  )
+  order by h.step
   limit ?4 offset ?5
 ),
 kinds as (
@@ -89,19 +100,20 @@ ${BRANCH_CTE},
 target as (
   select step from ordered where id = ?3 and id >= ?6
 ),
-windowed as (
-  select o.id, o.step, o.turn, o.text, o.note, o.prose
+windowed as materialized (
+  select o.id, o.step, o.turn
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
   where o.id >= ?6
-)
-select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
+),
+${hydratedCte("windowed")}
+select h.id, h.turn, h.text, case when trim(h.note, ${SPACE}) = '' then null else h.note end as note, h.prose,
   json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
   (select json_group_array(x.value) from json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
     where json_extract(a.value, '$.kind') = 'act') as after_told
-from windowed w
-join node n on n.story = ?1 and n.id = w.id
-order by w.step desc`
+from hydrated h
+cross join node n on n.story = ?1 and n.id = h.id
+order by h.step desc`
 
 type SearchRow = {
   id: number
