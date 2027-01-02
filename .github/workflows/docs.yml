@@ -28,6 +28,7 @@ concurrency:
 jobs:
   build:
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: useblacksmith/checkout@v1
@@ -77,6 +78,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 10
     needs: build
     steps:
       - name: Deploy to GitHub Pages
