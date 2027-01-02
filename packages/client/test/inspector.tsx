@@ -712,9 +712,28 @@ const run = async () => {
     await until(() => shows(".pane.pipeline"))
   }
   const search = $<HTMLInputElement>(".trace .search input")!
-  search.value = "alie: entity"
-  search.dispatchEvent(new InputEvent("input", { bubbles: true }))
-  flush()
+  const look = (words: string) => {
+    search.value = words
+    search.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    flush()
+  }
+  for (const [words, at] of [
+    ["看守人不肯走开", "inspector.input"],
+    ["钟楼落锁", "notes.title"],
+    ["随后又否认见过铁钥匙", "chronicle.title"],
+  ] as const) {
+    look(words)
+    check(
+      await until(
+        () =>
+          picked() === t(at) &&
+          line(t(at))?.querySelector(".hits")?.textContent === "1" &&
+          $(".dscroll mark")?.textContent === words,
+      ),
+      `“${words}” is counted on ${t(at)}, opened and marked, not ${picked()}`,
+    )
+  }
+  look("alie: entity")
   check(
     await until(() => picked()?.includes("invalid_commit") && $(".dscroll mark")),
     `a query opens the line it is in, not ${picked()}`,

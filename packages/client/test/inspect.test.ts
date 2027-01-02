@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, ObjectId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { committedValue, nativeTrace } from "../src/inspect.ts"
 // The pipeline projection: only the calls that ran, the second-draft loop and a stop read off the order, the drafts
 // folded into trays, a request split into regions at its cache breakpoints, one turn's totals.
@@ -40,6 +40,7 @@ import {
   totals,
   type Call,
   type Facts,
+  type TurnWords,
 } from "../src/inspect.ts"
 
 const usage = { input: 100, output: 10, cacheRead: 50, cacheWrite: 0 }
@@ -774,5 +775,56 @@ test("a stopped tool loop shows the reader's prefix even without a complete tool
     assert.equal(committedValue(out), "Rain.")
     assert.equal(digest(row, facts).line, "Rain.")
     assert.equal(digest(row, facts).pills[0]?.tone, "warn")
+  }
+})
+
+test("a query is counted on the lines that are no call as their details mark it", () => {
+  const lines = chain([], { landed: false, untold: true, notes: true, chronicle: true })
+  const line = (id: string) => lines.find((l) => l.id === id)!
+  const note = (key: string, summary: string) => ({
+    key,
+    summary,
+    bodyHash: ObjectId.make("0".repeat(64)),
+    turnRefs: [NodeId.make(1)],
+    updatedAtTurn: NodeId.make(1),
+  })
+  const turn: TurnWords = {
+    input: "敲开钟楼的木门",
+    direction: "看守人不肯走开。",
+    recalledNotes: [note("阿列/钥匙", "铜钥匙已归还")],
+    recalledHistory: [
+      {
+        nodeId: NodeId.make(1),
+        turn: 1,
+        input: "潮水退尽之前我不走。",
+        told: ["铜铃响了。"],
+        prose: "看守人没有应声。",
+      },
+    ],
+    notes: [note("阿列/钥匙", "铜钥匙已归还"), note("阿列/灯", "灯油将尽"), note("渡口", "船停了")],
+    chronicle: {
+      entries: [{ text: "阿列交出了铜钥匙，又否认见过铁钥匙。", turnRefs: [NodeId.make(1)] }],
+      tokens: 24,
+      maxTokens: 8192,
+      omittedByBudget: 0,
+      undreamtTurns: 0,
+    },
+    untold: [{ title: "铁钥匙", summary: "十年前失踪的那一把。" }, { title: "灯塔" }],
+  }
+  for (const [id, q, n] of [
+    ["input", "木门", 1],
+    ["input", "看守人", 2],
+    ["input", "钥匙", 2],
+    ["input", "铜铃", 1],
+    ["notes", "阿列", 1], // the group's name, said once over its notes
+    ["notes", "钥匙", 2],
+    ["notes", "渡口", 1],
+    ["chronicle", "钥匙", 2],
+    ["untold", "铁钥匙", 1],
+    ["untold", "十年前", 1],
+    ["untold", "", 0],
+  ] as const) {
+    assert.equal(lineHits(line(id), q, turn), n, `${id}: ${q}`)
+    assert.equal(allHits(line(id), q, turn), n, `${id}: ${q}`)
   }
 })

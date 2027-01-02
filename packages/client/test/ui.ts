@@ -359,6 +359,30 @@ const fixtures: FixtureEntry[] = [
     () => "decision model selection, missing targets and connection tests work in a browser",
   ],
   [
+    "test/detail-empty.tsx",
+    () => "a section's last record deleted on a phone leaves a way back to the list and a key that adds one",
+    ["--window-size=390,844", COARSE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
+    "test/detail-empty.tsx",
+    () => "an emptied section says so once beside its list, and a provider search without a match says so",
+    ["--window-size=1280,800", FINE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
     "test/proxy-page.tsx",
     () => "proxy validation, retry and clearing, and the model names' update, work through settings",
   ],

@@ -1,7 +1,6 @@
 import { ChronicleList } from "./chronicle.tsx"
 import {
   DirectResult,
-  fmt,
   From,
   FROM,
   Icon,
@@ -78,6 +77,7 @@ import {
   digest,
   directed,
   flat,
+  fmt,
   knownRole,
   labelOf,
   landing,
@@ -99,6 +99,7 @@ import {
   type Op,
   type Recorded,
   type Row,
+  type TurnWords,
 } from "./inspect.ts"
 import { compiledOf } from "./card-state.ts"
 import { KeyValues, Reading, Value } from "./readings.tsx"
@@ -301,6 +302,7 @@ interface Shown {
   untold: number
   notes: number
   chronicle: number
+  words: TurnWords | undefined
 }
 /** The rest of a line: what its stage decided, in what room is left. */
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
@@ -347,7 +349,7 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
     <For each={props.lines} keyed={(l) => l.id}>
       {(line) => {
         const facts = createMemo(() => factsFor(line(), props.shown.facts))
-        const hits = createMemo(() => allHits(line(), props.shown.q))
+        const hits = createMemo(() => allHits(line(), props.shown.q, props.shown.words))
         const cost = createMemo(() => spent(line()))
         return (
           <TreeItem value={line().id} class={line().id === firstMeta() ? "mt-2" : undefined}>
@@ -715,7 +717,9 @@ const Detail = (props: {
         <TabsPanel value="result" class="dbody">
           <Switch>
             <Match when={is(of(), "input")}>
-              <p class={PTEXT}>{lineOf(props.node)}</p>
+              <p class={PTEXT}>
+                <Marked text={lineOf(props.node)} q={props.q} />
+              </p>
               <Show when={(props.node.input.text && props.node.input.note) || props.node.input.invoke?.length}>
                 <div class="flex flex-wrap gap-1">
                   <Show when={props.node.input.text && props.node.input.note}>
@@ -752,7 +756,9 @@ const Detail = (props: {
               <Show when={props.node.direction}>
                 {(direction) => (
                   <Part icon={List} title={t("inspector.direction")}>
-                    <p class={PTEXT}>{direction()}</p>
+                    <p class={PTEXT}>
+                      <Marked text={direction()} q={props.q} />
+                    </p>
                   </Part>
                 )}
               </Show>
@@ -760,8 +766,10 @@ const Detail = (props: {
             <Match when={is(of(), "untold")}>
               <For each={props.hooks} keyed={(r) => r.resourceId}>
                 {(r) => (
-                  <Part icon={EyeOff} title={r().title || t("prompts.untitled")}>
-                    <p class="val">{r().summary}</p>
+                  <Part icon={EyeOff} title={<Marked text={r().title || t("prompts.untitled")} q={props.q} />}>
+                    <p class="val">
+                      <Marked text={r().summary ?? ""} q={props.q} />
+                    </p>
                   </Part>
                 )}
               </For>
@@ -923,6 +931,10 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   })
   const currentId = createMemo(() => current()?.id)
   const choose = (id: string) => setPicked({ node: props.id, line: id })
+  const words = createMemo((): TurnWords | undefined => {
+    const n = node()
+    return n && { ...n, input: lineOf(n), untold: context().playerCatalog }
+  })
   // a query (or a node under one) keeps the picked line when it has marks, else picks the first that has
   createEffect(
     () => [props.q, props.id] as const,
@@ -930,8 +942,8 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
       if (!q) return
       untrack(() => {
         const now = current()
-        if (now && lineHits(now, q)) return
-        const first = flat(lines()).find((l) => lineHits(l, q))
+        if (now && lineHits(now, q, words())) return
+        const first = flat(lines()).find((l) => lineHits(l, q, words()))
         if (!first) return
         choose(first.id)
         setUnfold({ node: props.id, open: [...new Set([...opened(), ...above(lines(), first.id)])] })
@@ -974,6 +986,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                     untold: context().playerCatalog.length,
                     notes: n().notes.length,
                     chronicle: n().chronicle?.entries.length ?? 0,
+                    words: words(),
                   }}
                 />
               </Tree>

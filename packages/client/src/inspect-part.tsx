@@ -9,7 +9,6 @@ import { t } from "./i18n.ts"
 import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
 import { fmt, type Pill } from "./inspect.ts"
-export { fmt }
 import { Marked } from "./request-view.tsx"
 import { packs } from "./library.ts"
 

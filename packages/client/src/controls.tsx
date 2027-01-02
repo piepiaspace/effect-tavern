@@ -19,7 +19,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
 import { Switch as Toggle, SwitchThumb } from "@ui-sdk/solid/switch"
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
-import { Back, Check, Close } from "./icons.tsx"
+import { Back, Check, Close, Plus } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { wide } from "./viewport.ts"
 
@@ -136,6 +136,31 @@ export const ToList = (props: { label?: string | undefined; onBack: () => void }
   >
     <Back />
   </button>
+)
+/** Empty detail pane for multi-pane settings sections: mobile back header above a centered message and create action. */
+export const DetailEmpty = (props: {
+  title: string
+  message: string
+  action: string
+  disabled?: boolean | undefined
+  backLabel?: string | undefined
+  onBack: () => void
+  onAction: () => void
+}) => (
+  <>
+    <Show when={!wide()}>
+      <header class="detail-header">
+        <ToList label={props.backLabel} onBack={props.onBack} />
+        <h2>{props.title}</h2>
+      </header>
+    </Show>
+    <div class="empty flex flex-col items-center gap-3 px-4 text-center">
+      <span>{props.message}</span>
+      <button type="button" class="btn sm" disabled={props.disabled} onClick={() => props.onAction()}>
+        <Plus /> <span>{props.action}</span>
+      </button>
+    </div>
+  </>
 )
 
 /** A section's list/detail wiring from the page: which record is picked, and the phone's pane moves. */

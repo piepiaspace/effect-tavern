@@ -7,7 +7,7 @@ import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
 import { workshopDesk } from "./workshop-desk.ts"
-import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
+import { CheckpointControl, CheckpointLockout, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Manuscript as ManuscriptText, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
@@ -392,6 +392,7 @@ export const ManuscriptPage = () => {
           </button>
         </span>
       </header>
+      <Show when={here()?.desk && at()}>{(id) => <CheckpointLockout kind="card" id={id()} class="mx-5 mt-2" />}</Show>
       <Show when={here()?.desk === null}>
         <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">

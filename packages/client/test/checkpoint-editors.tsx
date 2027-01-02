@@ -337,6 +337,13 @@ async function transferItems() {
 }
 
 /** The milestones of an asset that is no card: `rev` is its working hash, which only a card's status says by that name. */
+/** The way out of an editor that failed to read what was put back, over the editor itself. */
+const unlock = async () => {
+  el<HTMLButtonElement>(".checkpoint-lockout button").click()
+  await quiet()
+  check(!document.querySelector(".checkpoint-lockout"), "the editor is read again from over it")
+}
+
 async function milestones() {
   const rows = () => [...document.querySelectorAll(".checkpoint-milestones li")].map((row) => row.textContent)
   const keep = async (name: string) => {
@@ -432,7 +439,15 @@ async function milestones() {
   await click(t("common.cancel"))
   check(rows().length === 2, "Cancel returns to the list")
   await click(t("checkpoint.restoreMilestone", { name: "第一稿" }))
+  const read = Promise.withResolvers<void>()
+  holdPut = { path: "/api/packs", method: "GET", release: read.promise }
   await click(t("checkpoint.confirmRestore"))
+  check(
+    !holdPut && !!el(".pack-tab-body").closest("[inert]") && !document.querySelector(".checkpoint-lockout"),
+    "while what came back is being read the pack takes no words, and nothing says the read failed",
+  )
+  read.resolve()
+  await quiet()
   check(
     registry.get(packs).find((p) => p.id === "stones")?.entries?.[0]?.text === "first words" &&
       !el<HTMLButtonElement>(".checkpoint-trigger").hasAttribute("data-open"),
@@ -476,6 +491,7 @@ async function milestones() {
     "a milestone of a version nobody here has read is refused, and the list is read again",
   )
   const locked = () =>
+    el<HTMLInputElement>(".checkpoint-milestones input").disabled &&
     el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled &&
     el<HTMLButtonElement>(`[aria-label="${t("checkpoint.restoreMilestone", { name: "旧名" })}"]`).disabled
   const tried = requestsTo("anchors/hat/stone-hat", "POST").length
@@ -510,15 +526,22 @@ async function milestones() {
   failRead = "/api/hats"
   await click(t("checkpoint.confirmRestore"))
   check(
-    inert(".hat-scroll") && inert(".detail-header .name input") && !inert(".checkpoint-trigger"),
-    "an unread template takes no words, and its checkpoint can still be reached",
+    inert(".hat-scroll") &&
+      inert(".detail-header .name input") &&
+      !inert(".checkpoint-trigger") &&
+      !inert(".checkpoint-lockout"),
+    "an unread template takes no words, and its checkpoint and the way out can still be reached",
   )
+  await follows(".checkpoint-lockout span", () => t("checkpoint.reloadFailed"))
   openSettings("templates", "other-hat")
   await quiet()
-  check(!inert(".hat-scroll"), "another template is written as ever")
+  check(!inert(".hat-scroll") && !document.querySelector(".checkpoint-lockout"), "another template is written as ever")
   openSettings("templates", "stone-hat")
   await quiet()
-  check(!inert(".hat-scroll") && !inert(".detail-header .name input"), "come back to, it is read again by itself")
+  check(
+    !inert(".hat-scroll") && !inert(".detail-header .name input") && !document.querySelector(".checkpoint-lockout"),
+    "come back to, it is read again by itself",
+  )
 
   await putAndRead("personas/stone-guest", { name: "Guest", text: "first words" }, fetchPersonas)
   openSettings("personas", "stone-guest")
@@ -532,11 +555,28 @@ async function milestones() {
   failRead = "/api/personas"
   await click(t("checkpoint.confirmRestore"))
   check(inert(".persona-text"), "an unread persona takes no words")
-  await click(t("checkpoint.retryReload"))
+  await unlock()
   check(
     !inert(".persona-text") && el<HTMLTextAreaElement>(".persona-text").value === "first words",
     "a persona is put back and read",
   )
+
+  // the panel's own read failed: it says so, and reads again when asked
+  for (const path of ["checkpoints", "anchors"]) {
+    failRead = `/api/${path}/persona/stone-guest`
+    await click(t("checkpoint.title"))
+    const says = (words: string) => el(".checkpoint-pop").textContent.includes(words)
+    check(
+      says(t("checkpoint.loadFailed")) && !says(t("checkpoint.loading")),
+      `${path} unread, the panel is not still reading`,
+    )
+    await click(t("common.retry"))
+    check(
+      !!document.querySelector(".checkpoint-milestones") && !says(t("checkpoint.loadFailed")),
+      `${path} read on the second try`,
+    )
+    await click(t("checkpoint.title"))
+  }
 }
 
 /** The card on the desk from a restore's start until it has been read again: it takes no words and is not left. */
@@ -572,8 +612,7 @@ async function heldCard() {
     "the page stays, and says why",
   )
   check(requestsTo(whole, "PUT").length === written, "and sends nothing")
-  await click(t("checkpoint.title"))
-  await click(t("checkpoint.retryReload"))
+  await unlock()
   check(!takesNone() && title().value === "Baseline", `read again, the desk is the shelf's: ${title().value}`)
   change(title(), "Written after")
   await until(() => requestsTo(whole, "PUT").length > written)
@@ -889,20 +928,22 @@ const run = async () => {
   change(title(), "local edit on stale revision")
   await click(t("checkpoint.title"))
   check(
-    !document.querySelector(".checkpoint-actions") &&
+    el(".checkpoint-actions").textContent.trim() === t("workshop.reread") &&
       el('.checkpoint-pop [role="alert"]').textContent.includes(t("checkpoint.conflictChanged")),
-    "a rejected workshop revision blocks snapshot actions",
+    "a rejected workshop revision leaves the panel one thing to do: read it again",
   )
-  await click(t("checkpoint.title"))
-  await click(t("inspector.detail"))
   failRead = "/api/" + whole
   await click(t("workshop.reread"))
+  check(el(".checkpoint-pop").textContent.includes(t("workshop.confirmReread")), "which asks first")
+  await click(t("workshop.reread"))
   check(title().value === "local edit on stale revision", "a failed reread keeps the page's words")
+  await click(t("checkpoint.title"))
   change(title(), "still being written")
   const sent = requestsTo(whole, "PUT").length
   check(await until(() => requestsTo(whole, "PUT").length > sent), "and goes on saving them")
   await quiet()
-  await click(t("inspector.detail"))
+  await click(t("checkpoint.title"))
+  await click(t("workshop.reread"))
   await click(t("workshop.reread"))
   check(title().value === "Editor B", "reread shows the other editor's saved text")
 
@@ -931,7 +972,8 @@ const run = async () => {
   check(
     !trigger.hasAttribute("data-open") &&
       trigger.dataset["tip"] === t("checkpoint.reloadFailed") &&
-      getComputedStyle(el(".checkpoint-dot")).opacity === "1",
+      getComputedStyle(el(".checkpoint-dot")).opacity === "1" &&
+      getComputedStyle(el(".checkpoint-dot")).backgroundColor === getComputedStyle(trigger).color,
     "dismissing the panel keeps the reload warning on the trigger",
   )
   await click(t("checkpoint.title"))

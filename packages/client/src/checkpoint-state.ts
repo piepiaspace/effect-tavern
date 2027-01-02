@@ -73,7 +73,11 @@ type Asset = { readonly kind: CheckpointKind; readonly id: string }
 /** What a flush found, or `behind`: the shelf has moved on from what the editor shows, so nothing is written over it, or
  *  kept of it, until the editor has read it. */
 type Local = FlushOutcome["state"] | "behind"
-type Job = (Act & { of: CheckpointStatus }) | { kind: "reload"; status: CheckpointStatus }
+/** What the open panel has to show: `stale` is an editor behind the shelf, `unread` one that failed to read what was put
+ *  back. */
+type Phase = "loading" | "failed" | "stale" | "unread" | "ready"
+type Reread = Extract<Act, { kind: "reread" }>
+type Job = (Exclude<Act, Reread> & { of: CheckpointStatus }) | Reread | { kind: "reload"; status: CheckpointStatus }
 const keyOf = ({ kind, id }: Asset) => `${kind}:${id}`
 
 /** The working asset's hash, by which a write knows the version it was read at. Every kind has one; only a card's
@@ -83,6 +87,10 @@ const formatConflict = (conflict: CheckpointConflict) => t("checkpoint.conflictH
 
 /** One write at a time on each asset. A panel opened again meanwhile, or the next one on the same asset, waits for it. */
 const flying = new Map<string, Promise<void>>()
+/** How the mounted control of each asset reads again what was put back. */
+const readers = new Map<string, () => void>()
+/** The same read, asked for from outside the panel. */
+export const readHeld = (kind: CheckpointKind, id: string): void => readers.get(keyOf({ kind, id }))?.()
 
 /** One asset's, for as long as its control is mounted: another asset has one of its own. */
 export const createCheckpoint = (props: CheckpointControlProps, pop: { close: () => void }) => {
@@ -96,19 +104,30 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
   const [confirming, setConfirming] = createSignal<Step | null>(null)
   const [alert, setAlert] = createSignal<Words | null>(null)
   const [loading, setLoading] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
   const [writing, setWriting] = createSignal(false)
   const busy = () => loading() || writing()
   const reloadPending = () => unreadAsset(kind, id) !== undefined
+  const moved = () => local() === "behind" || local() === "stale"
+  const phase = (): Phase => {
+    if (reloadPending()) return "unread"
+    if (loading()) return "loading"
+    if (failed()) return "failed"
+    if (moved()) return "stale"
+    return observed() ? "ready" : "loading"
+  }
   let badgeRead: AbortController | undefined
   let opening: AbortController | undefined
   let panelOpen = false
   let gone = false
   const session = () => props.session ?? rowSession(kind as RowKind, id, () => props.unsaved?.() ?? false)
   onSettled(() => {
+    readers.set(key, retryReload)
     retryReload() // put back before and never read: read now that its editor is open again
     return () => {
       gone = true
       opening?.abort()
+      if (readers.get(key) === retryReload) readers.delete(key)
     }
   })
 
@@ -146,6 +165,7 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
     badgeRead?.abort()
     setAlert(null)
     setObserved(null)
+    setFailed(false)
     setLoading(true)
     try {
       await flying.get(key)
@@ -169,11 +189,14 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
       const shown = editor.rev()
       if (shown !== undefined && shown !== workingHash(status.standing)) behind()
     } catch (error) {
-      if (!read.signal.aborted) setAlert(words(() => errorText(error)))
+      if (read.signal.aborted) return
+      setFailed(true)
+      setAlert(words(() => errorText(error)))
     } finally {
       if (opening === read) setLoading(false)
     }
   }
+  const retryLoad = () => void onOpenChange(true)
   /** `job` under the asset's one lock; not at all while another holds it. */
   const alone = (job: Job) => {
     if (flying.has(key)) return
@@ -217,6 +240,7 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
     try {
       await (gone ? reloadAsset(kind, id) : session().reload())
     } catch {
+      hold(kind, id, status)
       if (!gone) say(() => t("checkpoint.reloadFailed"))
       return
     }
@@ -278,14 +302,13 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
         return await refused(outcome, from)
       }
       const status = { standing: outcome.standing, rev: outcome.rev }
-      hold(kind, id, status)
       if (!gone) {
         setConfirming(null)
         session().disarm()
       }
       await reload(status, from)
     } finally {
-      if (heldNow(kind, id) === "writing") release(kind, id) // it never reached the shelf, as far as anyone knows
+      if (heldNow(kind, id) === "writing") release(kind, id) // read, or it never reached the shelf, as far as anyone knows
     }
   }
   /** The editor brought up to the shelf; what it shows stays when the read fails. */
@@ -323,14 +346,18 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
   }
   /** One write of the asset on show. What is on the shelf and not in the editor is neither kept nor written over. */
   const write = (act: Act) => {
+    if (busy()) return
+    if (act.kind === "reread") {
+      setAlert(null)
+      return alone(act)
+    }
     const seen = observed()
-    if (busy() || !seen) return
+    if (!seen) return
     if ((act.kind === "pin" || act.kind === "save") && local() !== "clean") return
     if ((act.kind === "revert" || act.kind === "restore") && moved()) return
     setAlert(null)
     alone({ ...act, of: seen })
   }
-  const moved = () => local() === "behind" || local() === "stale"
   const askFor = (step: Step) => {
     setAlert(null)
     setConfirming(step)
@@ -347,6 +374,7 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
   const names = createMemo(() => milestoneNames(anchors()))
   const called = (anchor: NamedAnchor) => names().get(anchor.id)?.called ?? anchor.name
   return {
+    phase,
     observed,
     anchors,
     names,
@@ -363,6 +391,7 @@ export const createCheckpoint = (props: CheckpointControlProps, pop: { close: ()
     askFor,
     write,
     catchUp,
+    retryLoad,
     retryReload,
     onOpenChange,
     badge,

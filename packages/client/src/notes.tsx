@@ -349,7 +349,11 @@ export const NoteList = (props: { story: StoryId; id: NodeId; notes: readonly No
           {(group) => (
             <section class="grid gap-2">
               <Show when={group().name}>
-                {(name) => <h3 class="m-0 px-1 text-footnote font-semibold text-ink-2">{name()}</h3>}
+                {(name) => (
+                  <h3 class="m-0 px-1 text-footnote font-semibold text-ink-2">
+                    <Marked text={name()} q={props.q} />
+                  </h3>
+                )}
               </Show>
               <For each={group().notes} keyed={(n) => n.note.key}>
                 {(row) => (

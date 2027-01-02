@@ -7,7 +7,7 @@ import type { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 
-/** `writing` while the shelf has not answered; then how the asset stands there, unread here. */
+/** `writing` until its editor has read what the shelf answered; once that read failed, how the asset stands there. */
 type Held = "writing" | CheckpointStatus
 const table = Atom.make<Readonly<Record<string, Held>>>({}).pipe(Atom.keepAlive)
 const keyOf = (kind: CheckpointKind, id: string) => `${kind}:${id}`
@@ -16,7 +16,7 @@ export const heldAsset = (kind: CheckpointKind, id: string | undefined): Held | 
   id === undefined ? undefined : table()[keyOf(kind, id)]
 /** As it is this moment: a signal's read is one flush behind its write. */
 export const heldNow = (kind: CheckpointKind, id: string): Held | undefined => registry.get(table)[keyOf(kind, id)]
-/** An asset put back and not read since; none while it is free, or its write is still on its way. */
+/** An asset put back whose read failed; none while it is free, or its write or that read is still on its way. */
 export const unreadAsset = (kind: CheckpointKind, id: string): CheckpointStatus | undefined => {
   const held = heldAsset(kind, id)
   return held === "writing" ? undefined : held
