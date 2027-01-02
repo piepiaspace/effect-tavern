@@ -21,7 +21,8 @@ When a turn _succeeded_ but missed an earlier story detail, check context delive
 3. **Separate local refusal from upstream rejection:**
    - Local `wireError` or `protocol-conflict` fired before dispatch → fix capability overrides, hat slots, or sampling knobs.
    - Upstream `400` / `422` after dispatch → the endpoint rejected a shape local flags permitted (common on OpenAI-compatible proxies).
-   - Upstream `404` / transport failure → compare `route.url` against `config.read` provider `facts` (`endpoints`, `defaultFormat`, `modelFormats`), and run `config.testProvider` (trying alternate `format` on the saved address) to distinguish a bad host, wrong path, or wrong wire protocol.
+   - Upstream `404` / transport failure → compare `route.url` against `config.read` provider `facts` (`endpoints`, `defaultFormat`, and the model's `format` under `facts.models`), and run `config.testProvider` (trying alternate `format` on the saved address) to distinguish a bad host, wrong path, or wrong wire protocol.
+   - Timeout, or a stream cut off at a round number such as 60 seconds → see slow reasoning below.
    - `no-model` → nothing was sent: the work it names (`agent`, `work`) has no model. Set `/works/<work>/model` on that role; no other work's model stands in for it.
    - Agent loop ended without settlement → check terminal tool errors below.
 
@@ -45,6 +46,11 @@ When a turn _succeeded_ but missed an earlier story detail, check context delive
 
 - **400 rejecting final assistant message / prefill:** Often an `openai-compatible` relay (default `prefill: true`) forwarding to Claude, Gemini, or a reasoning model. Set `capabilities.prefill: false` on that model via `config.propose` and remove the hat's `assistant` tail.
 - **400 rejecting forced tool choice or schema with reasoning:** Endpoints often reject `toolChoice: "force"` or `structured: "schema"` / `"tool"` while reasoning is active. Switch `hat.toolChoice` to `"auto"`, or set `capabilities.structured` to `"json"` (or reduce `effort`).
+- **Slow reasoning, or a cut near 60 seconds:** A reasoning model can think for minutes before its first word, and many relays close a quiet connection sooner. `config.testProvider` passing does not rule this out, since it asks for the least reasoning.
+  1. Read the frozen call: `agent` (the role, work and `effort` it ran under), `route`, and `upstream` (`code`, `status`, `attempts`).
+  2. Read both sides with `config.read({ ids: ["<provider>", "<role>"] })`: the model's `format`, `capabilities` and `claimed.reasoningOptions` under `facts.models`, and the work's own `effort` and `facts.works`. A work with no `effort` runs at the model entry's.
+  3. Propose a lower `/works/<work>/effort` on that role and try the turn again. Every other work keeps its own.
+  4. If it is still cut at the same second on `low`, the limit is the relay's or a proxy's. Leave raising it, or changing the address, to the player.
 - **Sparse `messages[]` under `wrap: true`:** Normal behavior—everything except `narrate.lead` and `narrate.tail` (plus a synthesized closing `user` message if needed) lives inside the delivery tool's `description`. Inspect `tool.description` in `prompt.preview`.
 - **Orphaned `tool-call` / `tool-result`:** Match each assistant `tool-call:<name>` to the following `tool-result:<name>` in `diagnostics.messages`; inspect custom `Hat` handshakes or proxy conversions.
 - **Agent stage stops unsettled:**

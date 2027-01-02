@@ -424,6 +424,7 @@ export const connections = ({
         if (target !== null) {
           const p = data.decision.providers.get(target.provider)
           if (!p) throw new InvalidRequest({ message: `no decision provider ${target.provider}` })
+          if (!p.enabled) throw new InvalidRequest({ message: `decision provider "${p.name}": disabled` })
           if (!p.models.includes(target.model))
             throw new InvalidRequest({ message: `decision provider "${p.name}": no model ${target.model}` })
         }

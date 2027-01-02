@@ -15,22 +15,12 @@ import { splitStepPrefix } from "./chat-calls-diff.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
 import { Change, Check, Copy, EyeOff, Model, Next, Tool, Warning } from "./icons.tsx"
-import { callTitle, Icon, Part, PTEXT } from "./inspect-part.tsx"
+import { callTitle, fmt, Icon, Part, PTEXT, Slot } from "./inspect-part.tsx"
 import { omittedReasonLabel, type omittedRows } from "./prompt-tree-state.ts"
 import { RequestView } from "./request-view.tsx"
 import { Tip } from "./tooltip.tsx"
 
-const fmt = (n: number) => n.toLocaleString("en-US")
 type StepTab = "prompt" | "result" | "json"
-
-const Slot = (p: { mark: string; value?: number }) => (
-  <span class="empty:hidden">
-    <Show when={p.value !== undefined}>
-      <i class="not-italic opacity-70">{p.mark}</i>
-      {fmt(p.value!)}
-    </Show>
-  </span>
-)
 
 const StepMetrics = (props: { ms: number; usage: Usage }) => (
   <span class="metrics inline-flex shrink-0 gap-3 text-ink-3 text-caption whitespace-nowrap">

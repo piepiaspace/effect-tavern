@@ -141,7 +141,6 @@ it.effect("on SQLite: a provider's endpoints, key, headers and proxy are not on 
           models: "https://relay.example/v1/models",
         },
       },
-      modelFormats: { main: "anthropic", spare: "anthropic" },
     })
     yield* applyWrite("config.apply", owner, {
       target: { kind: "provider", id: VENDOR.id },

@@ -135,13 +135,6 @@ export const redactSecretPatterns = (text: string): string => {
   return out
 }
 
-/** Redact known vault secrets (min length 8) and high-confidence unvaulted patterns from outbound text. */
-export const redactOutboundText = (text: string, secrets: Iterable<string | undefined>): string => {
-  if (!text) return text
-  const known = replaceKnownSecrets(text, secrets, { minLength: MIN_OUTBOUND_SECRET_LENGTH })
-  return redactSecretPatterns(known)
-}
-
 /** JSON keys carrying opaque provider thinking signatures or encrypted reasoning blocks (never altered). */
 const OPAQUE_SIGNATURE_KEYS = new Set(["signature", "thoughtSignature", "encrypted_content"])
 

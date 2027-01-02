@@ -1,6 +1,7 @@
 // What a turn runs on, read from the conversation's settings and the model it resolved to: the snapshot its node keeps,
 // and the options its calls take. What a request says is chat-request.ts's.
 import type { CallOptions, Model } from "@effect-tavern/provider/src/call.ts"
+import { resolveEffort } from "@effect-tavern/provider/src/effort.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import type { ResolvedWork } from "./agents/resolve.ts"
@@ -47,7 +48,7 @@ export const runSnapshot = (
   const long = prompt !== undefined && utf8ToBytes(prompt).length > SYSTEM_PROMPT_INLINE_BYTES
   const hash = long ? hashUtf8(wellFormed(prompt)) : undefined
   if (hash) blobs.set(hash, wellFormed(prompt!))
-  const effort = s.effort ?? model.effort
+  const effort = resolveEffort(model, s.effort)
   const cap = capOf(s.sampling?.maxOutputTokens ?? model.maxOutputTokens)
   const sampling = { ...s.sampling, ...(cap !== undefined && { maxOutputTokens: cap }) }
   return {

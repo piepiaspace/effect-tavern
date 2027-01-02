@@ -12,7 +12,7 @@ import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { Field, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import {
@@ -30,8 +30,8 @@ import {
   type ProductKind,
   type ProductMode,
 } from "./pack.ts"
-import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
+import { TabTransferMenu } from "./pack-transfer.tsx"
+import { PackDirectory, PackEditModal, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
 import { stateFields } from "./state-fields.ts"
 import { StateSection } from "./state-section.tsx"
 
@@ -99,7 +99,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
   const [filter, setFilter] = createSignal<ProductFilter>("all")
   const [query, setQuery] = createSignal("")
   const ed = usePackEditor<EditingProduct>(record)
-  const { editing, setEditing, formError, setFormError, saving, dlg } = ed
+  const { editing, setEditing, dlg } = ed
 
   let editName = ""
 
@@ -286,187 +286,135 @@ export const ProductsTab = (props: ProductsTabProps) => {
         </PackSection>
       </PackDirectory>
 
-      <Modal
+      <PackEditModal
+        editor={ed}
         title={editing()?.isNew ? t("packs.addTheater") : t("packs.editTheater", { name: editName })}
-        controller={dlg}
-        onClose={ed.onClose}
-        extra={
-          <Show when={editing()}>
-            {(d) => (
-              <>
-                <Show when={props.source === "pack" && !d().isNew ? props : undefined}>
-                  {(packProps) => (
-                    <ItemTransferActions
-                      pack={packProps().pack}
-                      packs={packProps().packs ?? []}
-                      section="theaters"
-                      itemId={d().id}
-                      itemName={d().label}
-                      beforeTransfer={persistDraft}
-                      onCopied={(_, renamed) => packProps().onTransferred?.(packProps().pack.id, renamed)}
-                      onMoved={(_, renamed) => {
-                        ed.onMoved()
-                        packProps().onTransferred?.(packProps().pack.id, renamed)
-                      }}
-                      onError={setFormError}
-                    />
-                  )}
-                </Show>
-                <Switch
-                  label={t("polish.enabled")}
-                  on={d().on}
-                  onFlip={() => setEditing((prev) => (prev ? { ...prev, on: !prev.on } : prev))}
-                />
-              </>
-            )}
-          </Show>
+        transfer={
+          props.source === "pack"
+            ? {
+                pack: props.pack,
+                packs: props.packs,
+                when: (d) => !d.isNew,
+                section: () => "theaters",
+                itemId: (d) => d.id,
+                itemName: (d) => d.label,
+                beforeTransfer: persistDraft,
+                onTransferred: props.onTransferred,
+              }
+            : undefined
         }
+        headerExtra={(d) => (
+          <Switch
+            label={t("polish.enabled")}
+            on={d().on}
+            onFlip={() => setEditing((prev) => (prev ? { ...prev, on: !prev.on } : prev))}
+          />
+        )}
+        delete={{
+          when: (d) => !d.isNew && !d.wired?.bound,
+          name: (d) => d.label.trim() || editName || t("prompts.untitled"),
+          onDelete: removeEditing,
+        }}
+        saveDisabled={(d) => !canSaveProduct(d)}
+        onSubmit={saveEditor}
       >
-        <Show when={editing()}>
-          {(d) => (
-            <form
-              class="polish-modal-form contents"
-              novalidate
-              onSubmit={(e) => {
-                e.preventDefault()
-                void saveEditor()
-              }}
-            >
-              <div class="modal-body">
-                <Field label={t("packs.kind")}>
-                  <Show
-                    when={d().wired}
-                    fallback={
-                      <Segment
-                        full
-                        label={t("packs.kind")}
-                        value={d().kind}
-                        options={kindOptions()}
-                        onPick={(kind) => setEditing({ ...d(), kind })}
-                      />
-                    }
-                  >
-                    {(wired) => (
-                      <div class="flex min-w-0 gap-1">
-                        <span class="tag">{t(wired().role)}</span>
-                        <Show when={wired().conditional}>
-                          <span class="tag">{t("prompts.modeConditional")}</span>
-                        </Show>
-                      </div>
-                    )}
-                  </Show>
-                </Field>
-                <Field label={t("writing.name")} for="product-label">
-                  <Input
-                    id="product-label"
-                    class="field"
-                    type="text"
-                    required
-                    enterkeyhint="next"
-                    value={d().label}
-                    onValueChange={(label) => setEditing({ ...d(), label })}
-                  />
-                </Field>
-                <Field label={t("packs.trigger")}>
+        {(d) => (
+          <>
+            <Field label={t("packs.kind")}>
+              <Show
+                when={d().wired}
+                fallback={
                   <Segment
                     full
-                    label={t("packs.trigger")}
-                    value={d().mode}
-                    options={triggerOptions()}
-                    onPick={(mode) => setEditing({ ...d(), mode })}
+                    label={t("packs.kind")}
+                    value={d().kind}
+                    options={kindOptions()}
+                    onPick={(kind) => setEditing({ ...d(), kind })}
                   />
-                </Field>
-                <Show when={d().mode === "auto"}>
-                  <Field label={t("packs.judge")} for="product-judge">
-                    <Input
-                      id="product-judge"
-                      class="field"
-                      type="text"
-                      required
-                      enterkeyhint="done"
-                      value={d().judge ?? ""}
-                      onValueChange={(judge) => setEditing({ ...d(), judge })}
-                    />
-                  </Field>
-                </Show>
-                <Show when={props.source === "card" && (fields().length > 0 || state() !== undefined)}>
-                  <Field label={t("packs.afterState")}>
-                    <div class="flex items-center gap-2 min-h-control">
-                      <Switch
-                        label={t("packs.afterState")}
-                        on={phaseOf(d()) === "postState"}
-                        disabled={readsState(d())}
-                        onFlip={() =>
-                          setEditing((prev) =>
-                            prev
-                              ? { ...prev, inputPhase: prev.inputPhase === "postState" ? "scene" : "postState" }
-                              : prev,
-                          )
-                        }
-                      />
-                      <Show when={readsState(d())}>
-                        <span class="text-footnote text-ink-2">
-                          {t("packs.readsState", { reasons: stateReadReasons(d()) })}
-                        </span>
-                      </Show>
-                    </div>
-                  </Field>
-                </Show>
-                <Field label={t("packs.prompt")} for="product-prompt">
-                  <div class="field-well polish-judge-well">
-                    <Textarea
-                      id="product-prompt"
-                      rows={6}
-                      required
-                      value={d().text}
-                      ref={(el) => autosize(() => d().text)(el)}
-                      onValueChange={(text) => setEditing({ ...d(), text })}
-                    />
-                  </div>
-                </Field>
-                <Show when={d().source?.kind === d().kind && d().source}>
-                  {(source) => <SourceField label={t("packs.wiring")} text={JSON.stringify(source().held, null, 2)} />}
-                </Show>
-                <Show when={formError()}>
-                  {(msg) => (
-                    <p class="warn" role="alert">
-                      {msg().text()}
-                    </p>
-                  )}
-                </Show>
-              </div>
-              <DialogFoot
-                held={saving()}
-                onCancel={() => dlg.close()}
-                start={
-                  <Show when={!d().isNew && !d().wired?.bound}>
-                    <Button
-                      class="btn ghost danger"
-                      disabled={saving()}
-                      onClick={() => {
-                        const item = d()
-                        const run = () => void removeEditing(item)
-                        ask(
-                          t("common.confirmDeleteItem", {
-                            name: item.label.trim() || editName || t("prompts.untitled"),
-                          }),
-                          run,
-                        )
-                      }}
-                    >
-                      {t("common.delete")}
-                    </Button>
-                  </Show>
                 }
               >
-                <Button type="submit" class="btn primary" disabled={saving() || !canSaveProduct(d())}>
-                  {t("common.save")}
-                </Button>
-              </DialogFoot>
-            </form>
-          )}
-        </Show>
-      </Modal>
+                {(wired) => (
+                  <div class="flex min-w-0 gap-1">
+                    <span class="tag">{t(wired().role)}</span>
+                    <Show when={wired().conditional}>
+                      <span class="tag">{t("prompts.modeConditional")}</span>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+            </Field>
+            <Field label={t("writing.name")} for="product-label">
+              <Input
+                id="product-label"
+                class="field"
+                type="text"
+                required
+                enterkeyhint="next"
+                value={d().label}
+                onValueChange={(label) => setEditing({ ...d(), label })}
+              />
+            </Field>
+            <Field label={t("packs.trigger")}>
+              <Segment
+                full
+                label={t("packs.trigger")}
+                value={d().mode}
+                options={triggerOptions()}
+                onPick={(mode) => setEditing({ ...d(), mode })}
+              />
+            </Field>
+            <Show when={d().mode === "auto"}>
+              <Field label={t("packs.judge")} for="product-judge">
+                <Input
+                  id="product-judge"
+                  class="field"
+                  type="text"
+                  required
+                  enterkeyhint="done"
+                  value={d().judge ?? ""}
+                  onValueChange={(judge) => setEditing({ ...d(), judge })}
+                />
+              </Field>
+            </Show>
+            <Show when={props.source === "card" && (fields().length > 0 || state() !== undefined)}>
+              <Field label={t("packs.afterState")}>
+                <div class="flex items-center gap-2 min-h-control">
+                  <Switch
+                    label={t("packs.afterState")}
+                    on={phaseOf(d()) === "postState"}
+                    disabled={readsState(d())}
+                    onFlip={() =>
+                      setEditing((prev) =>
+                        prev ? { ...prev, inputPhase: prev.inputPhase === "postState" ? "scene" : "postState" } : prev,
+                      )
+                    }
+                  />
+                  <Show when={readsState(d())}>
+                    <span class="text-footnote text-ink-2">
+                      {t("packs.readsState", { reasons: stateReadReasons(d()) })}
+                    </span>
+                  </Show>
+                </div>
+              </Field>
+            </Show>
+            <Field label={t("packs.prompt")} for="product-prompt">
+              <div class="field-well polish-judge-well">
+                <Textarea
+                  id="product-prompt"
+                  rows={6}
+                  required
+                  value={d().text}
+                  ref={(el) => autosize(() => d().text)(el)}
+                  onValueChange={(text) => setEditing({ ...d(), text })}
+                />
+              </div>
+            </Field>
+            <Show when={d().source?.kind === d().kind && d().source}>
+              {(source) => <SourceField label={t("packs.wiring")} text={JSON.stringify(source().held, null, 2)} />}
+            </Show>
+          </>
+        )}
+      </PackEditModal>
     </>
   )
 }

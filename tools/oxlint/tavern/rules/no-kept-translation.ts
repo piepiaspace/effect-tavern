@@ -1,8 +1,8 @@
 // `t()` answers in the language of the moment. Said in JSX, a memo or a toast that is right; kept (in a signal, an
 // atom, an error, an element's text) it stays in that language after a switch. State keeps `words(() => t(...))` or the
 // key (packages/client/src/i18n.ts); text written by hand takes its `phrase` in an effect's compute.
-import { defineRule } from "@oxlint/plugins"
-import type { ESTree } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
+import type { ESTree } from "vite-plus/lint/plugins"
 
 const KEEPERS = new Set(["registry.set", "registry.update", "Atom.make"])
 const keeps = (call: ESTree.CallExpression, updater = false): boolean => {
@@ -37,7 +37,8 @@ export const noKeptTranslation = defineRule({
           return !!local?.references.some((ref) => ref.isRead() && kept(ref.identifier, false))
         }
         if (at.type === "CallExpression" && keeps(at)) return true
-        if (at.type === "NewExpression" && at.callee.type === "Identifier" && /Error$/.test(at.callee.name)) return true
+        if (at.type === "NewExpression" && at.callee.type === "Identifier" && at.callee.name.endsWith("Error"))
+          return true
         if (at.type === "AssignmentExpression" && at.left.type === "MemberExpression") return true
       }
       return false

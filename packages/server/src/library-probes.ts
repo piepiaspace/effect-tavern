@@ -5,11 +5,12 @@ import {
   decisionConnectionOf,
   listModels,
   mask,
+  minEffort,
   ModelError,
   plan,
   probeDecision,
   replaceKnownSecrets,
-  utilityText,
+  text,
   type Connection,
   type DecisionProvider,
   type Fetch,
@@ -134,12 +135,15 @@ export const connectionProbes = ({
       const p = providerOf(id)
       const probeModel = (c: Connection) =>
         probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
+          const bound = bind(c, { onTrace, fetch: network(c), secrets: vaultSecrets })
+          const effort = minEffort(bound)
           const failed = await Effect.runPromise(
-            utilityText(
-              bind(c, { onTrace, fetch: network(c), secrets: vaultSecrets }),
-              [{ role: "user", content: "Hi" }],
-              { name: "probe", timeout: { totalMs: PROBE_MS } },
-            ).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
+            text(bound, [{ role: "user", content: "Hi" }], {
+              name: "probe",
+              maxRetries: 0,
+              timeout: { totalMs: PROBE_MS },
+              ...(effort !== undefined && { effort }),
+            }).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
           )
           if (failed) throw failed
         })

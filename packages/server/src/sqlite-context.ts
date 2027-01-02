@@ -16,7 +16,7 @@ import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
 import { namedBodies } from "./sqlite-refs.ts"
-import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
+import { branchFtsHitsCte, ftsRecallQuery, holdsAll, holdsAny, snippetSelectSql, SPACE } from "./sqlite-search.ts"
 
 /** `ordered`: the anchor (?2) and its ancestors in story ?1 with their turn number; `step` counts back from the
  *  anchor. Prose columns are deferred until after window slicing or FTS/filter narrowing so the window sort only
@@ -45,27 +45,11 @@ const STORY_TEXT = (alias: string) =>
   `case when trim(coalesce(${alias}.prose, ''), ${SPACE}) = '' then '' else coalesce(${alias}.text, '') end`
 const STORY_NOTE = (alias: string) =>
   `case when trim(coalesce(${alias}.prose, ''), ${SPACE}) = '' then '' else coalesce(${alias}.note, '') end`
-
-// The terms are one JSON array (?3), so the statement is the same for any number of them.
-const holdsAll = (field: string) =>
-  `not exists (select 1 from json_each(?3) t where instr(lower(${field}), t.value) = 0)`
-const holdsAny = (field: string) => `exists (select 1 from json_each(?3) t where instr(lower(${field}), t.value) > 0)`
-
 /** evidence.ts `matchTerms` in SQL, over one page of the branch, newest first: the snippet is cut here so full prose
  *  never crosses the MyGo `/__db` sync bridge. */
 const branchSearchSql = (fts: boolean) => `with recursive
 ${BRANCH_CTE},
-${
-  fts
-    ? `fts_hits as materialized (
-  select nt.node as id
-  from node_fts
-  join node_text nt on nt.id = node_fts.rowid
-  where nt.story = ?1 and node_fts match ?9
-),
-`
-    : ""
-}candidates as (
+${fts ? `${branchFtsHitsCte("?1", "?9")},\n` : ""}candidates as (
   select o.id, o.step, o.turn
   from ordered o
   where o.id >= ?6
@@ -98,13 +82,13 @@ page as materialized (
 ),
 kinds as (
   select p.*, case
-    when ${holdsAll("p.text")} then 'input'
-    when ?8 = 0 and ${holdsAll("p.note")} then 'note'
-    when ${holdsAll("p.prose")} then 'reply'
-    when ${holdsAll("p.told")} then 'told'
-    when ${holdsAny("p.text")} then 'input'
-    when ?8 = 0 and ${holdsAny("p.note")} then 'note'
-    when ${holdsAny("p.prose")} then 'reply'
+    when ${holdsAll("p.text", "?3")} then 'input'
+    when ?8 = 0 and ${holdsAll("p.note", "?3")} then 'note'
+    when ${holdsAll("p.prose", "?3")} then 'reply'
+    when ${holdsAll("p.told", "?3")} then 'told'
+    when ${holdsAny("p.text", "?3")} then 'input'
+    when ?8 = 0 and ${holdsAny("p.note", "?3")} then 'note'
+    when ${holdsAny("p.prose", "?3")} then 'reply'
     else 'told'
   end as kind
   from page p
@@ -113,27 +97,10 @@ fields as (
   select id, step, turn, kind, case kind when 'input' then text when 'note' then note when 'reply' then prose else told end as field
   from kinds
 ),
-terms as (
-  select f.*, (
-    select t.value from json_each(?3) t where instr(lower(f.field), t.value) > 0 order by t.key limit 1
-  ) as term
-  from fields f
-),
-located as (
-  select *, instr(lower(field), term) as at from terms
-)
-select id, turn, kind,
-  (case when at > 41 then '…' else '' end) ||
-  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
-  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
-from located
-order by step`
+${snippetSelectSql("?3", "id, turn, kind", "step")}`
 
 const BRANCH_FTS_SEARCH_SQL = branchSearchSql(true)
 const BRANCH_SHORT_SEARCH_SQL = branchSearchSql(false)
-
-/** Enough phrases to narrow the recall; the exact check reads every term. */
-const MAX_FTS_PHRASES = 8
 
 const BRANCH_WINDOW_SQL = `with recursive
 ${BRANCH_CTE},
@@ -196,7 +163,7 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
 
     const cappedLimit = clampLimit(limit)
     const cappedBytes = clampMaxBytes(maxBytes)
-    const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
+    const ftsQuery = ftsRecallQuery(terms)
     // Fetch limit + 1 bounded SQL snippets so pagination never hauls the whole branch across /__db.
     const params = [
       storyId,
@@ -209,8 +176,8 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
       excludePlayerNotes ? 1 : 0,
     ] as const
     const rows = (
-      phrases.length
-        ? db.query(BRANCH_FTS_SEARCH_SQL).all(...params, phrases.join(" AND "))
+      ftsQuery !== null
+        ? db.query(BRANCH_FTS_SEARCH_SQL).all(...params, ftsQuery)
         : db.query(BRANCH_SHORT_SEARCH_SQL).all(...params)
     ) as SearchRow[]
 
