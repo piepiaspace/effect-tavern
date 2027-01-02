@@ -5,9 +5,9 @@
 // condition), and a delay inside a callback passed to a call (simulated work). A test's own body, a hook's, and an
 // Effect either of them builds are the test waiting, not simulated work; so is `yield* Effect.promise(() => delay)`.
 // `allow: { "<path>": n }` admits exactly n in a file (a path suffix): more fails, and fewer asks to lower n.
-import { defineRule } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
 
-import type { ESTree, SourceCode } from "@oxlint/plugins"
+import type { ESTree, SourceCode } from "vite-plus/lint/plugins"
 import { effectApi } from "./effect.ts"
 import { calleeRoot, testApi } from "./test-api.ts"
 
@@ -15,8 +15,18 @@ type Node = ESTree.Node & { parent?: Node }
 type Expr = ESTree.Expression
 
 const RUNS = [
-  ...["test", "it", "describe", "suite", "beforeAll", "beforeEach", "afterAll", "afterEach", "aroundAll", "aroundEach"],
-  ...["onTestFinished", "onTestFailed"],
+  "test",
+  "it",
+  "describe",
+  "suite",
+  "beforeAll",
+  "beforeEach",
+  "afterAll",
+  "afterEach",
+  "aroundAll",
+  "aroundEach",
+  "onTestFinished",
+  "onTestFailed",
 ]
 
 /** The delay an `Effect.promise(() => delay)` waits for. */
@@ -43,11 +53,14 @@ const delayOf = (e: Expr, helpers: Map<string, { param?: string; ms: Expr | null
   }
   if (e.type === "NewExpression" && e.callee.type === "Identifier" && e.callee.name === "Promise") {
     const f = e.arguments[0]
-    if (f?.type !== "ArrowFunctionExpression" && f?.type !== "FunctionExpression") return false
-    const body = f.body.type === "BlockStatement" ? f.body.body : [{ type: "ExpressionStatement", expression: f.body }]
-    if (body.length !== 1 || body[0]!.type !== "ExpressionStatement") return false
-    const call = (body[0] as ESTree.ExpressionStatement).expression
-    if (call.type !== "CallExpression" || call.callee.type !== "Identifier" || call.callee.name !== "setTimeout")
+    if ((f?.type !== "ArrowFunctionExpression" && f?.type !== "FunctionExpression") || !f.body) return false
+    const call =
+      f.body.type === "BlockStatement"
+        ? f.body.body.length === 1 && f.body.body[0].type === "ExpressionStatement"
+          ? f.body.body[0].expression
+          : undefined
+        : f.body
+    if (call?.type !== "CallExpression" || call.callee.type !== "Identifier" || call.callee.name !== "setTimeout")
       return false
     return (call.arguments[1] as Expr | undefined) ?? null
   }
@@ -105,7 +118,8 @@ export const noFixedSleepRule = defineRule({
     return {
       VariableDeclarator(d: ESTree.VariableDeclarator) {
         const f = d.init
-        if (d.id.type !== "Identifier" || f?.type !== "ArrowFunctionExpression" || f.body.type === "BlockStatement") return
+        if (d.id.type !== "Identifier" || f?.type !== "ArrowFunctionExpression" || f.body.type === "BlockStatement")
+          return
         const ms = delayOf(f.body, helpers)
         if (ms === false) return
         const p = f.params[0]

@@ -899,6 +899,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
       title={t("providers.addCustom")}
       opener={props.opener}
       onOpen={() => setDraft(fresh())}
+      draft={draft()}
       name={draft().name}
       namePlaceholder={t("providers.nameExample")}
       onName={(name) => setDraft((d) => ({ ...d, name }))}

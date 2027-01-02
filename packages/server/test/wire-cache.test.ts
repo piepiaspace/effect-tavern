@@ -207,7 +207,7 @@ const scenario = async (
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
       const headers = new Headers(init?.headers)
-      const a = JSON.parse(decodeURIComponent(escape(atob(headers.get("x-test-answer")!)))) as Answer
+      const a = JSON.parse(Buffer.from(headers.get("x-test-answer")!, "base64").toString("utf8")) as Answer
       const body = init?.body as string
       captured.push({ phase, body })
       return respond(format, url, JSON.parse(body), a)
@@ -216,7 +216,7 @@ const scenario = async (
     const sdk = real.model as any
     const tag = (o: any) => ({
       ...o,
-      headers: { ...o.headers, "x-test-answer": btoa(unescape(encodeURIComponent(JSON.stringify(answerFor(o))))) },
+      headers: { ...o.headers, "x-test-answer": Buffer.from(JSON.stringify(answerFor(o)), "utf8").toString("base64") },
     })
     const wrapped = Object.assign(Object.create(sdk), {
       doGenerate: (o: any) => sdk.doGenerate(tag(o)),

@@ -163,12 +163,13 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
     model: "",
   })
   const [draft, setDraft] = createSignal(fresh())
+  let activateModel: ModelId | undefined
   const create = async (id: ProviderId, secret: SecretId | undefined) => {
     const d = draft()
     const modelTrimmed = d.model.trim()
     // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
     const models = modelTrimmed ? [modelTrimmed as ModelId] : []
-    const shouldActivate = models.length > 0 && !registry.get(decision).active
+    activateModel = models.length > 0 && !registry.get(decision).active ? models[0] : undefined
     await putDecisionProvider({
       id,
       name: d.name.trim(),
@@ -179,7 +180,9 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
       ...(secret && { secret }),
       models,
     })
-    if (shouldActivate) await setDecisionActive({ provider: id, model: models[0] })
+  }
+  const afterCreate = async (id: ProviderId) => {
+    if (activateModel) await setDecisionActive({ provider: id, model: activateModel })
   }
   return (
     <AddProviderModal
@@ -187,6 +190,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
       bodyClass="gap-3"
       opener={props.opener}
       onOpen={() => setDraft(fresh())}
+      draft={draft()}
       name={draft().name}
       namePlaceholder={DECISION_FORMATS[draft().format].name}
       onName={(name) => setDraft((d) => ({ ...d, name }))}
@@ -194,6 +198,7 @@ export const AddDecisionProviderDialog = (props: { opener: Opener<undefined>; on
       onKey={(key) => setDraft((d) => ({ ...d, key }))}
       onAdded={props.onAdded}
       onCreate={create}
+      onAfterCreate={afterCreate}
     >
       <div class="grid grid-cols-2 gap-3">
         <div class="field-group">

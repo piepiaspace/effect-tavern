@@ -76,7 +76,8 @@ it.effect.prop(
               break
             case "activate": {
               const target = { provider: id, model: modelId(op.model) }
-              if (providers.get(id)?.models.includes(target.model)) {
+              const p = providers.get(id)
+              if (p?.enabled && p.models.includes(target.model)) {
                 lib.decision.setActive(target)
                 active = target
               } else {

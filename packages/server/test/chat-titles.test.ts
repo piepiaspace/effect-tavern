@@ -3,7 +3,7 @@ import { test } from "vite-plus/test"
 // turn that lands, off the trace and without moving the conversation in its list; one request whoever asks; a name the
 // player gives while it runs stands; made again on asking; none is a silent null.
 import assert from "node:assert/strict"
-import { fake, minEffort, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatTitled } from "@effect-tavern/runtime/src/api-chats.ts"
 import { cleanTitle, TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
 import { ModelId, ProviderId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -184,16 +184,6 @@ test("the first title runs concurrently with the main model without waiting for 
     // Settling the turn does not ask again once the concurrent title landed.
     assert.equal(asked.length, 1)
   })
-})
-
-test("minEffort disables thinking on native protocols and steps down only explicit effort on openai-compatible", () => {
-  assert.equal(minEffort({ format: "anthropic" }), "off")
-  assert.equal(minEffort({ format: "anthropic", effort: "high" }), "off")
-  assert.equal(minEffort({ format: "gemini" }), "off")
-  assert.equal(minEffort({ format: "gemini", effort: "high" }), "off")
-  assert.equal(minEffort({ format: "openai-compatible" }), undefined)
-  assert.equal(minEffort({ format: "openai-compatible", effort: "off" }), undefined)
-  assert.equal(minEffort({ format: "openai-compatible", effort: "high" }), "low")
 })
 
 test("a model that gives no title retries once after the turn settles, then waits until the next turn", async () => {

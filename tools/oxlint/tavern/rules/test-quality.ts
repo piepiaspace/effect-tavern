@@ -1,4 +1,4 @@
-import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins"
+import { defineRule, type ESTree, type SourceCode } from "vite-plus/lint/plugins"
 import { keyName, resolveInitializer, unwrapNode } from "../../anti-slop-effect/shared/effect-modules.ts"
 import { binding, calleeRoot, testApi } from "./test-api.ts"
 

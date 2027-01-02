@@ -18,11 +18,22 @@ import {
   saveFail,
   withoutKey,
 } from "./provider-key.ts"
-import { AddModelModal, AddProviderModal } from "./provider-modals.tsx"
+import { AddModelModal, AddProviderModal, ERR_CLS, ErrLine } from "./provider-modals.tsx"
 import { errorText } from "./response.ts"
 import { Tip } from "./tooltip.tsx"
 
-export { AddModelModal, AddProviderModal, createProviderKey, hit, type ProxyMode, quiet, saveFail, withoutKey }
+export {
+  AddModelModal,
+  AddProviderModal,
+  createProviderKey,
+  ERR_CLS,
+  ErrLine,
+  hit,
+  type ProxyMode,
+  quiet,
+  saveFail,
+  withoutKey,
+}
 
 type InputProps = Parameters<typeof TextInput>[0]
 export const CodeInput = (props: InputProps) => {
@@ -39,16 +50,6 @@ export const CodeInput = (props: InputProps) => {
   )
 }
 export const UrlInput = (p: InputProps) => <CodeInput type="url" inputmode="url" {...p} />
-export const ERR_CLS = "pl-0.5 font-mono text-caption text-danger wrap-anywhere overflow-hidden"
-export const ErrLine = (p: { text?: string }) => (
-  <Show when={p.text}>
-    {(m) => (
-      <div class={ERR_CLS} role="alert">
-        {m()}
-      </div>
-    )}
-  </Show>
-)
 
 export const ProxyField = (props: {
   label: string

@@ -1,6 +1,6 @@
 // Guard against bare text-only ghost buttons replacing proper UI controls inside <header> or alongside .icon buttons.
-import { defineRule } from "@oxlint/plugins"
-import type { ESTree } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
+import type { ESTree } from "vite-plus/lint/plugins"
 
 const tagName = (el: ESTree.JSXOpeningElement): string | undefined =>
   el.name.type === "JSXIdentifier" ? el.name.name : undefined

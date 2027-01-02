@@ -18,15 +18,13 @@ import { Digest, useNames } from "./chat-trace.tsx"
 import { elapsed } from "./chat-view.ts"
 import { splitStepPrefix } from "./chat-calls-diff.ts"
 import { callsIn, OmittedDetail, StepDetail, ToolsDetail } from "./chat-inspect-detail.tsx"
-import { Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Change, EyeOff, Model, Next, Prev, Tool, Warning } from "./icons.tsx"
-import { Icon } from "./inspect-part.tsx"
+import { fmt, Icon, PaneSwitcher, type Pane } from "./inspect-part.tsx"
 import { PageBack } from "./page-back.tsx"
 import { open } from "./pages.ts"
 import { omittedRows } from "./prompt-tree-state.ts"
 
-const fmt = (n: number) => n.toLocaleString("en-US")
 const ENDED: ReadonlySet<string | undefined> = new Set([undefined, "stop", "tool-calls"])
 
 const Metrics = (props: { usage: Usage; ms: number }) => (
@@ -202,7 +200,7 @@ export const ChatCalls = (props: { node: NodeId }) => {
   const h = read(held)
   const conv = () => h()?.id
   const turn = () => h()?.log.nodes.get(props.node)
-  const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline")
+  const [pane, setPane] = createSignal<Pane>("pipeline")
   const [fetched, setFetched] = createSignal<{
     key: string
     records?: readonly ChatCall[]
@@ -293,18 +291,7 @@ export const ChatCalls = (props: { node: NodeId }) => {
             </span>
           )}
         </Show>
-        <span class="panes">
-          <Segment
-            small
-            label={t("common.view")}
-            value={pane()}
-            options={[
-              { value: "pipeline", label: t("inspector.pipeline") },
-              { value: "node", label: t("inspector.detail") },
-            ]}
-            onPick={setPane}
-          />
-        </span>
+        <PaneSwitcher value={pane()} onPick={setPane} />
       </header>
       <AsyncView>
         <CallsBody node={props.node} turn={turn()} records={records()} error={error()} onOpen={() => setPane("node")} />
