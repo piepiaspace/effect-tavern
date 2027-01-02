@@ -4,7 +4,7 @@ import {
   type DecisionSettings,
   type DecisionTarget,
 } from "@effect-tavern/provider/src/decision.ts"
-import type { SecretView } from "@effect-tavern/provider/src/providers.ts"
+import type { Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
@@ -36,6 +36,8 @@ let probeOk = true
 const probed: string[] = []
 let slowWrites: Promise<void> | undefined
 let failNextPutProvider = false
+let failNextActive = false
+let failNextPutLlm = false
 
 globalThis.fetch = tracked(async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
@@ -94,6 +96,10 @@ globalThis.fetch = tracked(async (input, init) => {
 
   if (path === "/api/decision/active" && method === "PUT") {
     writes.push({ method, path, body })
+    if (failNextActive) {
+      failNextActive = false
+      return Response.json({ message: "decision pick failed" }, { status: 400 })
+    }
     const target = body as DecisionTarget | null
     if (target !== null) {
       const p = state.providers.find((x) => x.id === target.provider)
@@ -102,6 +108,18 @@ globalThis.fetch = tracked(async (input, init) => {
     }
     state = { ...state, active: target }
     return Response.json(state)
+  }
+
+  const llmMatch = path.match(/^\/api\/providers\/([^/]+)$/)
+  if (llmMatch && method === "PUT") {
+    writes.push({ method, path, body })
+    if (failNextPutLlm) {
+      failNextPutLlm = false
+      return Response.json({ message: "provider save failed" }, { status: 400 })
+    }
+    const { rev: _, ...entry } = body as Omit<Provider, "id"> & { rev?: string }
+    const next: Provider = { ...entry, id: ProviderId.make(decodeURIComponent(llmMatch[1])) }
+    return Response.json([...registry.get(providers).filter((x) => x.id !== next.id), next])
   }
 
   if (path === "/api/secrets" && method === "POST") {
@@ -130,6 +148,7 @@ globalThis.fetch = tracked(async (input, init) => {
   }
   if (path === "/api/secrets" && method === "GET") return Response.json(storedSecrets)
   if (path.match(/^\/api\/secrets\/[^/]+\/value$/)) return Response.json({ value: "sk-secret-value-1234567890" })
+  if (path === "/api/stories") return Response.json({ current: null, stories: [] })
   if (path === "/api/models/names") return Response.json({ version: "", names: {} })
   return settingsRead(path) ?? Response.json([])
 })
@@ -481,6 +500,94 @@ async function run() {
   check(
     rows.includes("OpenRouter Main") && !rows.includes("Relay"),
     `The vault key keeps the Decision tab: ${rows.join(", ")}`,
+  )
+  await click(`.side-drawer button[aria-label="${t("common.close")}"]`)
+
+  const toList = async () => {
+    if (!wide() && pane() !== "list") await click(`.detail-header button[aria-label="${t("controls.backToList")}"]`)
+  }
+
+  // 10. A provider saved whose model could not be picked is there all the same: the dialog closes on it, and adding it
+  //     again is not what is asked for.
+  await toList()
+  state = { ...state, active: null }
+  registry.set(decision, state)
+  await click(".master-foot .btn", t("providers.addProvider"))
+  const open = () => document.querySelector<HTMLElement>(".modal[data-open]")
+  const field = (placeholder: string) => open()!.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!
+  check(await until(open), "The add dialog opens for a third Decision provider")
+  const decisionCount = state.providers.length
+  enter(field(DECISION_FORMATS.openrouter.name), "Unpicked")
+  enter(field(t("providers.enterKey")), "sk-unpicked-0123456789")
+  enter(field(DECISION_FORMATS.openrouter.model), "cloudflare/clef")
+  failNextActive = true
+  await click(".modal .btn.primary", t("common.add"))
+  check(await until(() => !open()), "A refused pick does not hold the dialog open")
+  const unpicked = state.providers.find((x) => x.name === "Unpicked")
+  check(state.providers.length === decisionCount + 1 && state.active === null, "The provider is saved once, unpicked")
+  check(
+    storedSecrets.some((s) => s.id === unpicked?.secret),
+    "and keeps its key",
+  )
+
+  // 11. An LLM provider refused says why in the dialog and leaves no key behind; the same draft then goes through.
+  openSettings("providers", relay)
+  await quiet()
+  await toList()
+  await click(".master-foot .btn", t("providers.addProvider"))
+  check(await until(open), "The add dialog opens for an LLM provider")
+  const held = storedSecrets.map((s) => s.id).join()
+  const removed = () => writes.filter((w) => w.method === "DELETE" && w.path.startsWith("/api/secrets/")).length
+  const removedBefore = removed()
+  enter(field(t("providers.nameExample")), "Harbor")
+  enter(field(t("providers.enterKey")), "sk-harbor-0123456789")
+  failNextPutLlm = true
+  await click(".modal .btn.primary", t("common.add"))
+  check(
+    await until(() => open()?.querySelector('[role="alert"]')?.textContent?.trim() === t("common.actionFailed")),
+    "A refused LLM provider says so in the dialog",
+  )
+  check(
+    removed() === removedBefore + 1 && storedSecrets.map((s) => s.id).join() === held,
+    `A refused LLM provider leaves no key in the vault: ${storedSecrets.map((s) => s.name).join(", ")}`,
+  )
+  check(
+    field(t("providers.nameExample")).value === "Harbor" &&
+      field(t("providers.enterKey")).value === "sk-harbor-0123456789",
+    "and its draft stays",
+  )
+  await click(".modal .btn.sm", t("providers.setDefault"))
+  check(!open()!.querySelector('[role="alert"]'), "Any edit of the draft clears the error")
+  await click(".modal .btn.primary", t("common.add"))
+  check(await until(() => !open()), "The same draft then saves")
+  const harbor = registry.get(providers).find((x) => x.name === "Harbor")
+  check(
+    storedSecrets.some((s) => s.id === harbor?.secret && s.name === "Harbor"),
+    "with the one key it points at",
+  )
+
+  // 12. The same on a provider's own page: a new key its provider did not take is not left in the vault, and what was
+  //     typed is back in the field.
+  openSettings("providers", relay)
+  await quiet()
+  const keys = storedSecrets.map((s) => s.id).join()
+  const ownKey = () => visible<HTMLInputElement>(`.detail-card input[aria-label="${t("providers.apiKey")}"]`)[0]
+  const typeKey = async () => {
+    ownKey().focus()
+    enter(ownKey(), "sk-relay-0123456789")
+    await until(() => true)
+    ownKey().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    await quiet()
+  }
+  failNextPutLlm = true
+  await typeKey()
+  check(storedSecrets.map((s) => s.id).join() === keys, "A key the provider did not take leaves the vault")
+  check(ownKey().value === "sk-relay-0123456789", `and is back in the field: ${ownKey().value}`)
+  await typeKey()
+  const relayed = registry.get(providers).find((x) => x.id === relay)
+  check(
+    storedSecrets.some((s) => s.id === relayed?.secret && s.name === "Relay") && ownKey().value === "",
+    "Entered again, it is the provider's",
   )
 }
 
