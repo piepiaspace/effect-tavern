@@ -1,13 +1,34 @@
 import type { CheckpointStatus } from "@effect-tavern/runtime/src/api.ts"
+import type { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Show } from "solid-js"
 import { formatTime } from "./clock.ts"
 import { Milestones } from "./checkpoint-milestones.tsx"
-import { type CheckpointControlProps, createCheckpoint, type Step } from "./checkpoint-state.ts"
+import { type CheckpointControlProps, createCheckpoint, readHeld, type Step } from "./checkpoint-state.ts"
+import { unreadAsset } from "./held-assets.ts"
 import { t } from "./i18n.ts"
 import { Anchor, Pin, Restore, Trash } from "./icons.tsx"
 
 export type { CheckpointSession } from "./checkpoint-state.ts"
+
+/** Over an editor that takes no words because it failed to read what was put back: why, and the read again. It stands
+ *  outside what the editor makes inert. */
+export const CheckpointLockout = (props: { kind: CheckpointKind; id: string; class?: string }) => (
+  <Show when={unreadAsset(props.kind, props.id)}>
+    <div
+      class={[
+        "checkpoint-lockout flex flex-none items-center justify-between gap-3 rounded-base bg-warn-soft px-3 py-2 text-footnote leading-body text-warn",
+        props.class,
+      ]}
+      role="alert"
+    >
+      <span class="min-w-0 flex-1">{t("checkpoint.reloadFailed")}</span>
+      <button type="button" class="btn sm flex-none" onClick={() => readHeld(props.kind, props.id)}>
+        {t("checkpoint.retryReload")}
+      </button>
+    </div>
+  </Show>
+)
 
 /** The key beside an asset's editor; an asset has one of its own, its panel and its writes with it. */
 export const CheckpointControl = (props: CheckpointControlProps) => (
@@ -36,6 +57,27 @@ const AssetCheckpoint = (props: CheckpointControlProps) => {
   const badgeTitle = () => {
     if (state.reloadPending()) return t("checkpoint.reloadFailed")
     return badgeStanding() ? statusText(badgeStanding()) : t("checkpoint.title")
+  }
+
+  const heading = () => {
+    switch (state.phase()) {
+      case "unread":
+        return t("checkpoint.title")
+      case "loading":
+        return t("checkpoint.loading")
+      case "failed":
+        return t("checkpoint.loadFailed")
+      case "stale":
+        return t("checkpoint.staleTitle")
+      case "ready":
+        return state.local() === "invalid" ? t("checkpoint.unsaved") : statusText(standing())
+    }
+  }
+  const dot = () => {
+    const phase = state.phase()
+    if (phase === "loading") return "bg-ink-3"
+    if (phase !== "ready" || state.local() === "invalid") return "bg-warn"
+    return standing()?.status === "drifted" ? "bg-ink" : "bg-ink-3"
   }
 
   const question = (step: Step) => {
@@ -74,7 +116,7 @@ const AssetCheckpoint = (props: CheckpointControlProps) => {
       >
         <Anchor aria-hidden="true" />
         <span
-          class="checkpoint-dot pointer-events-none absolute size-[5px] rounded-pill bg-ink shadow-[0_0_0_var(--space-half)_var(--surface-1)]"
+          class="checkpoint-dot pointer-events-none absolute size-[5px] rounded-pill shadow-[0_0_0_var(--space-half)_var(--surface-1)]"
           aria-hidden="true"
         />
       </PopoverTrigger>
@@ -93,38 +135,28 @@ const AssetCheckpoint = (props: CheckpointControlProps) => {
                 class="flex flex-none items-center gap-2 text-footnote font-[550] leading-tight text-ink"
                 data-status={standing()?.status}
               >
-                <span
-                  class={[
-                    "size-[6px] flex-none rounded-pill",
-                    standing()?.status === "drifted" ? "bg-ink" : "bg-ink-3",
-                  ]}
-                  aria-hidden="true"
-                />
-                <span>
-                  {state.local() === "invalid"
-                    ? t("checkpoint.unsaved")
-                    : state.moved() || state.reloadPending()
-                      ? t("checkpoint.title")
-                      : statusText(standing())}
-                </span>
+                <span class={["size-[6px] flex-none rounded-pill", dot()]} aria-hidden="true" />
+                <span>{heading()}</span>
               </div>
-              <Show when={standing()?.status === "clean" && state.local() === "clean" && !state.reloadPending()}>
+              <Show when={state.phase() === "ready" && standing()?.status === "clean" && state.local() === "clean"}>
                 <p class="m-0 flex-none text-caption leading-body text-ink-3">{t("checkpoint.cleanHint")}</p>
               </Show>
-              <Show when={state.reloadPending()}>
+              <Show when={state.phase() === "unread"}>
                 <div class="checkpoint-actions flex flex-none items-center gap-2">
                   <button type="button" class="btn sm flex-1" disabled={state.busy()} onClick={state.retryReload}>
                     {t("checkpoint.retryReload")}
                   </button>
                 </div>
               </Show>
+              <Show when={state.phase() === "failed"}>
+                <div class="checkpoint-actions flex flex-none items-center gap-2">
+                  <button type="button" class="btn sm flex-1" disabled={state.busy()} onClick={state.retryLoad}>
+                    {t("common.retry")}
+                  </button>
+                </div>
+              </Show>
               <Show
-                when={
-                  !state.reloadPending() &&
-                  !state.moved() &&
-                  state.observed() &&
-                  (standing()?.status === "drifted" || state.local() === "invalid")
-                }
+                when={state.phase() === "ready" && (standing()?.status === "drifted" || state.local() === "invalid")}
               >
                 <div class="checkpoint-actions flex flex-none items-center gap-2">
                   <button
@@ -147,7 +179,7 @@ const AssetCheckpoint = (props: CheckpointControlProps) => {
                   </button>
                 </div>
               </Show>
-              <Show when={!state.reloadPending() && state.observed() && state.local() === "behind"}>
+              <Show when={state.phase() === "stale"}>
                 <div class="checkpoint-actions flex flex-none items-center gap-2">
                   <button
                     type="button"

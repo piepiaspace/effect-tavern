@@ -11,7 +11,7 @@ import { read } from "./bridge.ts"
 import { PackImport, slotNotice } from "./pack-transfer.tsx"
 import { Notice, type PackNotice } from "./pack-workbench.tsx"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { CheckpointControl } from "./checkpoint-control.tsx"
+import { CheckpointControl, CheckpointLockout } from "./checkpoint-control.tsx"
 import { heldAsset } from "./held-assets.ts"
 import { ask, blurField, DetailEmpty, Name, newId, TextInput, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -261,6 +261,7 @@ export const Packs = (props: Pane) => {
                   </Tip>
                 </header>
 
+                <CheckpointLockout kind="pack" id={p().id} class="mx-4 mt-2" />
                 <Show when={notice()?.id === p().id && notice()}>
                   {(n) => (
                     <div class="workbench-notice">

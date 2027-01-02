@@ -39,6 +39,7 @@ export const Milestones = (props: {
           class="min-w-0 flex-1"
           enterkeyhint="done"
           autocomplete="off"
+          disabled={!props.savable}
           placeholder={t("checkpoint.milestoneName")}
           aria-label={t("checkpoint.milestoneName")}
           value={props.name}

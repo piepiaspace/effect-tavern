@@ -30,7 +30,7 @@ import { Appearance } from "./appearance.tsx"
 import { Cards } from "./cards.tsx"
 import { ExternalMcp } from "./external-mcp-settings.tsx"
 import { General } from "./general.tsx"
-import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
+import { CheckpointControl, CheckpointLockout, type CheckpointSession } from "./checkpoint-control.tsx"
 import { shownRevision } from "./checkpoint-wire.ts"
 import type { EntryRole } from "./hat-entries.ts"
 import { heldAsset } from "./held-assets.ts"
@@ -569,6 +569,7 @@ const Templates = (props: Pane) => {
                     <Trash />
                   </Tip>
                 </header>
+                <CheckpointLockout kind="hat" id={h().id} class="mx-4 mt-2" />
                 <div class="detail-scroll scroller hat-scroll gap-4" inert={held()}>
                   <Show when={failure()?.id === h().id}>
                     <p class="warn" role="alert">

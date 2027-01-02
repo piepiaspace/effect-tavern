@@ -11,6 +11,12 @@
       opacity: 1;
     }
   }
+  &.icon[data-status="reload-pending"] {
+    color: var(--warn);
+    .checkpoint-dot {
+      background: var(--warn);
+    }
+  }
   &[data-open] {
     color: var(--ink);
     background: var(--ghost-hover);
@@ -21,6 +27,7 @@
   .checkpoint-dot {
     inset-block-start: 2px;
     inset-inline-end: 2px;
+    background: var(--ink);
     opacity: 0;
     transition: opacity var(--dur-2) var(--ease);
   }
