@@ -7,7 +7,11 @@ import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-
 // answer as the values it wrote, by the fields' names. `regions` splits a request at its cache breakpoints: the head (byte-stable),
 // the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
 // per call (what the provider reports); a region's size is its characters.
+import type { ChronicleProjection } from "@effect-tavern/runtime/src/context-engine/chronicle.ts"
+import type { NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+import type { RecalledTurn } from "@effect-tavern/runtime/src/context-engine/recalled-history.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
+import type { TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
@@ -16,6 +20,7 @@ import { directed, directRole, knownRole, type Directed } from "./inspect-direct
 export { directed, directRole, knownRole, type Directed }
 import type { Line } from "./inspect-chain.ts"
 export { above, chain, flat, landing, type Line, type Track, unfolded } from "./inspect-chain.ts"
+import { noteGroups } from "./note-groups.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -160,25 +165,78 @@ export const rowHits = (r: Row, q: string): number => {
 }
 /** What a step's detail shows of a value: a text as it is, the rest as JSON. */
 export const shownValue = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
-/** A line's own matches, those its detail marks. */
-export const lineHits = (l: Line, q: string): number => {
-  if (!q) return 0
-  if (l.of.kind === "call") return rowHits(l.of.row, q)
-  if (l.of.kind !== "step") return 0
-  const { step } = l.of
-  return [
-    reasoning(step),
-    said(step),
-    ...step.calls.flatMap((c) => {
-      const rc = runCodeDetail(c)
-      if (!rc) return [shownValue(c.input), shownResult(c)]
-      return [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
-    }),
-  ].reduce((n, text) => n + count(text, q), 0)
+/** Projected turn text already in memory for synchronous search hit counting across Context Engine panes. */
+export interface HitContext {
+  readonly input?: string
+  readonly direction?: string
+  readonly recalledNotes?: readonly Pick<NoteMeta, "key" | "summary">[]
+  readonly recalledHistory?: readonly Pick<RecalledTurn, "input" | "told" | "prose">[]
+  readonly externalEvidence?: readonly { readonly text: string }[]
+  readonly notes?: readonly Pick<NoteMeta, "key" | "summary">[]
+  readonly chronicle?: Pick<ChronicleProjection, "entries">
+  readonly untold?: readonly { readonly title: string; readonly summary?: string }[]
 }
+export const turnHitContext = (
+  input: string,
+  node: Pick<
+    TurnDetail,
+    "direction" | "recalledNotes" | "recalledHistory" | "externalEvidence" | "notes" | "chronicle"
+  >,
+  untold: readonly { readonly title: string; readonly summary?: string }[],
+): HitContext => ({
+  input,
+  direction: node.direction,
+  recalledNotes: node.recalledNotes,
+  recalledHistory: node.recalledHistory,
+  externalEvidence: node.externalEvidence,
+  notes: node.notes,
+  chronicle: node.chronicle,
+  untold,
+})
+const sumCount = (texts: readonly string[], q: string): number => texts.reduce((n, text) => n + count(text, q), 0)
+const lineTexts = (l: Line, ctx?: HitContext): readonly string[] => {
+  switch (l.of.kind) {
+    case "step": {
+      const { step } = l.of
+      return [
+        reasoning(step),
+        said(step),
+        ...step.calls.flatMap((c) => {
+          const rc = runCodeDetail(c)
+          return rc
+            ? [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
+            : [shownValue(c.input), shownResult(c)]
+        }),
+      ]
+    }
+    case "input":
+      return ctx
+        ? [
+            ctx.input ?? "",
+            ctx.direction ?? "",
+            ...(ctx.recalledNotes ?? []).flatMap((n) => [n.key, n.summary]),
+            ...(ctx.recalledHistory ?? []).flatMap((t) => [t.input, ...(t.told ?? []), t.prose]),
+            ...(ctx.externalEvidence ?? []).map((e) => e.text),
+          ]
+        : []
+    case "notes":
+      return ctx?.notes?.length
+        ? noteGroups(ctx.notes).flatMap((g) => [g.name ?? "", ...g.notes.flatMap((r) => [r.label, r.note.summary])])
+        : []
+    case "chronicle":
+      return ctx?.chronicle?.entries.map((e) => e.text) ?? []
+    case "untold":
+      return ctx?.untold?.flatMap((h) => [h.title, h.summary ?? ""]) ?? []
+    default:
+      return []
+  }
+}
+/** A line's own matches, those its detail marks. */
+export const lineHits = (l: Line, q: string, ctx?: HitContext): number =>
+  !q ? 0 : l.of.kind === "call" ? rowHits(l.of.row, q) : sumCount(lineTexts(l, ctx), q)
 /** A line's matches and those of the lines under it. */
-export const allHits = (l: Line, q: string): number =>
-  (l.kids ?? []).reduce((n, k) => n + allHits(k, q), lineHits(l, q))
+export const allHits = (l: Line, q: string, ctx?: HitContext): number =>
+  (l.kids ?? []).reduce((n, k) => n + allHits(k, q, ctx), lineHits(l, q, ctx))
 /** The view an opened row lands on: the request when the query hits there, otherwise the result. */
 export const defaultView = (r: Row, q: string): "result" | "prompt" =>
   q && requestHits(r, q) > 0 ? "prompt" : "result"

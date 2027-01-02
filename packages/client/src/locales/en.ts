@@ -1349,7 +1349,9 @@ const en: Dict = {
   chronicle: {
     title: "Chronicle",
     entry: "Chronicle entry {n}",
+    keep: "Organize chronicle",
     omitted: "{n|earlier entry|earlier entries} omitted by budget",
+    pending: "{n|turn|turns} pending",
     undreamt: "{n|retired turn|retired turns} not yet organized",
   },
   budget: {

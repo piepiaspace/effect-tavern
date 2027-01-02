@@ -1345,7 +1345,9 @@ const zh = {
   chronicle: {
     title: "编年史",
     entry: "编年史条目 {n}",
+    keep: "整理编年史",
     omitted: "因预算省略了更早的 {n} 条",
+    pending: "{n} 轮待整理",
     undreamt: "有 {n} 轮已退窗尚未整理",
   },
   budget: {

@@ -8,7 +8,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Asked } from "@effect-tavern/runtime/src/session.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
-import { t } from "../src/i18n.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 import type { Call } from "../src/inspect.ts"
 import { Confirm } from "../src/controls.tsx"
 import { Inspect } from "../src/inspector.tsx"
@@ -261,6 +261,13 @@ const kept = new Map([
 ])
 const noteWriteStories: number[] = []
 let freshTurns = 2
+let chronicleState = {
+  entries: [{ text: "阿列在码头交出了铜钥匙，随后又否认见过铁钥匙。", turnRefs: [1] }],
+  tokens: 24,
+  maxTokens: 8192,
+  omittedByBudget: 1,
+  undreamtTurns: 0,
+}
 let dreams = 0
 let dreamingNode: NodeId | undefined
 let detailReads = 0
@@ -306,13 +313,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({
       id: 1,
       notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
-      chronicle: {
-        entries: [{ text: "阿列在码头交出了铜钥匙，随后又否认见过铁钥匙。", turnRefs: [1] }],
-        tokens: 24,
-        maxTokens: 8192,
-        omittedByBudget: 1,
-        undreamtTurns: 0,
-      },
+      chronicle: chronicleState,
       recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还", bodyHash: "0".repeat(64), turnRefs: [0] }],
       recalledHistory: [
         { nodeId: 1, turn: 1, input: "潮水退尽之前我不走。", told: ["铜铃响了一声。"], prose: "看守人没有应声。" },
@@ -690,7 +691,7 @@ const run = async () => {
   line("阿列没说出口的话")!.click()
   check(await until(() => $(".dhead")?.textContent?.includes(t("packs.manual"))), "a product asked for says so")
 
-  // chronicle: read-only entries, budget status line, and clickable TurnRefs with no edit controls
+  // chronicle: read-only entries, budget status line, clickable TurnRefs, and shared organize action
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
@@ -704,17 +705,113 @@ const run = async () => {
     !!named(t("notes.fromTurn", { key: t("chronicle.entry", { n: 1 }), n: 1 })),
     "chronicle entry renders clickable TurnRefs button",
   )
-  check(!$(".dhead button") && !body().includes(t("common.edit")), "chronicle view stays strictly read-only")
+  const chronicleHeadButtons = () => [...document.querySelectorAll<HTMLButtonElement>(".dhead button")]
+  check(
+    chronicleHeadButtons().length === 1 &&
+      chronicleHeadButtons()[0]?.textContent?.trim() === t("chronicle.keep") &&
+      chronicleHeadButtons()[0]?.disabled === true &&
+      !body().includes(t("common.edit")) &&
+      !named(t("notes.add")),
+    "chronicle exposes only the disabled organize action when no turns are pending and stays read-only",
+  )
+
+  // chronicle with empty entries and undreamtTurns > 0: pending tree summary, enabled organize action, and locale switch
+  chronicleState = { entries: [], tokens: 0, maxTokens: 8192, omittedByBudget: 0, undreamtTurns: 2 }
+  registry.set(stories, listing(1, 3))
+  check(
+    await until(
+      () => body().includes(t("chronicle.undreamt", { n: 2 })) && chronicleHeadButtons()[0]?.disabled === false,
+    ),
+    "chronicle enables organize button when undreamtTurns > 0",
+  )
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  check(
+    await until(() => line(t("chronicle.title"))?.textContent?.includes(t("chronicle.pending", { n: 2 }))),
+    "chronicle shows pending count on tree row when entries are empty and undreamtTurns > 0",
+  )
+  chooseLocale("en")
+  check(
+    await until(
+      () =>
+        chronicleHeadButtons()[0]?.textContent?.trim() === "Organize chronicle" &&
+        line("Chronicle")?.textContent?.includes("2 turns pending"),
+    ),
+    "switching locale updates chronicle labels cleanly",
+  )
+  chooseLocale("zh-CN")
+  await until(() => chronicleHeadButtons()[0]?.textContent?.trim() === t("chronicle.keep"))
+  if (phone) {
+    toPane(t("inspector.detail"))
+    await until(() => shows(".pane.node"))
+  }
+  const dreamsBefore = dreams
+  chronicleHeadButtons()[0]?.click()
+  check(
+    await until(
+      () =>
+        dreams === dreamsBefore + 1 &&
+        chronicleHeadButtons()[0]?.textContent?.trim() === t("notes.keeping") &&
+        chronicleHeadButtons()[0]?.disabled === true,
+    ),
+    "chronicle organize button starts dream pass and shows organizing state",
+  )
+  await quiet()
+  chronicleState = {
+    entries: [{ text: "阿列在码头交出了铜钥匙，随后又否认见过铁钥匙。", turnRefs: [1] }],
+    tokens: 24,
+    maxTokens: 8192,
+    omittedByBudget: 1,
+    undreamtTurns: 0,
+  }
+  dreamingNode = undefined
+  registry.set(stories, listing(1, 4))
+  check(
+    await until(
+      () =>
+        body().includes("阿列在码头交出了铜钥匙") &&
+        chronicleHeadButtons()[0]?.textContent?.trim() === t("chronicle.keep") &&
+        chronicleHeadButtons()[0]?.disabled === true,
+    ),
+    "chronicle updates entries and disables organize button after dream completes",
+  )
+
+  // search across Context Engine panes (input, notes, chronicle) and call/step lines
+  const search = $<HTMLInputElement>(".trace .search input")!
+  const setSearch = (value: string) => {
+    search.value = value
+    search.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    flush()
+  }
+  for (const [query, target] of [
+    ["看守人不肯走开", t("inspector.input")],
+    ["钟楼落锁", t("notes.title")],
+    ["随后又否认见过铁钥匙", t("chronicle.title")],
+  ] as const) {
+    if (phone) {
+      toPane(t("inspector.pipeline"))
+      await until(() => shows(".pane.pipeline"))
+    }
+    setSearch(query)
+    check(
+      await until(
+        () =>
+          picked() === target &&
+          line(target)?.querySelector(".hits")?.textContent === "1" &&
+          [...document.querySelectorAll(".dscroll mark")].some((m) => m.textContent === query),
+      ),
+      `search for "${query}" badges, auto-jumps to, and marks ${target} (picked: ${picked()})`,
+    )
+  }
 
   // a query opens the first line that has it, its branch too, and marks it
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  const search = $<HTMLInputElement>(".trace .search input")!
-  search.value = "alie: entity"
-  search.dispatchEvent(new InputEvent("input", { bubbles: true }))
-  flush()
+  setSearch("alie: entity")
   check(
     await until(() => picked()?.includes("invalid_commit") && $(".dscroll mark")),
     `a query opens the line it is in, not ${picked()}`,

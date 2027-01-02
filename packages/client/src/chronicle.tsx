@@ -2,11 +2,27 @@
 // clickable branch turn refs, and a single restrained status line when earlier entries were omitted or retired turns
 // have not yet been organized.
 import type { ChronicleProjection } from "@effect-tavern/runtime/src/context-engine/chronicle.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import { createMemo, For, Show } from "solid-js"
 import { t } from "./i18n.ts"
 import { PTEXT } from "./inspect-part.tsx"
-import { TurnRefs } from "./notes.tsx"
+import { KeepButton, TurnRefs } from "./notes.tsx"
 import { Marked } from "./request-view.tsx"
+
+/** Read-only header action for Chronicle: runs the shared dream pass when turns are pending. */
+export const ChronicleActions = (props: {
+  story: StoryId
+  node: Pick<TurnDetail, "id" | "freshTurns" | "chronicle">
+}) => (
+  <KeepButton
+    class="btn sm ms-auto"
+    story={props.story}
+    id={props.node.id}
+    canKeep={props.node.freshTurns > 0 || (props.node.chronicle?.undreamtTurns ?? 0) > 0}
+    label={t("chronicle.keep")}
+  />
+)
 
 export const ChronicleList = (props: { chronicle: ChronicleProjection; q: string }) => {
   const status = createMemo(() => {

@@ -1,5 +1,18 @@
-import { ChronicleList } from "./chronicle.tsx"
-import { DirectResult, From, FROM, Icon, Part, Pills, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
+import { ChronicleActions, ChronicleList } from "./chronicle.tsx"
+import {
+  DirectResult,
+  Draft,
+  EventTag,
+  From,
+  FROM,
+  Icon,
+  Part,
+  Pills,
+  PTEXT,
+  sourceLabel,
+  toolName,
+  type Glyph,
+} from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
 import { NoteActions, NoteList } from "./notes.tsx"
@@ -7,7 +20,7 @@ import { polishTagDisplay } from "./polish-tag.ts"
 import { Recalled } from "./recalled.tsx"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
-import type { SourceView, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
@@ -72,18 +85,17 @@ import {
   polishPairs,
   precheck,
   recorded,
-  recordedDeltas,
   recovered,
   rows,
-  shownValue,
   stepOps,
   totals,
+  turnHitContext,
   unfolded,
   type Call,
   type Facts,
+  type HitContext,
   type Line,
   type Op,
-  type Recorded,
   type Row,
 } from "./inspect.ts"
 import { compiledOf } from "./card-state.ts"
@@ -125,8 +137,7 @@ const UNDER = "under shrink-0 inline-flex items-center gap-0.5 text-warn text-ca
 const HITS = "hits shrink-0 px-1 rounded-pill bg-ink text-surface-1 font-mono text-caption"
 const COL = "flex-1 min-h-0 flex flex-col"
 
-/** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has
- *  any. */
+/** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has any. */
 const Slot = (p: { mark: string; value?: number }) => (
   <span class="empty:hidden">
     <Show when={p.value !== undefined}>
@@ -298,6 +309,8 @@ interface Shown {
   untold: number
   notes: number
   chronicle: number
+  chroniclePending: number
+  hits?: HitContext
 }
 /** The rest of a line: what its stage decided, in what room is left. */
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
@@ -321,7 +334,10 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
         <Match when={props.line.of.kind === "notes"}>{props.shown.notes || ""}</Match>
-        <Match when={props.line.of.kind === "chronicle"}>{props.shown.chronicle || ""}</Match>
+        <Match when={props.line.of.kind === "chronicle"}>
+          {props.shown.chronicle ||
+            (props.shown.chroniclePending > 0 ? t("chronicle.pending", { n: props.shown.chroniclePending }) : "")}
+        </Match>
         <Match when={head()}>
           {(h) => (
             <>
@@ -344,7 +360,7 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
     <For each={props.lines} keyed={(l) => l.id}>
       {(line) => {
         const facts = createMemo(() => factsFor(line(), props.shown.facts))
-        const hits = createMemo(() => allHits(line(), props.shown.q))
+        const hits = createMemo(() => allHits(line(), props.shown.q, props.shown.hits))
         const cost = createMemo(() => spent(line()))
         return (
           <TreeItem value={line().id} class={line().id === firstMeta() ? "mt-2" : undefined}>
@@ -387,37 +403,6 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
 
 // ───────── The detail ─────────
 
-/** A settlement's answer: the events it named, then each value its draft wrote under its field's name. */
-const Draft = (props: { of: Recorded; facts: Facts }) => {
-  const deltas = createMemo(() => recordedDeltas(props.of, props.facts))
-  return (
-    <Show when={props.of.events.length || deltas().length}>
-      <Part icon={Status} title={t("inspector.state")}>
-        <Show when={props.of.events.length}>
-          <div class="flex flex-wrap gap-1.5">
-            <For each={props.of.events}>
-              {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
-            </For>
-          </div>
-        </Show>
-        <Show when={deltas().length ? deltas() : undefined}>
-          {(ds) => (
-            <dl class="m-0 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-y-1 gap-x-4 text-body leading-[1.55]">
-              <For each={ds()} keyed={(d) => d.key}>
-                {(d) => (
-                  <>
-                    <dt class="text-ink-3 wrap-anywhere">{d().key}</dt>
-                    <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{shownValue(d().now)}</dd>
-                  </>
-                )}
-              </For>
-            </dl>
-          )}
-        </Show>
-      </Part>
-    </Show>
-  )
-}
 /** The 小剧场 a node or a call holds, each by its value. */
 const Theaters = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }) => (
   <For each={Object.entries(props.of).filter(([, v]) => v !== undefined && v !== "")} keyed={([id]) => id}>
@@ -588,23 +573,6 @@ const jump = (source: SourceRef) => {
   }
 }
 
-const EventTag = (props: { of: string }) => (
-  <span class="tag h-auto whitespace-normal py-1 leading-snug">{props.of}</span>
-)
-/** A source of the node's facts by name, an action's by its type. */
-const sourceLabel = (s: SourceView): string =>
-  s.act !== undefined
-    ? t("inspector.sourceAct", { type: s.act })
-    : t(
-        s.kind === "pre"
-          ? "inspector.sourcePre"
-          : s.kind === "record"
-            ? "inspector.sourceRecord"
-            : s.kind === "setField"
-              ? "inspector.sourceSetField"
-              : "inspector.sourceMigrated",
-      )
-
 type View = "result" | "prompt" | "json"
 type Full = Node & Awaited<ReturnType<typeof fetchDetail>>
 /** The picked line in full. Made anew for each line, so a view, a scroll or an open message never carries over. */
@@ -682,6 +650,9 @@ const Detail = (props: {
         <Show when={is(of(), "notes") && read(stories)()?.current}>
           {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
         </Show>
+        <Show when={is(of(), "chronicle") && read(stories)()?.current}>
+          {(story) => <ChronicleActions story={story()} node={props.node} />}
+        </Show>
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>
             <Lightning class="size-[13px]" aria-hidden="true" />
@@ -712,7 +683,9 @@ const Detail = (props: {
         <TabsPanel value="result" class="dbody">
           <Switch>
             <Match when={is(of(), "input")}>
-              <p class={PTEXT}>{lineOf(props.node)}</p>
+              <p class={PTEXT}>
+                <Marked text={lineOf(props.node)} q={props.q} />
+              </p>
               <Show when={(props.node.input.text && props.node.input.note) || props.node.input.invoke?.length}>
                 <div class="flex flex-wrap gap-1">
                   <Show when={props.node.input.text && props.node.input.note}>
@@ -749,7 +722,9 @@ const Detail = (props: {
               <Show when={props.node.direction}>
                 {(direction) => (
                   <Part icon={List} title={t("inspector.direction")}>
-                    <p class={PTEXT}>{direction()}</p>
+                    <p class={PTEXT}>
+                      <Marked text={direction()} q={props.q} />
+                    </p>
                   </Part>
                 )}
               </Show>
@@ -757,8 +732,10 @@ const Detail = (props: {
             <Match when={is(of(), "untold")}>
               <For each={props.hooks} keyed={(r) => r.resourceId}>
                 {(r) => (
-                  <Part icon={EyeOff} title={r().title || t("prompts.untitled")}>
-                    <p class="val">{r().summary}</p>
+                  <Part icon={EyeOff} title={<Marked text={r().title || t("prompts.untitled")} q={props.q} />}>
+                    <p class="val">
+                      <Marked text={r().summary ?? ""} q={props.q} />
+                    </p>
                   </Part>
                 )}
               </For>
@@ -920,15 +897,20 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   })
   const currentId = createMemo(() => current()?.id)
   const choose = (id: string) => setPicked({ node: props.id, line: id })
+  const hitContext = createMemo(() => {
+    const n = node()
+    return n ? turnHitContext(lineOf(n), n, context().playerCatalog) : undefined
+  })
   // a query (or a node under one) keeps the picked line when it has marks, else picks the first that has
   createEffect(
     () => [props.q, props.id] as const,
     ([q]) => {
       if (!q) return
       untrack(() => {
+        const ctx = hitContext()
         const now = current()
-        if (now && lineHits(now, q)) return
-        const first = flat(lines()).find((l) => lineHits(l, q))
+        if (now && lineHits(now, q, ctx)) return
+        const first = flat(lines()).find((l) => lineHits(l, q, ctx))
         if (!first) return
         choose(first.id)
         setUnfold({ node: props.id, open: [...new Set([...opened(), ...above(lines(), first.id)])] })
@@ -971,6 +953,8 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                     untold: context().playerCatalog.length,
                     notes: n().notes.length,
                     chronicle: n().chronicle?.entries.length ?? 0,
+                    chroniclePending: n().chronicle?.undreamtTurns ?? 0,
+                    hits: hitContext(),
                   }}
                 />
               </Tree>

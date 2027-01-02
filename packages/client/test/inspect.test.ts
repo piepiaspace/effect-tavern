@@ -776,3 +776,51 @@ test("a stopped tool loop shows the reader's prefix even without a complete tool
     assert.equal(digest(row, facts).pills[0]?.tone, "warn")
   }
 })
+
+test("lineHits and allHits count projected Context Engine panes when turn context is provided", () => {
+  const lines = chain([], { landed: false, untold: true, notes: true, chronicle: true })
+  const byId = (id: string) => lines.find((l) => l.id === id)!
+  const ctx = {
+    input: "敲开钟楼的木门",
+    direction: "看守人不肯走开。",
+    recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还" }],
+    recalledHistory: [
+      {
+        input: "潮水退尽之前我不走。",
+        told: ["铜铃响了一声。"],
+        prose: "看守人没有应声。",
+      },
+    ],
+    externalEvidence: [{ text: "子时涨潮。" }],
+    notes: [
+      { key: "阿列/钥匙", summary: "铜钥匙已归还", turnRefs: [] },
+      { key: "阿列/灯", summary: "灯油将尽", turnRefs: [] },
+      { key: "渡口", summary: "船停了", turnRefs: [] },
+    ],
+    chronicle: {
+      entries: [{ text: "阿列在码头交出了铜钥匙，随后又否认见过铁钥匙。", turnRefs: [] }],
+    },
+    untold: [{ title: "铁钥匙", summary: "十年前失踪的那一把。" }],
+  }
+  for (const id of ["input", "untold", "notes", "chronicle"]) {
+    assert.equal(lineHits(byId(id), "钥匙"), 0)
+    assert.equal(allHits(byId(id), "钥匙"), 0)
+  }
+  assert.equal(lineHits(byId("input"), "木门", ctx), 1)
+  assert.equal(lineHits(byId("input"), "不肯走开", ctx), 1)
+  assert.equal(lineHits(byId("input"), "看守人", ctx), 2)
+  assert.equal(lineHits(byId("input"), "阿列/钥匙", ctx), 1)
+  assert.equal(lineHits(byId("input"), "潮水", ctx), 1)
+  assert.equal(lineHits(byId("input"), "铜铃", ctx), 1)
+  assert.equal(lineHits(byId("input"), "子时涨潮", ctx), 1)
+  assert.equal(lineHits(byId("notes"), "阿列", ctx), 1)
+  assert.equal(lineHits(byId("notes"), "钥匙", ctx), 2)
+  assert.equal(lineHits(byId("notes"), "渡口", ctx), 1)
+  assert.equal(lineHits(byId("notes"), "船停了", ctx), 1)
+  assert.equal(lineHits(byId("chronicle"), "铁钥匙", ctx), 1)
+  assert.equal(lineHits(byId("chronicle"), "钥匙", ctx), 2)
+  assert.equal(lineHits(byId("untold"), "铁钥匙", ctx), 1)
+  assert.equal(lineHits(byId("untold"), "十年前", ctx), 1)
+  assert.equal(allHits(byId("chronicle"), "铁钥匙", ctx), 1)
+  assert.equal(allHits(byId("input"), "", ctx), 0)
+})

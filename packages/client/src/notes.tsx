@@ -199,8 +199,8 @@ const NoteEditor = (props: {
   )
 }
 
-/** The head's actions: keep the notes up to this node now, and write one by hand. */
-export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean }) => {
+/** Starts a dream pass up to `id`, reflecting progress while any dream pass runs. */
+export const KeepButton = (props: { story: StoryId; id: NodeId; canKeep: boolean; label: string; class: string }) => {
   const keeping = read(keepingNode)
   const [asked, setAsked] = createSignal(false)
   const keep = async () => {
@@ -216,14 +216,19 @@ export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean 
   }
   const running = () => asked() || keeping() !== undefined
   return (
-    <span class="ms-auto inline-flex gap-1">
-      <NoteEditor story={props.story} id={props.id} name={t("notes.add")} class="btn sm ghost" />
-      <Button class="btn sm" disabled={running() || !props.fresh} onClick={() => void keep()}>
-        {running() ? t("notes.keeping") : t("notes.keep")}
-      </Button>
-    </span>
+    <Button class={props.class} disabled={running() || !props.canKeep} onClick={() => void keep()}>
+      {running() ? t("notes.keeping") : props.label}
+    </Button>
   )
 }
+
+/** The head's actions: keep the notes up to this node now, and write one by hand. */
+export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean }) => (
+  <span class="ms-auto inline-flex gap-1">
+    <NoteEditor story={props.story} id={props.id} name={t("notes.add")} class="btn sm ghost" />
+    <KeepButton story={props.story} id={props.id} canKeep={props.fresh} label={t("notes.keep")} class="btn sm" />
+  </span>
+)
 
 const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string }) => {
   const busy = read(working)
@@ -349,7 +354,11 @@ export const NoteList = (props: { story: StoryId; id: NodeId; notes: readonly No
           {(group) => (
             <section class="grid gap-2">
               <Show when={group().name}>
-                {(name) => <h3 class="m-0 px-1 text-footnote font-semibold text-ink-2">{name()}</h3>}
+                {(name) => (
+                  <h3 class="m-0 px-1 text-footnote font-semibold text-ink-2">
+                    <Marked text={name()} q={props.q} />
+                  </h3>
+                )}
               </Show>
               <For each={group().notes} keyed={(n) => n.note.key}>
                 {(row) => (

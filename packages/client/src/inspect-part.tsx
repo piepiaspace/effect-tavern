@@ -1,15 +1,65 @@
 // What the inspector's details are made of: a titled part, whose product it is, and an off-stage call's answer.
 import { dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
-import { Card, Check, Package, Read, Reword } from "./icons.tsx"
+import { Card, Check, Package, Read, Reword, Status } from "./icons.tsx"
+import type { SourceView } from "@effect-tavern/runtime/src/projection.ts"
 import type { Directed } from "./inspect-direct.ts"
-import type { Pill } from "./inspect.ts"
+import { recordedDeltas, shownValue, type Facts, type Pill, type Recorded } from "./inspect.ts"
 import { Marked } from "./request-view.tsx"
 import { packs } from "./library.ts"
+
+/** A settlement's answer: the events it named, then each value its draft wrote under its field's name. */
+export const Draft = (props: { of: Recorded; facts: Facts }) => {
+  const deltas = createMemo(() => recordedDeltas(props.of, props.facts))
+  return (
+    <Show when={props.of.events.length || deltas().length}>
+      <Part icon={Status} title={t("inspector.state")}>
+        <Show when={props.of.events.length}>
+          <div class="flex flex-wrap gap-1.5">
+            <For each={props.of.events}>
+              {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
+            </For>
+          </div>
+        </Show>
+        <Show when={deltas().length ? deltas() : undefined}>
+          {(ds) => (
+            <dl class="m-0 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-y-1 gap-x-4 text-body leading-[1.55]">
+              <For each={ds()} keyed={(d) => d.key}>
+                {(d) => (
+                  <>
+                    <dt class="text-ink-3 wrap-anywhere">{d().key}</dt>
+                    <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{shownValue(d().now)}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          )}
+        </Show>
+      </Part>
+    </Show>
+  )
+}
+
+export const EventTag = (props: { of: string }) => (
+  <span class="tag h-auto whitespace-normal py-1 leading-snug">{props.of}</span>
+)
+/** A source of the node's facts by name, an action's by its type. */
+export const sourceLabel = (s: SourceView): string =>
+  s.act !== undefined
+    ? t("inspector.sourceAct", { type: s.act })
+    : t(
+        s.kind === "pre"
+          ? "inspector.sourcePre"
+          : s.kind === "record"
+            ? "inspector.sourceRecord"
+            : s.kind === "setField"
+              ? "inspector.sourceSetField"
+              : "inspector.sourceMigrated",
+      )
 
 export type Glyph = typeof Check
 export const PTEXT = "m-0 text-body leading-prose whitespace-pre-wrap"

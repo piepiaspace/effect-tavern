@@ -1,14 +1,14 @@
 import { isNoteKey, type NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 export { isNoteKey }
 
-export interface NoteGroup {
+export interface NoteGroup<T extends Pick<NoteMeta, "key"> = NoteMeta> {
   /** The first name its keys share; none for notes that share theirs with no other. */
   readonly name?: string
-  readonly notes: readonly { readonly note: NoteMeta; readonly label: string }[]
+  readonly notes: readonly { readonly note: T; readonly label: string }[]
 }
 /** Notes by the first name of their keys, each group where its newest note stands; the lone ones last, together. */
-export const noteGroups = (notes: readonly NoteMeta[]): NoteGroup[] => {
-  const by = new Map<string, NoteMeta[]>()
+export const noteGroups = <T extends Pick<NoteMeta, "key">>(notes: readonly T[]): NoteGroup<T>[] => {
+  const by = new Map<string, T[]>()
   for (const n of notes) {
     const first = n.key.split("/", 1)[0]
     by.set(first, [...(by.get(first) ?? []), n])
