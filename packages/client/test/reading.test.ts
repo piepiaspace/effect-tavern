@@ -82,8 +82,8 @@ test("eight records at most: 1..8 left with a line each, then 9 leaves too and 1
 })
 
 test("a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20", async () => {
-  // a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20: each waits
-  // for the one before, 20's line is never recorded over with the emptied boxes, and 22's read never sees it
+  // a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20: only
+  // the last lands, 20's line is never recorded over with the emptied boxes, and 22's read never sees it
   await reading.activate(StoryId.make(20))
   updateComposition(line("mine"))
   await reading.activate(StoryId.make(21))
@@ -95,7 +95,7 @@ test("a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 
   ])
   assert.deepEqual(
     [registry.get(composition), seen.slice(-3), nodes - n, attached - a],
-    [line("mine"), ["mine", "", "mine"], 3, 3],
+    [line("mine"), ["mine", "", "mine"], 3, 1],
   )
   // a deleted story: no record, and its id named again (a pre-autoincrement library) is read afresh
   updateComposition(line("dead"))
@@ -165,7 +165,7 @@ test("Ownership starts before loading succeeds: retries and leaving a failed loa
   }
 })
 
-test("A failed read cannot release the queue while the other read is still in flight", async () => {
+test("An activation let go of holds up nothing, and neither its failed read nor its late one is heard of", async () => {
   let release!: () => void
   let entered!: () => void
   const started = new Promise<void>((resolve) => {
@@ -187,21 +187,21 @@ test("A failed read cannot release the queue while the other read is still in fl
           release = resolve
         })
         order.push("old card finished")
+        return () => void order.push("old card landed")
       }
       return () => {}
     },
     attach: () => {},
     abandon: () => {},
   })
-  const failed = assert.rejects(partial.activate(StoryId.make(201)), /offline/)
+  const left = partial.activate(StoryId.make(201))
   await started
-  const next = partial.activate(StoryId.make(202))
-  await Promise.resolve()
-  assert.deepEqual(order, ["open 201"])
   first = false
+  await Promise.all([left, partial.activate(StoryId.make(202))])
+  assert.deepEqual(order, ["open 201", "open 202"])
   release()
-  await Promise.all([failed, next])
-  assert.deepEqual(order, ["open 201", "old card finished", "open 202"])
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+  assert.deepEqual(order, ["open 201", "open 202", "old card finished"])
 })
 
 test("revising survives story switch and cancels gracefully if the revised node was deleted", async () => {

@@ -25,7 +25,7 @@ export const onChat = (to: Exclude<Tab["chat"], null>, patch: Pick<Tab, "beside"
   edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined, ...patch })
   return navigate(async (valid) => {
     await reading.activate(null)
-    if (valid()) await chat.activate(to, valid)
+    if (valid()) await chat.activate(to)
   })
 }
 
@@ -95,7 +95,10 @@ export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
   const on = conversationOf(tab())
   forgetChats(deleted)
   if (typeof on === "number" && deleted.includes(on))
-    await navigate((valid) => chat.activate(conversationOf(tab()), valid))
+    await navigate(async () => {
+      // the chats are gone whether or not the story on its way into the slots gets there
+      await Promise.all([reading.activate(tab().story).catch(() => {}), chat.activate(conversationOf(tab()))])
+    })
 }
 
 const openBound = async (id: StoryId): Promise<void> => {

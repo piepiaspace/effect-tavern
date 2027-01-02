@@ -250,6 +250,8 @@ export const openPreviewEditor = (id: CardId, workshopTab: WorkshopTab = "card",
   }
   return navigate(async (valid) => {
     const current = () => valid() && tab() === origin
+    await reading.activate(origin.story)
+    if (!current()) return
     await wire.fetchCardOf(id, current)
     if (current()) {
       workshopTarget = { id, tab: workshopTab, itemId }
