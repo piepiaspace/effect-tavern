@@ -80,6 +80,7 @@ type loopback struct {
 	mu        sync.Mutex
 	available bool
 	prefs     loopbackPrefs
+	ln        net.Listener
 	srv       *http.Server
 	problem   LoopbackProblem
 	bridge    *loopbackBridge
@@ -238,6 +239,7 @@ func (l *loopback) upLocked() {
 		}
 		l.prefs = next
 	}
+	l.ln = ln
 	l.srv = &http.Server{
 		Handler:           loopbackDoor(l.prefs.Port, l.prefs.Token, http.HandlerFunc(l.pass)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -251,6 +253,10 @@ func (l *loopback) downLocked() {
 	if l.srv != nil {
 		l.srv.Close()
 		l.srv = nil
+	}
+	if l.ln != nil {
+		l.ln.Close()
+		l.ln = nil
 	}
 }
 
