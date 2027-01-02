@@ -5,9 +5,9 @@ import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { DialogFoot, Field, Modal } from "./controls.tsx"
+import { Field } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
-import { PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
+import { PackEditModal, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
 import { type StateField, type StateKind, takesPrompt, wordedState } from "./state-fields.ts"
 
 const KIND_LABEL: Record<StateKind, Key> = {
@@ -58,7 +58,8 @@ export const StateSection = (props: {
   record: string
   onState: (edit: (state: StateSpec) => StateSpec) => void
 }) => {
-  const { editing, setEditing, open, onClose, dlg } = usePackEditor<Draft>(() => props.record)
+  const ed = usePackEditor<Draft>(() => props.record)
+  const { editing, setEditing, open, dlg } = ed
   const sharedName = (field: StateField) =>
     Boolean(field.path) && props.fields.some((other) => other.id !== field.id && nameOf(other) === nameOf(field))
   const titleOf = (field: StateField) => (sharedName(field) ? `${nameOf(field)} ${field.path}` : nameOf(field))
@@ -95,61 +96,45 @@ export const StateSection = (props: {
         </For>
       </PackSection>
 
-      <Modal
+      <PackEditModal
+        editor={ed}
         title={editing() ? t("packs.editTheater", { name: titleOf(editing()!.field) }) : t("workshop.stateSection")}
-        controller={dlg}
-        onClose={onClose}
+        onSubmit={write}
       >
-        <Show when={editing()}>
-          {(d) => (
-            <form
-              class="polish-modal-form contents"
-              novalidate
-              onSubmit={(e) => {
-                e.preventDefault()
-                write(d())
-              }}
-            >
-              <div class="modal-body">
-                <Show when={marksOf(d().field).length}>
-                  <div class="flex min-w-0 flex-wrap gap-1">
-                    <For each={marksOf(d().field)}>{(mark) => <span class="tag">{mark}</span>}</For>
-                  </div>
-                </Show>
-                <Field label={t("writing.name")} for="state-label">
-                  <Input
-                    id="state-label"
-                    class="field"
-                    type="text"
-                    enterkeyhint="done"
-                    value={d().label}
-                    onValueChange={(label) => setEditing({ ...d(), label })}
-                  />
-                </Field>
-                <Show when={takesPrompt(d().field)}>
-                  <Field label={t("workshop.statePrompt")} for="state-prompt">
-                    <div class="field-well polish-judge-well">
-                      <Textarea
-                        id="state-prompt"
-                        rows={6}
-                        value={d().prompt}
-                        ref={(el) => autosize(() => d().prompt)(el)}
-                        onValueChange={(prompt) => setEditing({ ...d(), prompt })}
-                      />
-                    </div>
-                  </Field>
-                </Show>
-                <SourceField label={t("workshop.stateSource")} text={d().field.source} />
+        {(d) => (
+          <>
+            <Show when={marksOf(d().field).length}>
+              <div class="flex min-w-0 flex-wrap gap-1">
+                <For each={marksOf(d().field)}>{(mark) => <span class="tag">{mark}</span>}</For>
               </div>
-              <DialogFoot onCancel={() => dlg.close()}>
-                <Button type="submit" class="btn primary">
-                  {t("common.save")}
-                </Button>
-              </DialogFoot>
-            </form>
-          )}
-        </Show>
-      </Modal>
+            </Show>
+            <Field label={t("writing.name")} for="state-label">
+              <Input
+                id="state-label"
+                class="field"
+                type="text"
+                enterkeyhint="done"
+                value={d().label}
+                onValueChange={(label) => setEditing({ ...d(), label })}
+              />
+            </Field>
+            <Show when={takesPrompt(d().field)}>
+              <Field label={t("workshop.statePrompt")} for="state-prompt">
+                <div class="field-well polish-judge-well">
+                  <Textarea
+                    id="state-prompt"
+                    rows={6}
+                    value={d().prompt}
+                    ref={(el) => autosize(() => d().prompt)(el)}
+                    onValueChange={(prompt) => setEditing({ ...d(), prompt })}
+                  />
+                </div>
+              </Field>
+            </Show>
+            <SourceField label={t("workshop.stateSource")} text={d().field.source} />
+          </>
+        )}
+      </PackEditModal>
     </>
   )
 }
