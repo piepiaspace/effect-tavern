@@ -9,7 +9,7 @@ import { nextCodePoint, prevCodePoint } from "./markdown-blocks.ts"
 const OTHER_INLINE_META = /[_\\[\]<>!&]|https?:|www\.|@/i
 const INLINE_FAST_TRIGGER = /[*`~]/
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
-const THEMATIC_BREAK = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
+const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
 
 /** Fast-path a single-line plain paragraph that contains only non-nested `**strong**`, `*emphasis*`, `` `code` ``, or
  *  `~~delete~~` spans. Returns `null` on any ambiguous case so `fromMarkdown` decides. */
@@ -194,7 +194,7 @@ const parseSimpleFence = (block: string): RootContent[] | null => {
   return [node]
 }
 
-const TABLE_DELIM_LINE = /^ {0,3}\|?(?:[ \t]*:?-{1,}:?[ \t]*\|)*[ \t]*:?-{1,}:?[ \t]*\|?[ \t]*$/
+export const TABLE_DELIM_LINE = /^ {0,3}\|?(?:[ \t]*:?-{1,}:?[ \t]*\|)*[ \t]*:?-{1,}:?[ \t]*\|?[ \t]*$/
 const TABLE_BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3}|(?:[-*+]|\d{1,9}[.)])[ \t])/
 
 export const splitTableRow = (line: string): string[] | null => {
@@ -334,7 +334,7 @@ const parseSimpleTable = (block: string, options: Options): RootContent[] | null
         if (nl < 0) break
         return null
       }
-      if (TABLE_BLOCK_INTERRUPT.test(line)) return null
+      if (TABLE_BLOCK_INTERRUPT.test(line) || THEMATIC_BREAK.test(line)) return null
       if (rowIndex < entry.rowsRaw.length && entry.rowsRaw[rowIndex] === line) {
         nextRaw.push(entry.rowsRaw[rowIndex])
         nextAst.push(entry.rowsAst[rowIndex])
