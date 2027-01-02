@@ -35,6 +35,58 @@ test("relay spellings: case, owner aliases, dotted versions, a date tail on the 
   assert.equal(lookup(names, "gpt-4o-2024-11-20")?.name, "GPT-4o (2024-11-20)") // its own dated entry, not the alias
 })
 
+test("the owner an id names comes first; a name alone is its maker's, in whatever order the table lists it", () => {
+  const entry = (name: string, family: string) => ({ name, family })
+  const rows = {
+    "azure/gpt-5.2": entry("GPT-5.2 on Azure", "gpt"),
+    "openai/gpt-5.2": entry("GPT-5.2", "gpt"),
+    "alibaba/qwen3.5-plus": entry("Qwen3.5 Plus", "qwen-plus"),
+    "qwen/qwen3.5-plus-20260420": entry("Qwen3.5 Plus 0420", "qwen-plus"),
+    "minimax-cn/MiniMax-M2": entry("MiniMax M2 (CN)", "minimax-m"),
+    "minimax/MiniMax-M2": entry("MiniMax M2", "minimax-m"),
+    "mistral/mistral-large-2512": entry("Mistral Large 3", "mistral-large"),
+    "mistral/mistral-large-latest": entry("Mistral Large (latest)", "mistral-large"),
+    "openrouter/auto": entry("Auto Router", "auto"),
+    "vercel/auto": entry("Auto", "auto"),
+    "trustedrouter/fast": entry("Fast", ""),
+  }
+  for (const table of [rows, Object.fromEntries(Object.entries(rows).reverse())]) {
+    const matched = (id: string) => identify(table, id).matchedId
+    assert.equal(matched("gpt-5.2"), "openai/gpt-5.2")
+    assert.equal(matched("relay/gpt-5.2"), "openai/gpt-5.2")
+    assert.equal(matched("azure/gpt-5.2"), "azure/gpt-5.2")
+    assert.equal(matched("relay/Azure/GPT-5.2-fast"), "azure/gpt-5.2")
+    assert.equal(identify(table, "azure/gpt-5.2").owner, "openai") // still grouped under its maker
+    assert.equal(matched("minimax-m2"), "minimax/MiniMax-M2")
+    // a dated alias under the id's own owner yields to the maker's exact entry
+    assert.equal(matched("qwen/qwen3.5-plus"), "alibaba/qwen3.5-plus")
+    assert.equal(matched("qwen/qwen3.5-plus-20260420"), "qwen/qwen3.5-plus-20260420")
+    // `latest` is its own entry where the table has one
+    assert.equal(matched("mistral-large-latest"), "mistral/mistral-large-latest")
+    assert.equal(matched("mistral-large-2512"), "mistral/mistral-large-2512")
+    // every router's own `auto`: known by its path alone
+    assert.equal(matched("relay/openrouter/auto"), "openrouter/auto")
+    assert.equal(matched("auto"), undefined)
+    assert.equal(matched("unheard-model-fast"), undefined) // a lone tier word is no model
+  }
+})
+
+test("a match carries the table's own key and every claim of its entry", () => {
+  const claims = {
+    reasoning: true,
+    reasoningOptions: [{ type: "effort", values: ["low", "high"] }],
+    structuredOutput: false,
+    cost: { input: 0, output: 2 },
+  } as const
+  const table: Names = { "zhipuai/GLM-5": { name: "GLM-5", family: "glm", ...claims } }
+  for (const id of ["glm-5", "z-ai/glm-5:free", "aihubmix-glm-5", "glm-5-20260101"]) {
+    const { matchedId, known } = identify(table, id)
+    assert.equal(matchedId, "zhipuai/GLM-5")
+    assert.deepEqual(known, { owner: "zhipuai", name: "GLM-5", family: "glm", ...claims })
+  }
+  assert.equal("matchedId" in identify(table, "glm-99"), false)
+})
+
 test("nothing: the caller shows the id", () => {
   assert.equal(lookup(names, "some/unknown-model-x"), undefined)
   assert.equal(lookup(names, "spark"), undefined)

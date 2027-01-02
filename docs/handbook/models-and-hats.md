@@ -28,6 +28,29 @@ Model-level capability overrides take precedence over format defaults. Never gue
 - `reasoningBack`: Sends a model its own past reasoning. A story gives each model only what that model wrote, and gives none to an `anthropic` endpoint: a story's past is written again each turn, so a signed thinking block would no longer match. What stays behind is listed as `cross_model_reasoning`. A turn that does not record its writer sends its text alone.
 - `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits the continuation passes the role declares (Narrator: one) when `direct` text narration stops on `finishReason: "length"`, each going on from the end of the hat's own prefill if it has one.
 
+### What the directory claims (`facts.models`)
+
+`config.read({ ids: ["<provider>"] })` puts two accounts of each model side by side. `format` and `capabilities` are what Tavern acts on. `claimed` is what models.dev lists under the name it matched (`matchedId`). A relay may map the name to another model, cut its limits or charge its own price, so read `claimed` as a lead and confirm it with a request. When the two disagree, `capabilities` is what runs.
+
+`claimed.cost` is a list price in USD per million tokens (`input`, `output`). It is left out where only a reseller lists another maker's model. `demands.cost` on a work is a different thing: the tier the work is worth (`quality`, `balanced`, `economy`), with no price in it.
+
+### `effort` on the wire
+
+A work's `effort` overrides the model entry's own. Each format says it its own way:
+
+| `effort` | `openai-compatible`          | `anthropic`                           | Gemini 3 and later (`thinkingLevel`) | Gemini 2.5 (`thinkingBudget`) |
+| -------- | ---------------------------- | ------------------------------------- | ------------------------------------ | ----------------------------- |
+| `off`    | nothing sent                 | `thinking: disabled`                  | `low`, thoughts not returned         | `0` (`128` on 2.5 Pro)        |
+| `low`    | `reasoning_effort: "low"`    | adaptive thinking, `effort: "low"`    | `low`                                | `2048`                        |
+| `medium` | `reasoning_effort: "medium"` | adaptive thinking, `effort: "medium"` | `medium`                             | `8192`                        |
+| `high`   | `reasoning_effort: "high"`   | adaptive thinking, `effort: "high"`   | `high`                               | `24576`                       |
+| `max`    | `reasoning_effort: "max"`    | adaptive thinking, `effort: "max"`    | `high`                               | `24576` (`32768` on 2.5 Pro)  |
+
+- On `openai-compatible`, `off` leaves the field out, so the upstream default stands. It does not turn reasoning off.
+- With no `effort` anywhere, none of these fields is sent.
+- An `economy` work with no `effort` of its own asks for the least that is safe (`minEffort`): `off` on `anthropic` and `gemini`; on `openai-compatible`, `low` when the model entry sets an effort, and nothing otherwise.
+- `config.testProvider` with a `model` sends a short request at that same least effort. A pass proves the address, key and format. It says nothing of how long a request at `high` or `max` takes.
+
 ## Agent roles and the work each does
 
 A role is made of works, and each work has settings of its own: `works.<work>.{ model, effort, hat, userAdditions }`. A work takes nothing from another work, another role or a default. One with no `model` has none, and asking it fails with `no-model`, naming the role and the work.

@@ -1505,6 +1505,30 @@ test("Path params are decoded once, long IDs work past 100 chars, and sync read 
   assert.equal(defects.length, 1)
 })
 
+test("the model names a browser is handed leave out what only an agent reads, read or refreshed", async () => {
+  const data = open(":memory:")
+  const one = {
+    name: "One",
+    tool_call: true,
+    structured_output: true,
+    reasoning_options: [{ type: "toggle" }],
+    cost: { input: 1, output: 2 },
+  }
+  const lib = library({ data, fetch: async () => Response.json({ acme: { models: { one } } }) })
+  const wire = handle(lib)
+  try {
+    const handed = { version: "", names: { "acme/one": { name: "One", family: "", tools: true } } }
+    for (const method of ["POST", "GET"]) {
+      const res = await wire(new Request("http://tavern/models/names", { method }))
+      assert.deepEqual(await res.json(), handed, method)
+    }
+    // the catalog's own reader keeps them
+    assert.deepEqual(lib.ports.modelNames?.()["acme/one"]?.cost, { input: 1, output: 2 })
+  } finally {
+    data.close()
+  }
+})
+
 test("POST /storybook/parse returns 400 on bad YAML/schema without reporting defects and accepts bodies past 1 MiB", async () => {
   const data = open(":memory:")
   const defects: string[] = []
