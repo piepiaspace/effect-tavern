@@ -25,9 +25,11 @@ import type { Revision } from "./revision.ts"
 // the log: caching it would save one millisecond-scale local read and buy an invalidation problem (a turn running when
 // the player left has moved on by the time they come back), so the timeline and card are read again. A
 // deleted story leaves no record (`drop`: a library made before autoincrement hands a deleted id to the next story,
-// whose composer must not get the dead one's line), and its id named again is read afresh. Activations run one at a
-// time: a second waits for the first, so a slow read never lands in the next story's slots; the record goes back
-// before any read, so a switch away mid-read records the line, not the emptied boxes.
+// whose composer must not get the dead one's line), and its id named again is read afresh. The latest activation wins:
+// it starts at once and lets go of the one before, whose reads land nowhere whenever they come back; the story on its
+// way asked for again is the same activation. Only another activation takes its place, never a navigation that names no
+// story (tabs.ts `navigate`). The record goes back before any read, so a switch away mid-read records the line, not the
+// emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { draft, type DraftMeta, draftText, editing, error, log } from "./turn-state.ts"
@@ -62,6 +64,7 @@ export const createReading = (d: Deps) => {
   let active: StoryId | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
   let sent: InFlight | null = null // the record's, from its story's activation until its reads land
   let loaded = false // draft ownership begins before the reads; only a completed activation can be skipped
+  let pending: { readonly ctl: AbortController; readonly done: Promise<void> } | null = null // the activation on its way
   const inSlots = (): Unsent => {
     const next = registry.get(queued)
     return {
@@ -72,6 +75,8 @@ export const createReading = (d: Deps) => {
   }
   /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
   const deactivate = (): void => {
+    pending?.ctl.abort()
+    pending = null
     if (active != null) {
       records.delete(active)
       const d = registry.get(draft)
@@ -90,11 +95,9 @@ export const createReading = (d: Deps) => {
     registry.set(revising, null)
     registry.set(queued, null)
     registry.set(editing, null)
+    registry.set(opening, false)
   }
-  const run = async (id: StoryId | null): Promise<void> => {
-    if (id === active && loaded) return
-    deactivate()
-    active = id
+  const run = async (id: StoryId | null, signal: AbortSignal): Promise<void> => {
     if (id === null) {
       registry.set(log, L.of<Node>())
       const lib = registry.get(stories)
@@ -111,9 +114,13 @@ export const createReading = (d: Deps) => {
     }
     registry.set(opening, true)
     try {
-      // Fire listing, timeline, and card reads concurrently; a rejected read must not release the activation queue
-      // while its siblings can still resolve and write the slots.
-      const [opened, nodesRead, cardRead] = await Promise.allSettled([d.openStory(id), d.readNodes(id), d.readCard(id)])
+      // Listing, timeline and card at once, landed together; an activation let go of waits for none of them.
+      const read = await Promise.race([
+        Promise.allSettled([d.openStory(id), d.readNodes(id), d.readCard(id)]),
+        new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true })),
+      ])
+      if (!read || signal.aborted) return
+      const [opened, nodesRead, cardRead] = read
       if (opened.status === "rejected") throw opened.reason
       acceptListing(opened.value) // the rows; the story left is `current` until this one lands
       registry.update(stories, (lib) => lib && { ...lib, current: id }) // every request after names this story
@@ -122,7 +129,7 @@ export const createReading = (d: Deps) => {
       if (nodesRead.status === "rejected") throw nodesRead.reason
       if (cardRead.status === "rejected") throw cardRead.reason
     } finally {
-      registry.set(opening, false)
+      if (!signal.aborted) registry.set(opening, false)
     }
     const rev = registry.get(revising)
     if (rev && !registry.get(log).nodes.has(rev.node)) cancelRevise()
@@ -139,11 +146,22 @@ export const createReading = (d: Deps) => {
     d.attach()
     loaded = true
   }
-  let last: Promise<void> = Promise.resolve()
-  /** A story into the slots, once any activate before it is done; the same one again does nothing. Null is no story
-   *  (a tab on a card's page, an empty library): the slots empty, the log empty, and the listing names no story, so
-   *  every request after is the install's. Which card the view shows is the caller's (tabs.ts, pages.ts). */
-  const activate = (id: StoryId | null): Promise<void> => (last = last.catch(() => {}).then(() => run(id)))
+  /** A story into the slots, in place of any still on its way there; the same one again reads nothing: done, or the
+   *  activation in flight. Resolves without landing when another took its place. Null is no story (a tab on a card's
+   *  page, an empty library): the slots empty, the log empty, and the listing names no story, so every request after is
+   *  the install's. Which card the view shows is the caller's (tabs.ts, pages.ts). */
+  const activate = (id: StoryId | null): Promise<void> => {
+    if (id === active && loaded) return Promise.resolve()
+    if (id === active && pending) return pending.done
+    deactivate()
+    active = id
+    const ctl = new AbortController()
+    const done = run(id, ctl.signal).finally(() => {
+      if (pending?.ctl === ctl) pending = null
+    })
+    pending = { ctl, done }
+    return done
+  }
   /** Deleted stories: their records gone; the active one among them leaves the slots unrecorded, so the next activate,
    *  of its id too, reads afresh. */
   const drop = (ids: readonly StoryId[]): void => {

@@ -366,8 +366,8 @@ export const reread = async (id: StoryId, gen = generation): Promise<void> => {
 
 // ───────── The stage's conversation ─────────
 
-/** Opens a draft or reads a conversation, attaching when a run may still be active. */
-export const activate = async (to: StoryId | "draft" | null, valid: () => boolean = () => true): Promise<void> => {
+/** Opens a draft or reads a conversation, attaching when a run may still be active; only a later one stops its read. */
+export const activate = async (to: StoryId | "draft" | null): Promise<void> => {
   const was = registry.get(held)
   if (to !== "draft" && to !== null && was?.id === to) return
   if (was) parkNext(was.id)
@@ -387,11 +387,12 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
     return
   }
   if (to === null) return
-  const tl = await wire.readChat(to).catch((e) => {
-    if (mine(gen) && valid()) registry.set(failure, failureOf(e))
-    return null
+  const ctl = (reading = new AbortController())
+  const tl = await wire.readChat(to, ctl.signal).catch((e) => {
+    if (mine(gen)) registry.set(failure, failureOf(e))
   })
-  if (!tl || !mine(gen) || !valid()) return
+  if (reading === ctl) reading = null
+  if (!tl || !mine(gen)) return
   registry.set(held, fromTimeline(to, tl))
   checkRevision()
   busy(to, tl.chat.busy)

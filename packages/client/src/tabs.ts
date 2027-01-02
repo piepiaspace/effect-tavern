@@ -66,7 +66,7 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
   for (const chat of [patch.chat, patch.beside]) if (typeof chat === "number") seen(chat)
 }
 
-/** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
+/** On the tab now active: its story in the slots, its conversation on the stage and its card in the view; a story
  *  tab on a page an empty story has not is where that story is entered (frontend/opens.ts), and the scroll it was left at comes back. The
  *  sidebar's depth (`layer`) derives directly from `focus` (the active tab's `card`). */
 const show = async (id: number, current: () => boolean): Promise<void> => {
@@ -74,9 +74,10 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (!t) return
   seen(t.story)
   if (typeof t.chat === "number") seen(t.chat)
-  await reading.activate(t.story) // none: the slots empty, no story named
-  if (!current()) return
-  await activateChat(conversationOf(activeOf(now())), current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
+  await Promise.all([
+    reading.activate(t.story), // none: the slots empty, no story named
+    activateChat(conversationOf(t)).catch(() => {}), // a conversation gone meanwhile is the listing's to drop
+  ])
   if (!current()) return
   if (
     t.story !== null &&
@@ -104,16 +105,17 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
 }
 let last: Promise<void> = Promise.resolve()
 let navigation = 0
-/** Pages and tab switches share this queue. A later destination invalidates late view/page commits, even A → B → A. */
+/** Pages and tab switches, the latest wins: it starts at once, waiting for none before it, and a later destination
+ *  invalidates late view/page commits, even A → B → A. What is on its way into the slots is not the navigation's to
+ *  stop (reading.ts): one that leaves the tab where it is activates the tab's own story first, so it joins the read in
+ *  flight, or puts back a story another navigation was leaving, before it reads a card of its own. */
 export const navigate = (work: (current: () => boolean) => Promise<void>): Promise<void> => {
   const mine = ++navigation
   const id = now().active
   const current = () => navigation === mine && now().active === id
-  return (last = last
-    .catch(() => {})
-    .then(async () => {
-      if (current()) await work(current)
-    }))
+  return (last = Promise.resolve().then(async () => {
+    if (current()) await work(current)
+  }))
 }
 /** Whether no navigation has begun since this call: what waits on one (`reached`, pages.ts) asks it at the end. */
 export const unmoved = (): (() => boolean) => {
