@@ -3,3 +3,4 @@ bun run knip --include files,exports --include-subpath-exports
 bun tools/mdlint/index.ts
 bun run --cwd packages/client words
 bun run --cwd packages/client build
+bun run --cwd packages/app lint:go

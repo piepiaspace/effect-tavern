@@ -26,4 +26,4 @@ Irreducible invariants for the MyGo WebView app (`packages/app`) and any SQLite/
 
 ## Cross-OS Go Verification
 
-- When changing Go code, run `gofmt -l .`, `go vet ./...`, and `GOOS=darwin` / `GOOS=windows go vet ./...` in `packages/app` in addition to `bun run verify`.
+- `bun run verify` (and `.vite-hooks/pre-push`) automates `gofmt -l .`, native `go vet ./...`, and `GOOS=darwin` / `GOOS=windows go vet ./...` via `bun run --cwd packages/app lint:go`. Run `bun run --cwd packages/app lint:go` directly when iterating on Go code.

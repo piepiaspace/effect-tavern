@@ -36,6 +36,7 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 ## Commands
 
 - `vp check` — lint, format, and typecheck.
+- `bun run --cwd packages/app lint:go` — check Go formatting (`gofmt -l .`) and cross-OS `go vet ./...` (host, `GOOS=darwin`, `GOOS=windows`); also runs in `bun run verify` and `.vite-hooks/pre-push`.
 - `bun run test <name>` (at the root, or inside `provider`, `runtime`, `server`, `client` or `app`) — targeted test, Vitest on Bun (never bare `bun test` or `vp test`); `vp run verify` for the full suite. A new `test/<name>.test.ts` is found by itself (`<name>.node.test.ts` in the client runs without browser conditions). Use `it.effect` / `it.prop` from `@effect/vitest` for virtual time and properties.
 - `vp run verify:ui` (in `packages/client`) — browser UI & Solid diagnostics checks alone (`vp run verify` includes them, CI's `verify:ci` does not; needs Chrome, or `CHROME=<path>`). One fixture: `bun test/ui.ts test/<name>.tsx`.
 - `bun run release` — preview unreleased changes or cut and push a release tag (`--help` for flags).
