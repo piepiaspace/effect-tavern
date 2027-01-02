@@ -32,7 +32,7 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 `config.read({ ids: ["<provider>"] })` puts two accounts of each model side by side. `format` and `capabilities` are what Tavern acts on. `claimed` is what models.dev lists under the name it matched (`matchedId`). A relay may map the name to another model, cut its limits or charge its own price, so read `claimed` as a lead and confirm it with a request. When the two disagree, `capabilities` is what runs.
 
-`claimed.cost` is a list price in USD per million tokens (`input`, `output`). It is left out where only a reseller lists another maker's model. `demands.cost` on a work is a different thing: the tier the work is worth (`quality`, `balanced`, `economy`), with no price in it.
+`claimed.cost` is a list price in USD per million tokens (`input`, `output`). It is the owner's own price, left out where only another provider lists the model. `demands.cost` on a work is a different thing: the tier the work is worth (`quality`, `balanced`, `economy`), with no price in it.
 
 ### `effort` on the wire
 

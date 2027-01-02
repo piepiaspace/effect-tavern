@@ -86,8 +86,8 @@ const reduce = (all: Upstream): Names => {
       const bare = key.slice(owner.length + 1)
       const first = provider === owner
       const rank = JSON.stringify([first ? 0 : 1, id === bare || id === key ? 0 : 1, provider, id])
-      // another maker's model at this provider's price says nothing of what the model costs
-      const entry = entryOf(m, first || canonical === undefined || canonical.startsWith(`${provider}/`))
+      // what anyone but the owner charges says nothing of what the model costs
+      const entry = entryOf(m, first)
       for (const k of first && filed !== key ? [key, filed] : [key]) {
         const had = won.get(k)
         if (!had || rank < had.rank) won.set(k, { rank, entry })

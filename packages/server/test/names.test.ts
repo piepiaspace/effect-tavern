@@ -127,7 +127,7 @@ test("one record wins each key whole: the maker's, then the canonical id's, then
   }
 })
 
-test("a price is the maker's or the model's own source, never a reseller's for another's model", async () => {
+test("a price is the owner's own, never a reseller's, whether or not it names the canonical model", async () => {
   const cost = { input: 3, output: 4 }
   const got = await pulled({
     relay: {
@@ -137,9 +137,11 @@ test("a price is the maker's or the model's own source, never a reseller's for a
         odd: { name: "Odd", cost: { input: -1, output: "4" } },
       },
     },
+    poe: { models: { "openai/gpt-3.5-turbo-instruct": { name: "GPT-3.5 Turbo Instruct", cost } } },
   })
   assert.deepEqual(got, {
     "maker/resold": { name: "Resold", family: "" },
+    "openai/gpt-3.5-turbo-instruct": { name: "GPT-3.5 Turbo Instruct", family: "" },
     "relay/odd": { name: "Odd", family: "" },
     "relay/own": { name: "Own", family: "", cost },
   })
