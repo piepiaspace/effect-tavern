@@ -2,6 +2,8 @@
 // projection and what a model may read of an upstream's answer, and the write side's receipt and credential guard.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
+import { vi } from "vite-plus/test"
+import * as storageMod from "../src/storage.ts"
 import type { AgentDelta } from "../src/agents/definition.ts"
 import { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
@@ -134,7 +136,69 @@ describe("the write side's pure parts", () => {
     expect(undoStanding(receipt, { v: 2 })).toBe("undoable")
     expect(undoStanding(receipt, { v: 3 })).toBe("conflict")
     expect(undoStanding({ ...receipt, undoneAt: 2 }, { v: 2 })).toBe("undone")
+    const spy = vi.spyOn(storageMod, "revisionHash")
+    try {
+      expect(undoStanding(receipt, { v: 2 }, undefined, undefined, receipt.afterHash)).toBe("undoable")
+      expect(spy).not.toHaveBeenCalled()
+      expect(undoStanding(receipt, { v: 3 }, { v: 1 }, { v: 2 }, receipt.beforeHash)).toBe("conflict")
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   })
+
+  it.effect("receipts.list hashes each unique target at most once per request and never caches across writes", () =>
+    Effect.gen(function* () {
+      const targetA = { kind: "agent", id: "builtin:narrator" } as const
+      const targetB = { kind: "hat", id: "relay-hat" } as const
+      const host = settingsHost({
+        agents: { [targetA.id]: {} },
+        hats: [{ id: HatId.make("relay-hat"), name: "Relay" }],
+      })
+      const ctx: CallContext = { surface: "http", authority: { kind: "owner" }, ports: { writes: host.ports } }
+      const apply = (target: typeof targetA | typeof targetB, changes: readonly PlannedChange[], summary: string) =>
+        run<{ receipt: MutationReceipt }>(
+          "config.apply",
+          { target, revision: snapshotHash(host.stored(target) as Schema.Json), changes, summary },
+          ctx,
+        )
+
+      // Three sequential writes to targetA and two to targetB
+      const r1 = (yield* apply(targetA, [{ path: "/works/narrate/effort", to: "low" }], "Set effort low")).receipt
+      yield* apply(targetA, [{ path: "/works/narrate/effort", from: "low", to: "medium" }], "Set effort medium")
+      yield* apply(targetA, [{ path: "/works/narrate/effort", from: "medium", to: "high" }], "Set effort high")
+      yield* apply(targetB, [{ path: "/name", from: "Relay", to: "Relay 1" }], "Rename hat once")
+      yield* apply(targetB, [{ path: "/name", from: "Relay 1", to: "Relay 2" }], "Rename hat twice")
+
+      const spy = vi.spyOn(storageMod, "revisionHash")
+      try {
+        const listed = yield* run<{ receipts: { receipt: MutationReceipt; standing: string }[] }>(
+          "receipts.list",
+          { limit: 20 },
+          ctx,
+        )
+        expect(listed.receipts).toHaveLength(5)
+        // 5 receipts across 2 unique targets -> revisionHash called once per unique target
+        expect(spy).toHaveBeenCalledTimes(2)
+        const byId = new Map(listed.receipts.map((v) => [v.receipt.id, v.standing]))
+        expect(byId.get(r1.id)).toBe("conflict")
+      } finally {
+        spy.mockRestore()
+      }
+
+      // A subsequent write mutates targetB; the next receipts.list reflects the new state (no stale cross-request cache)
+      const latestB = (yield* apply(targetB, [{ path: "/name", from: "Relay 2", to: "Relay 3" }], "Rename hat again"))
+        .receipt
+      const afterWrite = yield* run<{ receipts: { receipt: MutationReceipt; standing: string }[] }>(
+        "receipts.list",
+        { target: targetB, limit: 20 },
+        ctx,
+      )
+      expect(afterWrite.receipts[0]?.receipt.id).toBe(latestB.id)
+      expect(afterWrite.receipts[0]?.standing).toBe("undoable")
+      expect(afterWrite.receipts[1]?.standing).toBe("conflict")
+    }),
+  )
 
   it.effect("refuses a write that carries or would replace credential material", () =>
     Effect.gen(function* () {

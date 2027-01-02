@@ -2,11 +2,12 @@
 // door leaves a receipt; GET /receipts lists it with its diff, POST /receipts/:id/undo puts the setting back, a second
 // undo is a conflict (409); `tavern receipts` lists and undoes on the same library with no model; a draft opens in the
 // workshop as a card once.
-import { test } from "vite-plus/test"
+import { test, vi } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { snapshotHash, type ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import * as storageMod from "@effect-tavern/runtime/src/storage.ts"
 import type { CardDraft } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { MAIN, NARRATOR, NARRATOR_DELTA, TOOL_HAT, VENDOR } from "@effect-tavern/runtime/support/chat-writes.ts"
 import { run as tavernCli } from "../bin/tavern.ts"
@@ -138,5 +139,63 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     assert.equal((JSON.parse(undo.out) as ReceiptView).standing, "undone")
     const failed = await cli(["receipts", "undo", again.body.receipt.id], dir)
     assert.notEqual(failed.code, 0)
+  })
+})
+
+test("GET /receipts hashes each unique target at most once across multiple receipts", async () => {
+  await withTempDir("tavern-receipts-hoist-", async (root) => {
+    const dir = join(root, "library")
+    mkdirSync(dir)
+    const data = open(libraryFile(dir), { lock: false })
+    data.providers.put(VENDOR)
+    data.hats.put(TOOL_HAT)
+    const { handler } = tavern({ data })
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = await handler(
+        new Request(`http://127.0.0.1:7777${path}`, {
+          method,
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        }),
+      )
+      return { status: r.status, body: await r.json() }
+    }
+    await call("PUT", `/agents/${NARRATOR.id}`, { delta: NARRATOR_DELTA })
+    const read = await call("POST", "/capabilities/config.read", { ids: [NARRATOR.id] })
+    const first = await call("POST", "/capabilities/config.apply", {
+      target: NARRATOR,
+      revision: read.body.targets[0].revision,
+      changes: [{ path: "/works/narrate/effort", to: "low" }],
+      summary: "Set effort low",
+    })
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    const second = await call("POST", "/capabilities/config.apply", {
+      target: NARRATOR,
+      revision: first.body.revision,
+      changes: [{ path: "/works/narrate/effort", from: "low", to: "high" }],
+      summary: "Set effort high",
+    })
+    assert.equal(second.status, 200, JSON.stringify(second.body))
+    const third = await call("POST", "/capabilities/config.apply", {
+      target: NARRATOR,
+      revision: second.body.revision,
+      changes: [{ path: "/works/narrate/hat", from: TOOL_HAT.id }],
+      summary: "Remove hat",
+    })
+    assert.equal(third.status, 200, JSON.stringify(third.body))
+
+    const spy = vi.spyOn(storageMod, "revisionHash")
+    try {
+      const listed = await call("GET", "/receipts?target=agent/builtin:narrator")
+      assert.equal(listed.status, 200, JSON.stringify(listed.body))
+      const views = listed.body.receipts as ReceiptView[]
+      assert.equal(views.length, 4)
+      assert.equal(views[0].standing, "undoable")
+      assert.equal(views[1].standing, "undoable")
+      assert.equal(views[2].standing, "conflict")
+      assert.equal(spy.mock.calls.length, 1)
+    } finally {
+      spy.mockRestore()
+    }
+    data.close()
   })
 })

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
-import { test } from "vite-plus/test"
+import { test, vi } from "vite-plus/test"
+import * as canonicalJsonMod from "../src/canonical-json.ts"
 import { canonicalJson } from "../src/canonical-json.ts"
-import { diffTarget, mergeTarget, threeWayMerge, type MergeOutcome } from "../src/catalog/merge.ts"
+import { diffTarget, mergeTarget, same, threeWayMerge, type MergeOutcome } from "../src/catalog/merge.ts"
 import { diffValues, putAll } from "../src/catalog/receipt.ts"
 import { normalizedAsset, revisionHash } from "../src/storage.ts"
 
@@ -132,4 +133,100 @@ test("a model is merged whole: one side's provider never meets the other's model
     { path: at, before: { provider: "a", model: "one" }, after: { provider: "b", model: "one" } },
   ])
   assert.deepEqual(result(mergeTarget("agent", {}, on("a", "one"), on("b", "one"))), [[at, "value"]])
+})
+
+test("same matches canonicalJson across key order, undefined properties, undefined array elements, non-finite numbers, and nested structures", () => {
+  const sparse: unknown[] = []
+  sparse[1] = 2
+  const cases: readonly [unknown, unknown, boolean][] = [
+    [{ a: 1, b: 2 }, { b: 2, a: 1 }, true],
+    [{ a: { x: 1, y: 2 }, b: [1, 2] }, { b: [1, 2], a: { y: 2, x: 1 } }, true],
+    [{ a: 1, b: undefined }, { a: 1 }, true],
+    [{ a: 1, b: undefined }, { a: 1, c: undefined }, true],
+    [{ a: undefined }, {}, true],
+    [{ a: undefined }, { a: null }, false],
+    [{ a: null }, { a: undefined }, false],
+    [[1, undefined, 3], [1, null, 3], true],
+    [sparse, [null, 2], true],
+    [[undefined], [], false],
+    [Number.NaN, null, true],
+    [Number.NaN, Number.NaN, true],
+    [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, true],
+    [{ n: Number.NaN, inf: Number.POSITIVE_INFINITY }, { inf: null, n: null }, true],
+    [[[1, undefined], { b: 2, a: 1 }], [[1, null], { a: 1, b: 2, c: undefined }], true],
+    [[[1, 2], { a: 1 }], [[1, 3], { a: 1 }], false],
+    [{ toString: 1 }, {}, false],
+    [[], {}, false],
+    [-0, 0, true],
+  ]
+  for (const [a, b, expected] of cases) {
+    assert.equal(same(a as Schema.Json, b as Schema.Json), expected)
+    assert.equal(canonicalJson(a) === canonicalJson(b), expected)
+  }
+  assert.equal(same(undefined, undefined), true)
+  assert.equal(same(undefined, null), false)
+  assert.equal(same(null, undefined), false)
+})
+
+it.prop(
+  "same agrees with canonicalJson equality on arbitrary JSON values",
+  { a: Schema.Json, b: Schema.Json },
+  ({ a, b }) => {
+    assert.equal(same(a, b), canonicalJson(a) === canonicalJson(b))
+  },
+)
+
+test("diffValues and threeWayMerge perform zero canonicalJson calls and preserve keyed-array conflict semantics", () => {
+  const base: Schema.Json = {
+    title: "Archive",
+    lore: [
+      { id: "p", text: "One", tags: ["a", "b"] },
+      { id: "q", text: "Two", tags: ["c"] },
+    ],
+    meta: { x: 1, y: 2 },
+  }
+  const ours: Schema.Json = {
+    meta: { y: 2, x: 1 },
+    title: "Archive",
+    lore: [
+      { tags: ["a", "b"], text: "One (ours)", id: "p" },
+      { id: "q", text: "Two", tags: ["c"] },
+    ],
+  }
+  const theirs: Schema.Json = {
+    title: "Archive",
+    lore: [
+      { id: "p", text: "One", tags: ["a", "b"] },
+      { id: "q", text: "Two (theirs)", tags: ["c"] },
+    ],
+    meta: { x: 1, y: 2 },
+  }
+  const conflicting: Schema.Json = {
+    title: "Archive",
+    lore: [
+      { id: "p", text: "One (theirs)", tags: ["a", "b"] },
+      { id: "q", text: "Two", tags: ["c"] },
+    ],
+    meta: { x: 1, y: 2 },
+  }
+  const spy = vi.spyOn(canonicalJsonMod, "canonicalJson")
+  try {
+    const diff = diffValues(base, ours)
+    const merged = threeWayMerge(base, ours, theirs)
+    const conflict = threeWayMerge(base, ours, conflicting)
+    assert.equal(spy.mock.calls.length, 0)
+    assert.deepEqual(diff, [{ path: "/lore/p/text", before: "One", after: "One (ours)" }])
+    assert.ok(merged.ok)
+    assert.deepEqual(merged.value, {
+      title: "Archive",
+      lore: [
+        { id: "p", text: "One (ours)", tags: ["a", "b"] },
+        { id: "q", text: "Two (theirs)", tags: ["c"] },
+      ],
+      meta: { y: 2, x: 1 },
+    })
+    assert.deepEqual(result(conflict), [["/lore/p/text", "value"]])
+  } finally {
+    spy.mockRestore()
+  }
 })

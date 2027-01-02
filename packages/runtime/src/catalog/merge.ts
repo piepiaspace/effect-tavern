@@ -1,5 +1,4 @@
 import type { Schema } from "effect"
-import { canonicalJson } from "../canonical-json.ts"
 import { normalizedAsset } from "../storage.ts"
 import type { Change, JsonPointer, TargetKind } from "./receipt.ts"
 
@@ -21,8 +20,47 @@ export type MergeOutcome<T = Json> =
 export const pointerOf = (segments: readonly (string | number)[]): string =>
   segments.map((s) => `/${String(s).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("")
 
-const same = (a: Maybe, b: Maybe) =>
-  a === b || (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b))
+/** Structural JSON equality matching `canonicalJson`: key-order independent, ignoring own `undefined` properties,
+ *  and normalizing non-finite numbers and `undefined` array elements to `null`. */
+export function same(a: Maybe, b: Maybe): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  const na = typeof a === "number" && !Number.isFinite(a) ? null : a
+  const nb = typeof b === "number" && !Number.isFinite(b) ? null : b
+  if (na === nb) return true
+  if (na === null || nb === null || typeof na !== "object" || typeof nb !== "object") return false
+  const aArr = Array.isArray(na)
+  if (aArr !== Array.isArray(nb)) return false
+  if (aArr) {
+    const bx = nb as readonly Maybe[]
+    if (na.length !== bx.length) return false
+    for (let i = 0; i < na.length; i++) {
+      const ai = na[i]
+      const bi = bx[i]
+      if (!same(ai === undefined ? null : ai, bi === undefined ? null : bi)) return false
+    }
+    return true
+  }
+  const ax = na as RecordValue
+  const bx = nb as RecordValue
+  const aKeys = Object.keys(ax)
+  let definedA = 0
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i]
+    const av = ax[k]
+    if (av === undefined) continue
+    definedA++
+    if (!Object.hasOwn(bx, k)) return false
+    const bv = bx[k]
+    if (bv === undefined || !same(av, bv)) return false
+  }
+  const bKeys = Object.keys(bx)
+  let definedB = 0
+  for (let i = 0; i < bKeys.length; i++) {
+    if (bx[bKeys[i]] !== undefined && ++definedB > definedA) return false
+  }
+  return definedA === definedB
+}
 const object = (v: Maybe): v is RecordValue => v !== null && typeof v === "object" && !Array.isArray(v)
 /** A model a setting names (ids.ts `Pair`): two fields that are one value, since half of one with half of another names
  *  a model nobody picked. */

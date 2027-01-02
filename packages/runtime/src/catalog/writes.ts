@@ -376,6 +376,42 @@ export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect
     }
   })
 
+/** Batch receipt views for one request: deduplicates target reads and hashes each unique target at most once. */
+export const receiptViews = (ports: WritePorts, receipts: readonly MutationReceipt[]): Effect.Effect<ReceiptView[]> =>
+  Effect.gen(function* () {
+    if (!receipts.length) return []
+    const targets = new Map<string, TargetState | undefined>()
+    const hashes = new Map<string, ObjectId>()
+    return yield* Effect.forEach(receipts, (receipt) =>
+      Effect.gen(function* () {
+        const key = `${receipt.targetKind}:${receipt.targetId}`
+        const [before, after, state] = yield* Effect.all([
+          ports.blob(receipt.beforeHash),
+          ports.blob(receipt.afterHash),
+          targets.has(key)
+            ? Effect.succeed(targets.get(key))
+            : Effect.map(ports.targets.read({ kind: receipt.targetKind, id: receipt.targetId }), (s) => {
+                targets.set(key, s)
+                return s
+              }),
+        ])
+        let currentHash: ObjectId | undefined
+        if (receipt.undoneAt === undefined && state !== undefined) {
+          currentHash = hashes.get(key)
+          if (currentHash === undefined) {
+            currentHash = snapshotHash(state.value)
+            hashes.set(key, currentHash)
+          }
+        }
+        return {
+          receipt,
+          changes: diffTarget(receipt.targetKind, before, after),
+          standing: undoStanding(receipt, state?.value, before, after, currentHash),
+        }
+      }),
+    )
+  })
+
 /** Whether `ctx` is the writer that left `made`: the same conversation, or outside any the same surface. */
 export const sameWriter = (made: Pick<MutationReceipt, "surface" | "conversation">, ctx: OpContext): boolean =>
   made.conversation === ctx.conversation && (ctx.conversation !== undefined || made.surface === ctx.surface)

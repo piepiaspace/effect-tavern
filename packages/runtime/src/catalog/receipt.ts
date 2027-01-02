@@ -54,11 +54,12 @@ export const undoStanding = (
   current: Schema.Json | undefined,
   before?: Schema.Json,
   after?: Schema.Json,
+  currentHash?: ObjectId,
 ): ReceiptStanding =>
   receipt.undoneAt !== undefined
     ? "undone"
     : current !== undefined &&
-        (snapshotHash(current) === receipt.afterHash ||
+        ((currentHash ?? snapshotHash(current)) === receipt.afterHash ||
           (before !== undefined && after !== undefined && mergeTarget(receipt.targetKind, after, current, before).ok))
       ? "undoable"
       : "conflict"
