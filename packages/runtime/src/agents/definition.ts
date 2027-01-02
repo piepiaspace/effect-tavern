@@ -1,4 +1,5 @@
 // The portable half of a role. Keep it safe to decode in a card or a browser, without a model or a host.
+import { EffortLevel } from "@effect-tavern/provider/src/effort.ts"
 import { Schema } from "effect"
 import { ExternalMcpId, HatId, Pair } from "../ids.ts"
 
@@ -12,7 +13,7 @@ export type KnowledgeMode = typeof KnowledgeMode.Type
  *  run on, and one without `hat` wears none. */
 export const WorkDelta = Schema.Struct({
   model: optional(Pair),
-  effort: optional(Schema.Literals(["off", "low", "medium", "high", "max"])),
+  effort: optional(EffortLevel),
   hat: optional(HatId),
   userAdditions: optional(Schema.String),
 })

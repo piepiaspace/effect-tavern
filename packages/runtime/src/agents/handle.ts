@@ -1,6 +1,6 @@
 import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Effort } from "@effect-tavern/provider/src/call.ts"
-import { minEffort } from "@effect-tavern/provider/src/effort.ts"
+import { resolveEffort } from "@effect-tavern/provider/src/effort.ts"
 import { Effect } from "effect"
 import type { Hat } from "../fragment.ts"
 import { projectHatForAgent } from "../hat-projection.ts"
@@ -86,7 +86,9 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
       const worn = contract.prompt.parts.some((p) => p.kind === "hat") ? question.hat : undefined
       const { hat, omitted } = execution === "agent" ? projectHatForAgent(worn) : { hat: worn, omitted: [] }
       const layout = layoutFor(role, work, capabilities, { hat, pages, equipped })
-      const effort = settings.effort ?? (contract.demands?.cost === "economy" && model ? minEffort(model) : undefined)
+      // Only what the work itself asks for: a model's own effort stays the model's (provider call.ts `effectiveOptions`).
+      const economy = contract.demands?.cost === "economy"
+      const effort = economy && model ? resolveEffort(model, settings.effort, true) : settings.effort
       const evidence = question.evidence ?? makeEvidenceLedger()
       const codec = question.codec
       const { activeMs, outputTokens } = contract.budget
