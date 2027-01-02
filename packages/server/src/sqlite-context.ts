@@ -18,9 +18,9 @@ import type { Database } from "bun:sqlite"
 import { namedBodies } from "./sqlite-refs.ts"
 import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 
-/** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
- *  the anchor. A node's line and note read as runtime history.ts `historyOf` reads them: only where it was narrated
- *  (its prose not blank), never the intent of a turn that failed or was never narrated. */
+/** `ordered`: the anchor (?2) and its ancestors in story ?1 with their turn number; `step` counts back from the
+ *  anchor. Prose columns are deferred until after window slicing or FTS/filter narrowing so the window sort only
+ *  carries narrow integer keys. */
 const BRANCH_CTE = `ancestors(id, parent, step) as (
   select n.id, n.parent, 0
   from node n
@@ -34,14 +34,17 @@ ordered as (
   select
     a.id,
     a.step,
-    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.text, '') end as text,
-    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.note, '') end as note,
-    coalesce(nt.prose, '') as prose,
-    coalesce(nt.told, '') as told,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = ?1 and nt.node = a.id
 )`
+
+/** A node's line and note read as runtime history.ts `historyOf` reads them: only where it was narrated (its prose not
+ *  blank), never the intent of a turn that failed or was never narrated. */
+const STORY_TEXT = (alias: string) =>
+  `case when trim(coalesce(${alias}.prose, ''), ${SPACE}) = '' then '' else coalesce(${alias}.text, '') end`
+const STORY_NOTE = (alias: string) =>
+  `case when trim(coalesce(${alias}.prose, ''), ${SPACE}) = '' then '' else coalesce(${alias}.note, '') end`
 
 // The terms are one JSON array (?3), so the statement is the same for any number of them.
 const holdsAll = (field: string) =>
@@ -62,19 +65,35 @@ ${
 ),
 `
     : ""
-}page as materialized (
-  select o.*
+}candidates as (
+  select o.id, o.step, o.turn
   from ordered o
   where o.id >= ?6
-    and o.id not in (select value from json_each(?7))
-    and not exists (
+    and o.id not in (select value from json_each(?7))${fts ? "\n    and o.id in (select id from fts_hits)" : ""}
+),
+hydrated as (
+  select
+    c.id,
+    c.step,
+    c.turn,
+    ${STORY_TEXT("nt")} as text,
+    ${STORY_NOTE("nt")} as note,
+    coalesce(nt.prose, '') as prose,
+    coalesce(nt.told, '') as told
+  from candidates c
+  left join node_text nt on nt.story = ?1 and nt.node = c.id
+),
+page as materialized (
+  select h.*
+  from hydrated h
+  where not exists (
     select 1 from json_each(?3) t
-    where instr(lower(o.text), t.value) = 0
-      and (?8 = 1 or instr(lower(o.note), t.value) = 0)
-      and instr(lower(o.prose), t.value) = 0
-      and instr(lower(o.told), t.value) = 0
-  )${fts ? " and o.id in (select id from fts_hits)" : ""}
-  order by o.step
+    where instr(lower(h.text), t.value) = 0
+      and (?8 = 1 or instr(lower(h.note), t.value) = 0)
+      and instr(lower(h.prose), t.value) = 0
+      and instr(lower(h.told), t.value) = 0
+  )
+  order by h.step
   limit ?4 offset ?5
 ),
 kinds as (
@@ -121,18 +140,22 @@ ${BRANCH_CTE},
 target as (
   select step from ordered where id = ?3 and id >= ?6
 ),
-windowed as (
-  select o.id, o.step, o.turn, o.text, o.note, o.prose
+windowed as materialized (
+  select o.id, o.step, o.turn
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
   where o.id >= ?6
 )
-select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
+select w.id, w.turn,
+  ${STORY_TEXT("nt")} as text,
+  case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' or trim(coalesce(nt.note, ''), ${SPACE}) = '' then null else nt.note end as note,
+  coalesce(nt.prose, '') as prose,
   json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
   (select json_group_array(x.value) from json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
     where json_extract(a.value, '$.kind') = 'act') as after_told
 from windowed w
-join node n on n.story = ?1 and n.id = w.id
+cross join node n on n.story = ?1 and n.id = w.id
+left join node_text nt on nt.story = ?1 and nt.node = w.id
 order by w.step desc`
 
 type SearchRow = {
