@@ -48,17 +48,18 @@ export const snapshotHash = (value: Schema.Json): ObjectId => ObjectId.make(revi
 export const ReceiptStanding = Schema.Literals(["undoable", "conflict", "undone"])
 export type ReceiptStanding = typeof ReceiptStanding.Type
 
-/** An inverse edit can survive independent later changes. */
+/** An inverse edit can survive independent later changes. `hash`: `current`'s own, when the caller has it. */
 export const undoStanding = (
   receipt: MutationReceipt,
   current: Schema.Json | undefined,
   before?: Schema.Json,
   after?: Schema.Json,
+  hash?: ObjectId,
 ): ReceiptStanding =>
   receipt.undoneAt !== undefined
     ? "undone"
     : current !== undefined &&
-        (snapshotHash(current) === receipt.afterHash ||
+        ((hash ?? snapshotHash(current)) === receipt.afterHash ||
           (before !== undefined && after !== undefined && mergeTarget(receipt.targetKind, after, current, before).ok))
       ? "undoable"
       : "conflict"

@@ -1,5 +1,5 @@
 import type { Schema } from "effect"
-import { canonicalJson } from "../canonical-json.ts"
+import { sameValue } from "../same.ts"
 import { normalizedAsset } from "../storage.ts"
 import type { Change, JsonPointer, TargetKind } from "./receipt.ts"
 
@@ -21,8 +21,6 @@ export type MergeOutcome<T = Json> =
 export const pointerOf = (segments: readonly (string | number)[]): string =>
   segments.map((s) => `/${String(s).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("")
 
-const same = (a: Maybe, b: Maybe) =>
-  a === b || (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b))
 const object = (v: Maybe): v is RecordValue => v !== null && typeof v === "object" && !Array.isArray(v)
 /** A model a setting names (ids.ts `Pair`): two fields that are one value, since half of one with half of another names
  *  a model nobody picked. */
@@ -45,7 +43,7 @@ const keys = (...lists: Iterable<string>[]) => [...new Set(lists.flatMap((l) => 
 /** What changed, for a person to read: entries by their id, a reorder as one change of the shared id sequence. Content
  *  edits and removals replay through `putAll`. An insertion or a reorder does not: its place is not in the path. */
 export function diffValues(before: Maybe, after: Maybe, at: (string | number)[] = []): Change[] {
-  if (same(before, after)) return []
+  if (sameValue(before, after)) return []
   if (fields(before) && fields(after))
     return keys(Object.keys(before), Object.keys(after)).flatMap((k) =>
       diffValues(field(before, k), field(after, k), [...at, k]),
@@ -56,7 +54,7 @@ export function diffValues(before: Maybe, after: Maybe, at: (string | number)[] 
     const changes = keys(a.keys(), b.keys()).flatMap((id) => diffValues(a.get(id), b.get(id), [...at, id]))
     const x = [...a.keys()].filter((id) => b.has(id)),
       y = [...b.keys()].filter((id) => a.has(id))
-    if (!same(x, y)) changes.push({ path: pointerOf(at), before: x, after: y })
+    if (!sameValue(x, y)) changes.push({ path: pointerOf(at), before: x, after: y })
     return changes
   }
   return [{ path: pointerOf(at), ...(before !== undefined && { before }), ...(after !== undefined && { after }) }]
@@ -65,8 +63,8 @@ export function diffValues(before: Maybe, after: Maybe, at: (string | number)[] 
 // For each surviving pair keep the base order unless either side reversed it. The resulting
 // tournament has a unique topological order iff its indegrees are distinct (0..n-1).
 function retained(base: string[], left: string[], right: string[]) {
-  if (same(left, right) || same(base, right)) return left
-  if (same(base, left)) return right
+  if (sameValue(left, right) || sameValue(base, right)) return left
+  if (sameValue(base, left)) return right
   const ranks = (ids: string[]) => new Map(ids.map((id, i) => [id, i]))
   const x = ranks(left),
     y = ranks(right),
@@ -126,8 +124,8 @@ function ordered(
 export function threeWayMerge(base: Json, ours: Json, theirs: Json): MergeOutcome {
   const conflicts: MergeConflict[] = []
   function visit(b: Maybe, x: Maybe, y: Maybe, path: string[], entry = false): Maybe {
-    if (same(x, y) || same(b, y)) return x
-    if (same(b, x)) return y
+    if (sameValue(x, y) || sameValue(b, y)) return x
+    if (sameValue(b, x)) return y
     const conflict = (kind: MergeConflictKind) => {
       conflicts.push({ path: pointerOf(path), kind, base: b, ours: x, theirs: y })
       return undefined

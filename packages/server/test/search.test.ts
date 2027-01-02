@@ -1,3 +1,4 @@
+import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { Database } from "bun:sqlite"
@@ -7,7 +8,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
-import { extractNodeText, ftsRecallPhrase, ftsRecallQuery, MAX_FTS_PHRASES } from "../src/sqlite-search.ts"
+import {
+  extractNodeText,
+  ftsRecallPhrase,
+  ftsRecallQuery,
+  MAX_FTS_PHRASES,
+  searchStories,
+} from "../src/sqlite-search.ts"
 
 interface TestNode {
   id: NodeId
@@ -173,4 +180,91 @@ test("ftsRecallQuery filters ineligible terms, joins phrases with AND, and caps 
     .map((t) => `"${t}"`)
     .join(" AND ")
   assert.equal(ftsRecallQuery(terms), expected)
+})
+
+test("a hit's snippet is cut in SQL as extractSnippet cuts it, from the first field that holds the query", () => {
+  const data = open(":memory:")
+  try {
+    const holding = (field: string, ...inputs: { text: string; note?: string }[]) => {
+      const s = data.stories.create(CardId.make("c"))
+      const h = L.hold(data.store<TestNode>(s))
+      h.commit(L.add(h.log, { parent: null, input: { text: "" }, reply: [{ type: "text", text: field }] }))
+      for (const input of inputs)
+        h.commit(L.add(h.log, { parent: h.log.head, input, reply: [{ type: "text", text: field }] }))
+      return s
+    }
+    for (const [field, q] of [
+      [`${"a".repeat(30)}KEY${"b".repeat(90)}`, "key"], // the widest field left whole
+      [`${"a".repeat(31)}KEY${"b".repeat(91)}`, "key"],
+      [`${"😀".repeat(30)}雾${"🌊".repeat(90)}`, "雾"],
+      [`${"😀".repeat(31)}雾${"🌊".repeat(91)}`, "雾"],
+      [`${"😀".repeat(35)}Lantern${"🌊".repeat(95)}`, "LANTERN"],
+    ]) {
+      const s = holding(field)
+      assert.deepEqual(data.stories.search("c", q), [
+        { id: s, turn: 0, kind: "reply", text: extractSnippet(field, foldAscii(q), 30, 90), count: 1 },
+      ])
+      data.stories.del(s)
+    }
+    const s = holding("plain", { text: "one", note: "a shared word" }, { text: "the shared word" })
+    assert.deepEqual(data.stories.search("c", "shared"), [
+      { id: s, turn: 1, kind: "note", text: "a shared word", count: 2 },
+    ])
+  } finally {
+    data.close()
+  }
+})
+
+test("every matching conversation is a hit, a card's alone when asked, and no whole prose leaves SQLite", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-search-all-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const data = open(file)
+    const long = "x".repeat(4000)
+    const ids: number[] = []
+    for (let i = 0; i < 120; i++) {
+      const s = data.stories.create(CardId.make(i % 2 ? "odd" : "even"))
+      ids.push(s)
+      const h = L.hold(data.store<TestNode>(s))
+      h.commit(
+        L.add(h.log, {
+          parent: null,
+          input: { text: "" },
+          reply: [{ type: "text", text: `${long}beacon灯${long}` }],
+        }),
+      )
+    }
+    data.close()
+    const db = new Database(file)
+    try {
+      let sent = 0
+      const query = db.query.bind(db)
+      db.query = ((sql: string) => {
+        const statement = query(sql)
+        return {
+          all: (...args: never[]) => {
+            const rows = statement.all(...args)
+            sent = JSON.stringify(rows).length
+            return rows
+          },
+        }
+      }) as unknown as typeof db.query
+      for (const q of ["beacon", "灯"]) {
+        // the lists filter by these hits, so one left out is a conversation gone from the list
+        assert.deepEqual(
+          searchStories(db, { kind: "story" }, q).map((h) => h.id),
+          ids,
+        )
+        assert.ok(sent < 120 * 400, `${q}: ${sent} characters for 120 hits`)
+        assert.deepEqual(
+          searchStories(db, { kind: "story", card: "odd" }, q).map((h) => h.id),
+          ids.filter((_, i) => i % 2),
+        )
+      }
+    } finally {
+      db.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

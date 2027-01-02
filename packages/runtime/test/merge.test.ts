@@ -100,6 +100,12 @@ test("each conflict names its place and kind; an array without ids is one value"
   assert.deepEqual(m([a], [c], [b]), [["/~0~1/text", "value"]])
   assert.deepEqual(m({ g: [{ text: "a" }] }, { g: [{ text: "b" }] }, { g: [{ text: "c" }] }), [["/g", "value"]])
 })
+test("key order is no change, in a field, in an entry or in an array without ids", () => {
+  const a = { meta: { x: 1, y: [{ p: 1, q: 2 }] }, lore: [{ id: "p", text: "one" }] }
+  const b = { lore: [{ text: "one", id: "p" }], meta: { y: [{ q: 2, p: 1 }], x: 1 } }
+  assert.deepEqual(diffValues(a, b), [])
+  merges(a, b, { ...a, title: "New" }, { ...a, title: "New" })
+})
 test("a switch left out and the same switch on are one revision; off is another", () => {
   const hash = (value: unknown) => revisionHash(normalizedAsset("card", value))
   assert.equal(hash({ id: "x", lore: ids("a") }), hash({ lore: [{ enabled: true, id: "a" }], id: "x" }))

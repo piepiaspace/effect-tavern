@@ -323,7 +323,7 @@ export const makeSession = ({
         })
   const openRun = () => {
     const snap = openRunSnapshot()
-    return scope(assemble(snap.prepared, snap.rows), snap)
+    return scope(assembly(snap.rows, snap.prepared), snap)
   }
 
   const { act, previewAct } = actsFor(
@@ -433,7 +433,7 @@ export const makeSession = ({
     /** The imagery recent scenes keep reaching for, kept on `id` for the next turn to avoid (pipeline/stages/motifs.ts). */
     prepareMotifs: (id: NodeId, active: () => boolean): Events | undefined => {
       const snap = openRunSnapshot()
-      const A = assemble(snap.prepared, snap.rows)
+      const A = assembly(snap.rows, snap.prepared)
       return scope(A, snap).prepareMotifs(id, () => active() && now().planAt(id).offstage)
     },
     /** The plan a line at the head would freeze (plans.ts `ahead`) and the window it stands on (derived.ts
@@ -469,7 +469,7 @@ export const makeSession = ({
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => {
       const snap = openRunSnapshot()
-      return scope(assemble(snap.prepared, snap.rows), snap, undefined, true).prepareDream(id, asked)
+      return scope(assembly(snap.rows, snap.prepared), snap, undefined, true).prepareDream(id, asked)
     },
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,

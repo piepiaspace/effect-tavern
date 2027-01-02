@@ -6,7 +6,7 @@
 // The line of a turn that failed or was never narrated is found too, unlike in-story search (it reads the transcript):
 // the timeline shows that line on its node, so a hit leads to what the player sees there.
 import { chatTurnProse, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
+import { foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput, prose as proseOf, type Turn } from "@effect-tavern/runtime/src/journal.ts"
 import { historyOf } from "@effect-tavern/runtime/src/history.ts"
@@ -119,6 +119,12 @@ export const branchFtsHitsCte = (storyParam: string, ftsParam: string) => `fts_h
   where nt.story = ${storyParam} and node_fts match ${ftsParam}
 )`
 
+/** evidence.ts `extractSnippet` in SQL: `field` around the `needle` found `at` (from 1), an ellipsis where it was cut. */
+const snippetAtSql = (needle: string, before: number, after: number) =>
+  `(case when at > ${before + 1} then '…' else '' end) ||
+  substr(field, max(1, at - ${before}), length(${needle}) + min(${before}, at - 1) + ${after}) ||
+  (case when at + length(${needle}) + ${after - 1} < length(field) then '…' else '' end) as snippet`
+
 /** Shared 40/120-character snippet extraction CTEs and projection reading from `fields`. */
 export const snippetSelectSql = (termsParam: string, columns: string, orderBy: string) => `terms as (
   select f.*, (
@@ -130,9 +136,7 @@ located as (
   select *, instr(lower(field), term) as at from terms
 )
 select ${columns},
-  (case when at > 41 then '…' else '' end) ||
-  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
-  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
+  ${snippetAtSql("term", 40, 120)}
 from located
 order by ${orderBy}`
 
@@ -182,7 +186,10 @@ end;
 const MATCH_EXPR =
   "(instr(lower(nt.text), ?1) > 0 or instr(lower(nt.note), ?1) > 0 or instr(lower(nt.prose), ?1) > 0 or instr(lower(nt.told), ?1) > 0)"
 
-const FIELD_SELECT = `
+/** The closing CTEs of a library search: each story's first hit (`found`), which of the node's fields it is in, and the
+ *  snippet around it cut here, so no whole prose crosses the app's `/__db` bridge. */
+const HIT_SELECT = `picked as materialized (
+  select f.story, f.turn, f.count,
   case
     when instr(lower(nt.text), ?1) > 0 then 'input'
     when instr(lower(nt.note), ?1) > 0 then 'note'
@@ -194,7 +201,17 @@ const FIELD_SELECT = `
     when instr(lower(nt.note), ?1) > 0 then nt.note
     when instr(lower(nt.prose), ?1) > 0 then nt.prose
     else nt.told
-  end as field`
+  end as field
+  from found f
+  join node_text nt on nt.story = f.story and nt.node = f.id
+),
+located as materialized (
+  select *, instr(lower(field), ?1) as at from picked
+)
+select story, turn, count, kind,
+  ${snippetAtSql("?1", 30, 90)}
+from located
+order by story`
 
 /** `line`: each seeded story's nodes from its head back to the root, with their turn numbers. `seed` names the story
  *  row `s`; `matched` adds a column read off the node's text `nt`. */
@@ -239,12 +256,13 @@ summary as (
   select story, min(id) as first_id, count(*) as count
   from matched
   group by story
-)
-select s.story, m.turn, s.count, ${FIELD_SELECT}
-from summary s
-join matched m on m.story = s.story and m.id = s.first_id
-join node_text nt on nt.story = s.story and nt.node = s.first_id
-order by s.story`
+),
+found as (
+  select s.story, m.id, m.turn, s.count
+  from summary s
+  join matched m on m.story = s.story and m.id = s.first_id
+),
+${HIT_SELECT}`
 
 /** Short / NUL queries walk only each story's head line over `node_text`, avoiding off-branch scans and honoring
  *  `story_card_updated` / `story_kind_updated`. */
@@ -258,12 +276,13 @@ summary as (
   from line
   where matched = 1
   group by story
-)
-select s.story, l.turn, s.count, ${FIELD_SELECT}
-from summary s
-join line l on l.story = s.story and l.id = s.first_id
-join node_text nt on nt.story = s.story and nt.node = s.first_id
-order by s.story`
+),
+found as (
+  select s.story, l.id, l.turn, s.count
+  from summary s
+  join line l on l.story = s.story and l.id = s.first_id
+),
+${HIT_SELECT}`
 
 const SEARCH_FTS_ALL = ftsSearchSql(false)
 const SEARCH_FTS_CARD = ftsSearchSql(true)
@@ -300,7 +319,7 @@ type SearchRow = {
   turn: number
   count: number
   kind: Hit["kind"]
-  field: string
+  snippet: string
 }
 
 /** Which conversations a search reads: the stories (one card's, or every card's), or the free chats. */
@@ -325,7 +344,7 @@ export const searchStories = (db: Database, scope: SearchScope, query: string): 
     id: StoryId.make(Number(r.story)),
     turn: Number(r.turn),
     kind: r.kind,
-    text: extractSnippet(r.field ?? "", needle, 30, 90),
+    text: r.snippet,
     count: Number(r.count),
   }))
 }

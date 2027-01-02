@@ -12,10 +12,10 @@ import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import {
   receiptView,
+  receiptViews,
   undoReceipt,
   writePorts,
   type CardDraft,
-  type TargetState,
   type WritePorts,
 } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { CardId, HatId, PackId, PersonaId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.ts"
@@ -85,7 +85,7 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
             limit: 100,
           })
           if (!found.length) return { receipts: [] }
-          // Pre-fetch every unique before/after blob in ONE query and deduplicate target reads per request.
+          // Pre-fetch every unique before/after blob in ONE query.
           const hashes = new Set<ObjectId>()
           for (const r of found) {
             hashes.add(r.beforeHash)
@@ -94,23 +94,11 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
           const rawBlobs = lib.writeBlobs([...hashes])
           const parsedBlobs = new Map<ObjectId, Schema.Json>()
           for (const [h, body] of rawBlobs) parsedBlobs.set(h, JSON.parse(body) as Schema.Json)
-          const targetCache = new Map<string, TargetState | undefined>()
           const batched: WritePorts = {
             ...p,
             blob: (h) => Effect.succeed(parsedBlobs.get(h)),
-            targets: {
-              ...p.targets,
-              read: (t) => {
-                const key = `${t.kind}:${t.id}`
-                if (targetCache.has(key)) return Effect.succeed(targetCache.get(key))
-                return Effect.map(p.targets.read(t), (state) => {
-                  targetCache.set(key, state)
-                  return state
-                })
-              },
-            },
           }
-          return { receipts: yield* Effect.forEach(found, (r) => receiptView(batched, r)) }
+          return { receipts: yield* receiptViews(batched, found) }
         }),
       ),
     receipt: (id: string) =>

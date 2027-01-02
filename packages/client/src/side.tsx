@@ -212,11 +212,10 @@ export const Sidebar = (props: {
   const [facetsOpen, setFacetsOpen] = createSignal(false)
   const hasCapsules = () => capsules().facets.length > 0 || capsules().tags.length > 0
   const facetId = () => (props.inDrawer ? "facets-drawer" : "facets-side") // as `tagPop`: both may be mounted
-  // the workspace's search: the title here, the turns on the server after a pause in the typing (the manager's
-  // way: an answer to an older query than the one typed is dropped); a hit shows its line under the row
-  // The query and its hits belong to the card they were typed on: another card reads an empty search in the same flush
-  // (no effect resets them, so no frame shows one card's rows against another's hits).
-  const [search, setSearch] = createSignal<{ card: string | null; q: string; hits: ReadonlyMap<number, Hit> }>({
+  // the workspace's search: the title here, this card's turns on the server after a pause in the typing (an answer to an
+  // older query is dropped); a hit shows its line under the row. Query and hits belong to the card they were typed on:
+  // another card reads an empty search in the same flush (no effect resets them, so no frame shows one's over another).
+  const [search, setSearch] = createSignal<{ card: CardId | null; q: string; hits: ReadonlyMap<number, Hit> }>({
     card: null,
     q: "",
     hits: new Map(),
@@ -224,9 +223,10 @@ export const Sidebar = (props: {
   const sq = () => (search().card === at() ? search().q : "")
   const hits = (): ReadonlyMap<number, Hit> => (search().card === at() ? search().hits : new Map())
   const turns = turnSearch()
+  const find = (q: string) => searchStories(q, search().card)
   const ask = (text: string) => {
     setSearch({ card: at(), q: text, hits: new Map() })
-    turns.run(text, searchStories, (hits) => setSearch((s) => ({ ...s, hits })))
+    turns.run(text, find, (hits) => setSearch((s) => ({ ...s, hits })))
   }
   const mine = createMemo(
     () => arranged(rows().filter((s) => s.card === at())).filter((s) => matches(s, sq(), hits())),
