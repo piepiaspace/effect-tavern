@@ -492,7 +492,7 @@ details.group {
     position: relative;
     isolation: isolate;
   }
-  &:has(> .m-open:active) {
+  &:has(> .m-open:not(:disabled):active) {
     background: var(--ghost-active);
   }
   &.added {
@@ -1393,7 +1393,7 @@ details.group {
   :is(.inline-search:not([data-open="true"]), .popup-list .hat-mount-item):hover {
     background: var(--ghost-hover);
   }
-  .m-row:has(> .m-open):hover {
+  .m-row:has(> .m-open:not(:disabled)):hover {
     background: var(--ghost-hover);
   }
   .preset-chip:hover {

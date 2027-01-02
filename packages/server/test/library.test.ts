@@ -954,8 +954,9 @@ test("lookup reads the current decision connection and files its fallback call",
     models: [decModel],
     url: "http://127.0.0.1:1/v1beta",
   } as const
-  lib.decision.put({ ...dec, secret: key.id })
+  lib.decision.put({ ...dec, enabled: true, secret: key.id })
   lib.decision.setActive({ provider: decId, model: decModel })
+  lib.decision.put({ ...dec, enabled: false, secret: key.id })
   const id = lib.stories.create(guarded.id)
   const checks = async (parent: NodeId | null) => {
     const es = [
@@ -1002,7 +1003,7 @@ test("lookup reads the current decision connection and files its fallback call",
   assert.equal(lib.decision.get(decId)?.secret, undefined)
   lib.decision.put({ ...dec, models: [] })
   assert.equal(lib.decision.read().active, null)
-  lib.decision.put({ ...dec, models: [decModel] })
+  lib.decision.put({ ...dec, enabled: true, models: [decModel] })
   lib.decision.setActive({ provider: decId, model: decModel })
   lib.decision.del(decId)
   assert.equal(lib.decision.read().active, null)

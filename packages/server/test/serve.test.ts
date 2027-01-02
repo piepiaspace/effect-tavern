@@ -1001,11 +1001,27 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal(probe.url, "http://127.0.0.1:1/v1beta/decisions")
     assert.equal(probe.status, 0) // nothing answered: a finding, not a 400
     assert.equal(probe.ok, false)
+    assert.equal((await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })).status, 400) // disabled provider cannot be activated
+    assert.deepEqual(
+      (await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: true, secret: made.id })).body,
+      {
+        providers: [{ id: "dec-g", ...dec, enabled: true, secret: made.id }],
+        active: null,
+      },
+    )
     assert.deepEqual(
       (await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })).body.active,
       { provider: "dec-g", model: "gemini-decision-1" },
     )
     assert.equal((await call("PUT", "/decision/active", { provider: "dec-g", model: "missing" })).status, 400)
+    // disabling preserves active; clearing with null works even while disabled
+    assert.deepEqual(
+      (await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: false, secret: made.id })).body.active,
+      { provider: "dec-g", model: "gemini-decision-1" },
+    )
+    assert.deepEqual((await call("PUT", "/decision/active", null)).body.active, null)
+    await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: true, secret: made.id })
+    await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })
     // exact URL skips appending protocol path
     await call("PUT", "/decision/providers/dec-cf", {
       name: "Cloudflare Clef",
