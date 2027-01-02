@@ -237,7 +237,7 @@ const makeMyGo = (
     }
     assert.equal(method, "plugin:fetch.Fetch")
     outbound.push(req)
-    if (req.url === "https://models.dev/models.json") {
+    if (req.url === "https://models.dev/api.json") {
       parts.push({ status: 304, statusText: "Not Modified", headers: [], url: req.url })
       parts.end()
       return

@@ -123,6 +123,7 @@ export const catalogPorts = (
   roleProblems: RoleProblems,
   testProvider?: TestProvider,
   conversations?: ConversationPort,
+  modelNames?: OpPorts["modelNames"],
 ): OpPorts => ({
   cards: {
     list: () => Effect.sync(() => cards.index()),
@@ -161,5 +162,6 @@ export const catalogPorts = (
   },
   writes: writePorts(writes, cards, roleProblems, testProvider),
   ...(conversations && { conversations }),
+  ...(modelNames && { modelNames }),
   pages: PAGES,
 })

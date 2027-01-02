@@ -13,9 +13,8 @@ import { searchTerms } from "@effect-tavern/runtime/src/context-engine/evidence.
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
 import { Effect } from "effect"
-import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
+import { branchFtsHitsCte, ftsRecallQuery, holdsAll, holdsAny, snippetSelectSql, SPACE } from "./sqlite-search.ts"
 
-const MAX_FTS_PHRASES = 8
 /** Cap per-field transfer across MyGo `/__db` just above the 12 KiB output budget; runtime packs exact UTF-8 JSON bytes. */
 const SQL_FIELD_CHAR_CAP = 13_000
 /** Tighter per-field transfer cap for neighbor turns in a read window to avoid hauling MB across `/__db`. */
@@ -24,43 +23,7 @@ const SQL_NEIGHBOR_CHAR_CAP = 3_500
 const USER_TEXT = (alias: string) =>
   `case when trim(coalesce(${alias}.note, ''), ${SPACE}) = '' then coalesce(${alias}.text, '') when trim(coalesce(${alias}.text, ''), ${SPACE}) = '' then coalesce(${alias}.note, '') else ${alias}.text || char(10) || ${alias}.note end`
 
-const holdsAll = (field: string, termsParam: string) =>
-  `not exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) = 0)`
-const holdsAny = (field: string, termsParam: string) =>
-  `exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) > 0)`
-
-const snippetProjection = (termsParam: string, orderBy: string) => `roles as (
-  select p.*, case
-    when ${holdsAll("p.user_text", termsParam)} then 'user'
-    when ${holdsAll("p.prose", termsParam)} then 'assistant'
-    when ${holdsAny("p.user_text", termsParam)} then 'user'
-    else 'assistant'
-  end as role
-  from page p
-),
-fields as (
-  select story, title, updated, id, step, turn, role,
-    case role when 'user' then user_text else prose end as field
-  from roles
-),
-terms as (
-  select f.*, (
-    select t.value from json_each(${termsParam}) t where instr(lower(f.field), t.value) > 0 order by t.key limit 1
-  ) as term
-  from fields f
-),
-located as (
-  select *, instr(lower(field), term) as at from terms
-)
-select story, title, id, turn, role,
-  (case when at > 41 then '…' else '' end) ||
-  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
-  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
-from located
-order by ${orderBy}`
-
-const branchSearchSql = (fts: boolean) => `with recursive
-seed as (
+const CHAT_BRANCH_CTE = `seed as (
   select s.id as story, s.title, s.updated, coalesce(?2, s.head) as anchor
   from story s
   where s.id = ?1 and s.kind = 'chat' and coalesce(?2, s.head) is not null
@@ -86,18 +49,27 @@ ordered as (
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = a.story and nt.node = a.id
+)`
+
+const snippetProjection = (termsParam: string, orderBy: string) => `roles as (
+  select p.*, case
+    when ${holdsAll("p.user_text", termsParam)} then 'user'
+    when ${holdsAll("p.prose", termsParam)} then 'assistant'
+    when ${holdsAny("p.user_text", termsParam)} then 'user'
+    else 'assistant'
+  end as role
+  from page p
 ),
-${
-  fts
-    ? `fts_hits as materialized (
-  select nt.node as id
-  from node_fts
-  join node_text nt on nt.id = node_fts.rowid
-  where nt.story = ?1 and node_fts match ?5
+fields as (
+  select story, title, updated, id, step, turn, role,
+    case role when 'user' then user_text else prose end as field
+  from roles
 ),
-`
-    : ""
-}page as materialized (
+${snippetSelectSql(termsParam, "story, title, id, turn, role", orderBy)}`
+
+const branchSearchSql = (fts: boolean) => `with recursive
+${CHAT_BRANCH_CTE},
+${fts ? `${branchFtsHitsCte("?1", "?5")},\n` : ""}page as materialized (
   select o.*
   from ordered o
   where not exists (
@@ -182,31 +154,7 @@ page as materialized (
 ${snippetProjection("?1", "updated desc, story desc, step asc")}`
 
 const READ_WINDOW_SQL = `with recursive
-seed as (
-  select s.id as story, s.title, coalesce(?2, s.head) as anchor
-  from story s
-  where s.id = ?1 and s.kind = 'chat' and coalesce(?2, s.head) is not null
-),
-ancestors(story, title, id, parent, step) as (
-  select sd.story, sd.title, n.id, n.parent, 0
-  from seed sd
-  join node n on n.story = sd.story and n.id = sd.anchor
-  union all
-  select a.story, a.title, n.id, n.parent, a.step + 1
-  from ancestors a
-  join node n on n.story = a.story and n.id = a.parent
-),
-ordered as (
-  select
-    a.title,
-    a.id,
-    a.step,
-    ${USER_TEXT("nt")} as user_text,
-    coalesce(nt.prose, '') as prose,
-    sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
-  from ancestors a
-  left join node_text nt on nt.story = a.story and nt.node = a.id
-),
+${CHAT_BRANCH_CTE},
 target as (
   select step from ordered where id = ?3
 ),
@@ -298,9 +246,8 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
   search: ({ query, scope, limit }) =>
     Effect.sync(() => {
       const terms = searchTerms(query)
-      const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
       const termsJson = JSON.stringify(terms)
-      const ftsQuery = phrases.join(" AND ")
+      const ftsQuery = ftsRecallQuery(terms)
 
       if (scope.kind === "conversation" || scope.kind === "branch") {
         const explicitAnchor = scope.kind === "branch" ? scope.anchor : null
@@ -313,7 +260,7 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
           return meta ? { hits: [], hasMore: false } : undefined
         }
         const rows = (
-          phrases.length
+          ftsQuery !== null
             ? db.query(BRANCH_FTS_SQL).all(scope.conversation, explicitAnchor, termsJson, limit + 1, ftsQuery)
             : db.query(BRANCH_SHORT_SQL).all(scope.conversation, explicitAnchor, termsJson, limit + 1)
         ) as SearchRow[]
@@ -327,7 +274,7 @@ export const createSqliteConversationPort = (db: Database): ConversationPort => 
 
       if (!terms.length) return { hits: [], hasMore: false }
       const rows = (
-        phrases.length
+        ftsQuery !== null
           ? scope.exclude !== undefined
             ? db.query(WORKSPACE_FTS_EXCL_SQL).all(termsJson, limit + 1, ftsQuery, scope.exclude)
             : db.query(WORKSPACE_FTS_ALL_SQL).all(termsJson, limit + 1, ftsQuery)

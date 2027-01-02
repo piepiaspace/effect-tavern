@@ -6,8 +6,8 @@
 // 3. `no-button-guidance-arrow`: a text button says what it does in words; an arrow after them is a web page's
 //    "learn more". Icon keys (`.icon`), disclosure heads and drill-down rows keep theirs.
 // 4. `no-ui-slop`: no hand cursor on a control, and no zero-padded index (`01`, `02`).
-import { defineRule } from "@oxlint/plugins"
-import type { ESTree } from "@oxlint/plugins"
+import { defineRule } from "vite-plus/lint/plugins"
+import type { ESTree } from "vite-plus/lint/plugins"
 
 const SEMANTIC_MONO_TAGS = new Set(["code", "pre", "kbd"])
 const MONO_TOKEN = /(?:^|\s)(?:[\w-[\]]+:)*(?:font-mono|mono)(?=\s|$)/
@@ -51,7 +51,9 @@ const classStrings = (node: ESTree.Node | null | undefined, out: string[] = []):
   }
 }
 
-const isClassAttr = (attr: ESTree.JSXAttribute | ESTree.JSXSpreadAttribute): attr is ESTree.JSXAttribute =>
+const isClassAttr = (
+  attr: ESTree.JSXAttribute | ESTree.JSXSpreadAttribute,
+): attr is ESTree.JSXAttribute & { name: ESTree.JSXIdentifier & { name: "class" | "className" } } =>
   attr.type === "JSXAttribute" &&
   attr.name.type === "JSXIdentifier" &&
   (attr.name.name === "class" || attr.name.name === "className")

@@ -28,7 +28,7 @@ import {
 } from "./icons.tsx"
 import { ConditionParts } from "./condition-parts.tsx"
 import { WrapMark } from "./controls.tsx"
-import { pattern, regions, textOf } from "./inspect.ts"
+import { fmt, pattern, regions, textOf } from "./inspect.ts"
 import {
   breakpointChars,
   messageText,
@@ -41,8 +41,6 @@ import {
   type SourceDestination,
 } from "./prompt-tree-state.ts"
 import { t, type Key } from "./i18n.ts"
-
-const fmt = (n: number) => n.toLocaleString("en-US")
 
 const KIND_LABEL: Record<SourceKind, Key> = {
   harness: "promptTree.kindHarness",
