@@ -1,5 +1,5 @@
 // What counts as a test runner's API, for every rule that looks at tests.
-import type { ESTree, SourceCode } from "@oxlint/plugins"
+import type { ESTree, SourceCode } from "vite-plus/lint/plugins"
 import { keyName, resolveIdentifier } from "../../anti-slop-effect/shared/effect-modules.ts"
 
 type Node = ESTree.Node
