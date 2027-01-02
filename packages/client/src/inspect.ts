@@ -8,6 +8,7 @@ import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-
 // the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
 // per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
+import type { TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
@@ -16,6 +17,7 @@ import { directed, directRole, knownRole, type Directed } from "./inspect-direct
 export { directed, directRole, knownRole, type Directed }
 import type { Line } from "./inspect-chain.ts"
 export { above, chain, flat, landing, type Line, type Track, unfolded } from "./inspect-chain.ts"
+import { noteGroups } from "./note-groups.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -160,25 +162,57 @@ export const rowHits = (r: Row, q: string): number => {
 }
 /** What a step's detail shows of a value: a text as it is, the rest as JSON. */
 export const shownValue = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
+/** What the lines that are no call show: the turn's own words, and those its narrator was given. */
+export interface TurnWords extends Pick<
+  TurnDetail,
+  "direction" | "recalledNotes" | "recalledHistory" | "externalEvidence" | "notes" | "chronicle"
+> {
+  readonly input: string
+  readonly untold: readonly { readonly title: string; readonly summary?: string }[]
+}
+/** The texts a line's detail marks, a call's aside. */
+const lineTexts = (l: Line, turn: TurnWords | undefined): readonly (string | undefined)[] => {
+  if (l.of.kind === "step") {
+    const { step } = l.of
+    return [
+      reasoning(step),
+      said(step),
+      ...step.calls.flatMap((c) => {
+        const rc = runCodeDetail(c)
+        if (!rc) return [shownValue(c.input), shownResult(c)]
+        return [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
+      }),
+    ]
+  }
+  if (!turn) return []
+  switch (l.of.kind) {
+    case "input":
+      return [
+        turn.input,
+        turn.direction,
+        ...(turn.recalledNotes ?? []).flatMap((n) => [n.key, n.summary]),
+        ...(turn.recalledHistory ?? []).flatMap((h) => [h.input, ...(h.told ?? []), h.prose]),
+        ...(turn.externalEvidence ?? []).map((e) => e.text),
+      ]
+    case "notes":
+      return noteGroups(turn.notes).flatMap((g) => [g.name, ...g.notes.flatMap((n) => [n.label, n.note.summary])])
+    case "chronicle":
+      return (turn.chronicle?.entries ?? []).map((e) => e.text)
+    case "untold":
+      return turn.untold.flatMap((h) => [h.title, h.summary])
+    default:
+      return []
+  }
+}
 /** A line's own matches, those its detail marks. */
-export const lineHits = (l: Line, q: string): number => {
+export const lineHits = (l: Line, q: string, turn?: TurnWords): number => {
   if (!q) return 0
   if (l.of.kind === "call") return rowHits(l.of.row, q)
-  if (l.of.kind !== "step") return 0
-  const { step } = l.of
-  return [
-    reasoning(step),
-    said(step),
-    ...step.calls.flatMap((c) => {
-      const rc = runCodeDetail(c)
-      if (!rc) return [shownValue(c.input), shownResult(c)]
-      return [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
-    }),
-  ].reduce((n, text) => n + count(text, q), 0)
+  return lineTexts(l, turn).reduce((n, text) => n + count(text ?? "", q), 0)
 }
 /** A line's matches and those of the lines under it. */
-export const allHits = (l: Line, q: string): number =>
-  (l.kids ?? []).reduce((n, k) => n + allHits(k, q), lineHits(l, q))
+export const allHits = (l: Line, q: string, turn?: TurnWords): number =>
+  (l.kids ?? []).reduce((n, k) => n + allHits(k, q, turn), lineHits(l, q, turn))
 /** The view an opened row lands on: the request when the query hits there, otherwise the result. */
 export const defaultView = (r: Row, q: string): "result" | "prompt" =>
   q && requestHits(r, q) > 0 ? "prompt" : "result"
