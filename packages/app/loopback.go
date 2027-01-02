@@ -81,6 +81,7 @@ type loopback struct {
 	available bool
 	prefs     loopbackPrefs
 	srv       *http.Server
+	ln        net.Listener
 	problem   LoopbackProblem
 	bridge    *loopbackBridge
 	// replaced by tests
@@ -238,6 +239,7 @@ func (l *loopback) upLocked() {
 		}
 		l.prefs = next
 	}
+	l.ln = ln
 	l.srv = &http.Server{
 		Handler:           loopbackDoor(l.prefs.Port, l.prefs.Token, http.HandlerFunc(l.pass)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -251,6 +253,10 @@ func (l *loopback) downLocked() {
 	if l.srv != nil {
 		l.srv.Close()
 		l.srv = nil
+	}
+	if l.ln != nil {
+		l.ln.Close()
+		l.ln = nil
 	}
 }
 
