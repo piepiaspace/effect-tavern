@@ -2,7 +2,7 @@
 import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { CheckpointControl } from "./checkpoint-control.tsx"
+import { CheckpointControl, CheckpointLockout } from "./checkpoint-control.tsx"
 import { heldAsset } from "./held-assets.ts"
 import { ask, Avatar, blurField, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { t } from "./i18n.ts"
@@ -167,6 +167,7 @@ export const Personas = (props: Pane) => {
                   <Trash />
                 </Tip>
               </header>
+              <CheckpointLockout kind="persona" id={x().id} class="mx-4 mt-2" />
               <div class="detail-scroll scroller" inert={heldAsset("persona", x().id) !== undefined}>
                 <Manuscript
                   class="persona-text flex-1 min-h-64"

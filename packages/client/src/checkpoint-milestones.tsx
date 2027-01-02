@@ -32,6 +32,7 @@ export const Milestones = (props: {
         class="row flex flex-none items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault()
+          if (props.busy || !props.savable) return
           props.onSave()
         }}
       >
@@ -39,6 +40,7 @@ export const Milestones = (props: {
           class="min-w-0 flex-1"
           enterkeyhint="done"
           autocomplete="off"
+          disabled={!props.savable}
           placeholder={t("checkpoint.milestoneName")}
           aria-label={t("checkpoint.milestoneName")}
           value={props.name}

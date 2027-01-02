@@ -476,8 +476,10 @@ async function milestones() {
     "a milestone of a version nobody here has read is refused, and the list is read again",
   )
   const locked = () =>
+    el<HTMLInputElement>(".checkpoint-milestones input").disabled &&
     el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]').disabled &&
-    el<HTMLButtonElement>(`[aria-label="${t("checkpoint.restoreMilestone", { name: "旧名" })}"]`).disabled
+    el<HTMLButtonElement>(`[aria-label="${t("checkpoint.restoreMilestone", { name: "旧名" })}"]`).disabled &&
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.behindHint"))
   const tried = requestsTo("anchors/hat/stone-hat", "POST").length
   el<HTMLInputElement>(".checkpoint-milestones input").form!.requestSubmit()
   await quiet()
@@ -510,15 +512,78 @@ async function milestones() {
   failRead = "/api/hats"
   await click(t("checkpoint.confirmRestore"))
   check(
-    inert(".hat-scroll") && inert(".detail-header .name input") && !inert(".checkpoint-trigger"),
-    "an unread template takes no words, and its checkpoint can still be reached",
+    inert(".hat-scroll") &&
+      inert(".detail-header .name input") &&
+      !inert(".checkpoint-trigger") &&
+      !inert(".checkpoint-lockout") &&
+      el(".checkpoint-lockout").textContent.includes(t("checkpoint.lockoutNotice")) &&
+      el<HTMLButtonElement>(".checkpoint-trigger").dataset.status === "reload-pending",
+    "an unread template takes no words, and its lockout banner and checkpoint can still be reached",
   )
+  await follows(".checkpoint-lockout span", () => t("checkpoint.lockoutNotice"))
   openSettings("templates", "other-hat")
   await quiet()
-  check(!inert(".hat-scroll"), "another template is written as ever")
+  check(!inert(".hat-scroll") && !document.querySelector(".checkpoint-lockout"), "another template is written as ever")
   openSettings("templates", "stone-hat")
   await quiet()
-  check(!inert(".hat-scroll") && !inert(".detail-header .name input"), "come back to, it is read again by itself")
+  check(
+    !inert(".hat-scroll") && !inert(".detail-header .name input") && !document.querySelector(".checkpoint-lockout"),
+    "come back to, it is read again by itself",
+  )
+
+  // Pack lockout banner recovery via direct banner Reload button
+  openSettings("packs", "stones")
+  await quiet()
+  await click(t("checkpoint.title"))
+  await keep("包锁")
+  await click(t("checkpoint.title"))
+  await putAndRead("packs/stones", { name: "Stones", entries: [{ id: "a", text: "after lock" }] }, fetchPacks)
+  await click(t("checkpoint.title"))
+  await click(t("checkpoint.restoreMilestone", { name: "包锁" }))
+  failRead = "/api/packs"
+  await click(t("checkpoint.confirmRestore"))
+  check(
+    inert(".pack-tab-body") && !inert(".checkpoint-lockout") && el<HTMLButtonElement>(".checkpoint-lockout button"),
+    "an unread pack shows the lockout banner outside inert",
+  )
+  el<HTMLButtonElement>(".checkpoint-lockout button").click()
+  await quiet()
+  check(
+    !inert(".pack-tab-body") &&
+      !document.querySelector(".checkpoint-lockout") &&
+      registry.get(packs).find((p) => p.id === "stones")?.entries?.[0]?.text === "first words",
+    "the pack lockout banner Reload button recovers the editor",
+  )
+
+  // Fetch failure on checkpoint status and anchors shows Retry and recovers
+  failRead = "/api/checkpoints/pack/stones"
+  await click(t("checkpoint.title"))
+  check(
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.loadFailed")) &&
+      !el(".checkpoint-pop").textContent.includes(t("checkpoint.loading")),
+    "failed checkpoint status fetch shows error header instead of loading",
+  )
+  await click(t("common.retry"))
+  check(
+    Boolean(document.querySelector(".checkpoint-milestones")) &&
+      !el(".checkpoint-pop").textContent.includes(t("checkpoint.loadFailed")),
+    "Retry recovers after failed checkpoint status fetch",
+  )
+  await click(t("checkpoint.title"))
+  failRead = "/api/anchors/pack/stones"
+  await click(t("checkpoint.title"))
+  check(
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.loadFailed")) &&
+      !el(".checkpoint-pop").textContent.includes(t("checkpoint.loading")),
+    "failed anchors fetch shows error header instead of loading",
+  )
+  await click(t("common.retry"))
+  check(
+    Boolean(document.querySelector(".checkpoint-milestones")) &&
+      !el(".checkpoint-pop").textContent.includes(t("checkpoint.loadFailed")),
+    "Retry recovers after failed anchors fetch",
+  )
+  await click(t("checkpoint.title"))
 
   await putAndRead("personas/stone-guest", { name: "Guest", text: "first words" }, fetchPersonas)
   openSettings("personas", "stone-guest")
@@ -531,11 +596,17 @@ async function milestones() {
   await click(t("checkpoint.restoreMilestone", { name: "初稿" }))
   failRead = "/api/personas"
   await click(t("checkpoint.confirmRestore"))
-  check(inert(".persona-text"), "an unread persona takes no words")
-  await click(t("checkpoint.retryReload"))
   check(
-    !inert(".persona-text") && el<HTMLTextAreaElement>(".persona-text").value === "first words",
-    "a persona is put back and read",
+    inert(".persona-text") && !inert(".checkpoint-lockout"),
+    "an unread persona takes no words and shows the lockout banner",
+  )
+  el<HTMLButtonElement>(".checkpoint-lockout button").click()
+  await quiet()
+  check(
+    !inert(".persona-text") &&
+      !document.querySelector(".checkpoint-lockout") &&
+      el<HTMLTextAreaElement>(".persona-text").value === "first words",
+    "a persona is put back and read via the lockout banner",
   )
 }
 
@@ -564,7 +635,12 @@ async function heldCard() {
   failRead = "/api/" + whole
   answered.resolve()
   await quiet()
-  check(takesNone(), "nor while what came back is unread")
+  check(
+    takesNone() &&
+      !el(".checkpoint-lockout").closest("[inert]") &&
+      el(".checkpoint-lockout").textContent.includes(t("checkpoint.lockoutNotice")),
+    "nor while what came back is unread, and the card lockout banner is visible outside inert",
+  )
   await click("去游玩")
   check(
     at() === "manuscript" &&
@@ -572,9 +648,12 @@ async function heldCard() {
     "the page stays, and says why",
   )
   check(requestsTo(whole, "PUT").length === written, "and sends nothing")
-  await click(t("checkpoint.title"))
-  await click(t("checkpoint.retryReload"))
-  check(!takesNone() && title().value === "Baseline", `read again, the desk is the shelf's: ${title().value}`)
+  el<HTMLButtonElement>(".checkpoint-lockout button").click()
+  await quiet()
+  check(
+    !takesNone() && !document.querySelector(".checkpoint-lockout") && title().value === "Baseline",
+    `read again via lockout banner, the desk is the shelf's: ${title().value}`,
+  )
   change(title(), "Written after")
   await until(() => requestsTo(whole, "PUT").length > written)
   await quiet()
@@ -657,7 +736,11 @@ async function rereadElsewhere() {
 async function failedFields() {
   const nameBox = () => el<HTMLInputElement>(".detail-header .name input")
   const keepKey = () => el<HTMLButtonElement>('.checkpoint-milestones button[type="submit"]')
-  const unsaved = () => keepKey().disabled && el(".checkpoint-pop").textContent.includes(t("checkpoint.unsaved"))
+  const unsaved = () =>
+    el<HTMLInputElement>(".checkpoint-milestones input").disabled &&
+    keepKey().disabled &&
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.unsaved")) &&
+    el(".checkpoint-pop").textContent.includes(t("checkpoint.unsavedHint"))
   const leave = async (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
     change(field, text)
     field.blur()
@@ -889,22 +972,31 @@ const run = async () => {
   change(title(), "local edit on stale revision")
   await click(t("checkpoint.title"))
   check(
-    !document.querySelector(".checkpoint-actions") &&
+    !el(".checkpoint-actions").textContent.includes(t("checkpoint.pin")) &&
+      !el(".checkpoint-actions").textContent.includes(t("checkpoint.revert")) &&
+      el(".checkpoint-actions").textContent.includes(t("workshop.reread")) &&
+      el(".checkpoint-pop").textContent.includes(t("checkpoint.behindHint")) &&
       el('.checkpoint-pop [role="alert"]').textContent.includes(t("checkpoint.conflictChanged")),
-    "a rejected workshop revision blocks snapshot actions",
+    "a rejected workshop revision blocks snapshot actions and offers Reload",
   )
-  await click(t("checkpoint.title"))
-  await click(t("inspector.detail"))
+  // Reload directly from the stale checkpoint popover after a failed reread attempt
   failRead = "/api/" + whole
   await click(t("workshop.reread"))
+  check(
+    el(".checkpoint-pop").textContent.includes(t("workshop.confirmReread")),
+    "stale reload asks before discarding unsaved words",
+  )
+  await click(t("workshop.reread"))
   check(title().value === "local edit on stale revision", "a failed reread keeps the page's words")
+  await click(t("checkpoint.title"))
   change(title(), "still being written")
   const sent = requestsTo(whole, "PUT").length
   check(await until(() => requestsTo(whole, "PUT").length > sent), "and goes on saving them")
   await quiet()
-  await click(t("inspector.detail"))
+  await click(t("checkpoint.title"))
   await click(t("workshop.reread"))
-  check(title().value === "Editor B", "reread shows the other editor's saved text")
+  await click(t("workshop.reread"))
+  check(title().value === "Editor B", "stale popover Reload shows the other editor's saved text")
 
   await click(t("prompts.tab"))
   await click(t("common.add"))
@@ -928,11 +1020,20 @@ const run = async () => {
   document.body.click()
   await quiet()
   const trigger = el<HTMLButtonElement>(".checkpoint-trigger")
+  const warnColor = getComputedStyle(document.documentElement).getPropertyValue("--warn").trim()
+  const probe = document.createElement("span")
+  probe.style.backgroundColor = "var(--warn)"
+  document.body.append(probe)
+  const expectedWarnBg = getComputedStyle(probe).backgroundColor
+  probe.remove()
   check(
     !trigger.hasAttribute("data-open") &&
       trigger.dataset["tip"] === t("checkpoint.reloadFailed") &&
-      getComputedStyle(el(".checkpoint-dot")).opacity === "1",
-    "dismissing the panel keeps the reload warning on the trigger",
+      trigger.getAttribute("data-status") === "reload-pending" &&
+      getComputedStyle(el(".checkpoint-dot")).opacity === "1" &&
+      Boolean(warnColor) &&
+      getComputedStyle(el(".checkpoint-dot")).backgroundColor === expectedWarnBg,
+    "dismissing the panel keeps the --warn reload warning on the trigger",
   )
   await click(t("checkpoint.title"))
   // Switching browser tabs normally saves this desk, including when its last save failed.
