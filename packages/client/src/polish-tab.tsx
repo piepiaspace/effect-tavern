@@ -18,14 +18,14 @@ import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { blurField, Field, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t, words } from "./i18n.ts"
 import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
-import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
+import { TabTransferMenu } from "./pack-transfer.tsx"
+import { PackDirectory, PackEditModal, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
 type PolishFilter = "all" | "ban" | "capped" | "semantic"
 const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
@@ -102,7 +102,7 @@ export const PolishTab = (props: {
       setTestSample("")
     },
   })
-  const { editing, setEditing, formError, setFormError, saving, dlg } = ed
+  const { editing, setEditing, setFormError, saving, dlg } = ed
 
   let labelInput: HTMLInputElement | undefined
   let patternInput: HTMLInputElement | undefined
@@ -558,267 +558,207 @@ export const PolishTab = (props: {
         </PackSection>
       </PackDirectory>
 
-      <Modal
+      <PackEditModal
+        editor={ed}
         title={modalTitle()}
         narrow
-        controller={dlg}
-        onClose={ed.onClose}
-        extra={
-          <Show when={editing()}>
-            {(cur) => {
-              const itemName = () => {
-                const c = cur()
-                return c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label
-              }
-              return (
-                <>
-                  <Show when={!cur().isNew}>
-                    <ItemTransferActions
-                      pack={props.pack}
-                      packs={props.packs ?? []}
-                      section={cur().kind === "lexicon" ? "lexicon" : "judges"}
-                      itemId={cur().id}
-                      itemName={itemName()}
-                      beforeTransfer={persistEditor}
-                      onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                      onMoved={(_, renamed) => {
-                        ed.onMoved()
-                        props.onTransferred?.(props.pack.id, renamed)
-                      }}
-                      onError={setFormError}
-                    />
-                  </Show>
-                  <Switch
-                    label={t("polish.enabled")}
-                    on={cur().enabled}
-                    onFlip={() => setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))}
-                  />
-                </>
-              )
-            }}
-          </Show>
-        }
+        transfer={{
+          pack: props.pack,
+          packs: props.packs,
+          when: (cur) => !cur.isNew,
+          section: (cur) => (cur.kind === "lexicon" ? "lexicon" : "judges"),
+          itemId: (cur) => cur.id,
+          itemName: (cur) => (cur.kind === "lexicon" ? cur.label.trim() || cur.pattern : cur.label),
+          beforeTransfer: persistEditor,
+          onTransferred: props.onTransferred,
+        }}
+        headerExtra={(cur) => (
+          <Switch
+            label={t("polish.enabled")}
+            on={cur().enabled}
+            onFlip={() => setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))}
+          />
+        )}
+        delete={{
+          when: (cur) => !cur.isNew,
+          name: (c) => (c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label.trim() || t("polish.judgeLabel")),
+          onDelete: removeEditing,
+        }}
+        onSubmit={saveEditor}
       >
-        <Show when={editing()}>
-          {(cur) => (
-            <form
-              class="polish-modal-form contents"
-              novalidate
-              onSubmit={(e) => {
-                e.preventDefault()
-                void saveEditor()
-              }}
-            >
-              <div class="modal-body">
-                <Show when={cur().isNew}>
-                  <Field label={t("polish.ruleType")}>
-                    <Segment
-                      full
-                      label={t("polish.ruleType")}
-                      value={cur().kind}
-                      options={kindOptions()}
-                      onPick={(v) => switchNewKind(v)}
-                    />
-                  </Field>
-                </Show>
+        {(cur) => (
+          <>
+            <Show when={cur().isNew}>
+              <Field label={t("polish.ruleType")}>
+                <Segment
+                  full
+                  label={t("polish.ruleType")}
+                  value={cur().kind}
+                  options={kindOptions()}
+                  onPick={(v) => switchNewKind(v)}
+                />
+              </Field>
+            </Show>
 
-                <Show
-                  when={cur().kind === "lexicon" ? (cur() as Extract<EditorState, { kind: "lexicon" }>) : undefined}
-                >
-                  {(lexCur) => {
-                    const patch = (p: Partial<Extract<EditorState, { kind: "lexicon" }>>) => {
-                      setFormError(null)
-                      setEditing((prev) => (prev && prev.kind === "lexicon" ? { ...prev, ...p } : prev))
-                    }
-                    return (
-                      <>
-                        <Field label={t("polish.ruleLabel")} for="polish-label">
-                          <Input
-                            id="polish-label"
-                            ref={(el) => (labelInput = el)}
-                            class="field"
-                            type="text"
-                            enterkeyhint="next"
-                            value={lexCur().label}
-                            onValueChange={(v) => patch({ label: v })}
-                          />
-                        </Field>
-                        <Field label={t("writing.pattern")} for="polish-pattern">
-                          <Input
-                            id="polish-pattern"
-                            ref={(el) => (patternInput = el)}
-                            class="field"
-                            type="text"
-                            required
-                            autocapitalize="none"
-                            autocorrect="off"
-                            spellcheck="false"
-                            enterkeyhint="done"
-                            value={lexCur().pattern}
-                            onValueChange={(v) => patch({ pattern: v })}
-                          />
-                        </Field>
-
-                        <Field label={t("polish.tagLabel")}>
-                          <Segment<PolishTag>
-                            full
-                            label={t("polish.tagLabel")}
-                            value={lexCur().tag}
-                            options={POLISH_TAGS.map((value) => ({
-                              value,
-                              label: tagLabel(value),
-                            }))}
-                            onPick={(tag) =>
-                              patch({
-                                tag,
-                                ...(tag === "density" && !lexCur().max.trim() ? { max: "2" } : {}),
-                              })
-                            }
-                          />
-                        </Field>
-
-                        <Show when={lexCur().tag === "density"}>
-                          <Field label={t("polish.maxLabel")} for="polish-max">
-                            <div class="flex items-center gap-2">
-                              <Input
-                                id="polish-max"
-                                ref={(el) => (maxInput = el)}
-                                class="field w-28 flex-none"
-                                type="text"
-                                inputmode="decimal"
-                                enterkeyhint="done"
-                                placeholder="2"
-                                value={lexCur().max}
-                                onValueChange={(v) => patch({ max: v })}
-                              />
-                              <span class="text-footnote text-ink-3">{t("polish.maxUnit")}</span>
-                            </div>
-                          </Field>
-                        </Show>
-
-                        <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="flex flex-col gap-2">
-                          <CollapsibleTrigger class="polish-test-trigger inline-flex items-center self-start gap-1 py-0.5 text-caption">
-                            <Caret class="polish-test-caret w-3 h-3" aria-hidden="true" />
-                            <span>{t("polish.testMatch")}</span>
-                          </CollapsibleTrigger>
-                          <CollapsiblePanel class="polish-test-panel">
-                            <div class="polish-test-editor relative h-20 rounded-base overflow-hidden">
-                              <div class="polish-test-backdrop" aria-hidden="true" ref={(el) => (testBackdrop = el)}>
-                                <For each={testSegments()}>
-                                  {(s) => (s.hit ? <mark class={TEST_MARK_CLS}>{s.text}</mark> : s.text)}
-                                </For>
-                                {testSample().endsWith("\n") ? "\u200b" : ""}
-                              </div>
-                              <Textarea
-                                class="polish-test-input"
-                                aria-label={t("polish.testSample")}
-                                rows={3}
-                                maxlength={4000}
-                                value={testSample()}
-                                onValueChange={setTestSample}
-                                onScroll={(e) => {
-                                  if (testBackdrop) testBackdrop.scrollTop = e.currentTarget.scrollTop
-                                }}
-                              />
-                            </div>
-                          </CollapsiblePanel>
-                        </Collapsible>
-                      </>
-                    )
-                  }}
-                </Show>
-
-                <Show when={cur().kind === "judge" ? (cur() as Extract<EditorState, { kind: "judge" }>) : undefined}>
-                  {(jCur) => {
-                    const patch = (p: Partial<Extract<EditorState, { kind: "judge" }>>) => {
-                      setFormError(null)
-                      setEditing((prev) => (prev && prev.kind === "judge" ? { ...prev, ...p } : prev))
-                    }
-                    return (
-                      <>
-                        <Field label={t("polish.judgeLabel")} for="polish-judge-label">
-                          <Input
-                            id="polish-judge-label"
-                            ref={(el) => (judgeLabelInput = el)}
-                            class="field"
-                            type="text"
-                            required
-                            enterkeyhint="next"
-                            placeholder={t("polish.judgeLabelPlaceholder")}
-                            value={jCur().label}
-                            onValueChange={(v) => patch({ label: v })}
-                          />
-                        </Field>
-
-                        <Field label={t("polish.judgeScope")}>
-                          <Segment
-                            full
-                            label={t("polish.judgeScope")}
-                            value={jCur().scope}
-                            options={scopeOptions()}
-                            onPick={(v) => patch({ scope: v })}
-                          />
-                        </Field>
-
-                        <Field label={t("polish.judgeCriteria")} for="polish-judge-criteria">
-                          <div class="field-well polish-judge-well">
-                            <Textarea
-                              id="polish-judge-criteria"
-                              rows={3}
-                              required
-                              placeholder={t("polish.judgeCriteriaPlaceholder")}
-                              value={jCur().judge}
-                              ref={(el) => {
-                                judgeCriteriaInput = el
-                                autosize(() => jCur().judge)(el)
-                              }}
-                              onValueChange={(v) => patch({ judge: v })}
-                            />
-                          </div>
-                        </Field>
-                      </>
-                    )
-                  }}
-                </Show>
-
-                <Show when={formError()}>
-                  {(msg) => (
-                    <p class="warn" role="alert">
-                      {msg().text()}
-                    </p>
-                  )}
-                </Show>
-              </div>
-
-              <DialogFoot
-                held={saving()}
-                onCancel={() => dlg.close()}
-                start={
-                  <Show when={!cur().isNew}>
-                    <Button
-                      class="btn ghost danger"
-                      disabled={saving()}
-                      onClick={() => {
-                        const c = cur()
-                        const name =
-                          c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label.trim() || t("polish.judgeLabel")
-                        const run = () => void removeEditing(c)
-                        ask(t("common.confirmDeleteItem", { name }), run)
-                      }}
-                    >
-                      {t("common.delete")}
-                    </Button>
-                  </Show>
+            <Show when={cur().kind === "lexicon" ? (cur() as Extract<EditorState, { kind: "lexicon" }>) : undefined}>
+              {(lexCur) => {
+                const patch = (p: Partial<Extract<EditorState, { kind: "lexicon" }>>) => {
+                  setFormError(null)
+                  setEditing((prev) => (prev && prev.kind === "lexicon" ? { ...prev, ...p } : prev))
                 }
-              >
-                <Button type="submit" class="btn primary" disabled={saving()}>
-                  {t("common.save")}
-                </Button>
-              </DialogFoot>
-            </form>
-          )}
-        </Show>
-      </Modal>
+                return (
+                  <>
+                    <Field label={t("polish.ruleLabel")} for="polish-label">
+                      <Input
+                        id="polish-label"
+                        ref={(el) => (labelInput = el)}
+                        class="field"
+                        type="text"
+                        enterkeyhint="next"
+                        value={lexCur().label}
+                        onValueChange={(v) => patch({ label: v })}
+                      />
+                    </Field>
+                    <Field label={t("writing.pattern")} for="polish-pattern">
+                      <Input
+                        id="polish-pattern"
+                        ref={(el) => (patternInput = el)}
+                        class="field"
+                        type="text"
+                        required
+                        autocapitalize="none"
+                        autocorrect="off"
+                        spellcheck="false"
+                        enterkeyhint="done"
+                        value={lexCur().pattern}
+                        onValueChange={(v) => patch({ pattern: v })}
+                      />
+                    </Field>
+
+                    <Field label={t("polish.tagLabel")}>
+                      <Segment<PolishTag>
+                        full
+                        label={t("polish.tagLabel")}
+                        value={lexCur().tag}
+                        options={POLISH_TAGS.map((value) => ({
+                          value,
+                          label: tagLabel(value),
+                        }))}
+                        onPick={(tag) =>
+                          patch({
+                            tag,
+                            ...(tag === "density" && !lexCur().max.trim() ? { max: "2" } : {}),
+                          })
+                        }
+                      />
+                    </Field>
+
+                    <Show when={lexCur().tag === "density"}>
+                      <Field label={t("polish.maxLabel")} for="polish-max">
+                        <div class="flex items-center gap-2">
+                          <Input
+                            id="polish-max"
+                            ref={(el) => (maxInput = el)}
+                            class="field w-28 flex-none"
+                            type="text"
+                            inputmode="decimal"
+                            enterkeyhint="done"
+                            placeholder="2"
+                            value={lexCur().max}
+                            onValueChange={(v) => patch({ max: v })}
+                          />
+                          <span class="text-footnote text-ink-3">{t("polish.maxUnit")}</span>
+                        </div>
+                      </Field>
+                    </Show>
+
+                    <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="flex flex-col gap-2">
+                      <CollapsibleTrigger class="polish-test-trigger inline-flex items-center self-start gap-1 py-0.5 text-caption">
+                        <Caret class="polish-test-caret w-3 h-3" aria-hidden="true" />
+                        <span>{t("polish.testMatch")}</span>
+                      </CollapsibleTrigger>
+                      <CollapsiblePanel class="polish-test-panel">
+                        <div class="polish-test-editor relative h-20 rounded-base overflow-hidden">
+                          <div class="polish-test-backdrop" aria-hidden="true" ref={(el) => (testBackdrop = el)}>
+                            <For each={testSegments()}>
+                              {(s) => (s.hit ? <mark class={TEST_MARK_CLS}>{s.text}</mark> : s.text)}
+                            </For>
+                            {testSample().endsWith("\n") ? "\u200b" : ""}
+                          </div>
+                          <Textarea
+                            class="polish-test-input"
+                            aria-label={t("polish.testSample")}
+                            rows={3}
+                            maxlength={4000}
+                            value={testSample()}
+                            onValueChange={setTestSample}
+                            onScroll={(e) => {
+                              if (testBackdrop) testBackdrop.scrollTop = e.currentTarget.scrollTop
+                            }}
+                          />
+                        </div>
+                      </CollapsiblePanel>
+                    </Collapsible>
+                  </>
+                )
+              }}
+            </Show>
+
+            <Show when={cur().kind === "judge" ? (cur() as Extract<EditorState, { kind: "judge" }>) : undefined}>
+              {(jCur) => {
+                const patch = (p: Partial<Extract<EditorState, { kind: "judge" }>>) => {
+                  setFormError(null)
+                  setEditing((prev) => (prev && prev.kind === "judge" ? { ...prev, ...p } : prev))
+                }
+                return (
+                  <>
+                    <Field label={t("polish.judgeLabel")} for="polish-judge-label">
+                      <Input
+                        id="polish-judge-label"
+                        ref={(el) => (judgeLabelInput = el)}
+                        class="field"
+                        type="text"
+                        required
+                        enterkeyhint="next"
+                        placeholder={t("polish.judgeLabelPlaceholder")}
+                        value={jCur().label}
+                        onValueChange={(v) => patch({ label: v })}
+                      />
+                    </Field>
+
+                    <Field label={t("polish.judgeScope")}>
+                      <Segment
+                        full
+                        label={t("polish.judgeScope")}
+                        value={jCur().scope}
+                        options={scopeOptions()}
+                        onPick={(v) => patch({ scope: v })}
+                      />
+                    </Field>
+
+                    <Field label={t("polish.judgeCriteria")} for="polish-judge-criteria">
+                      <div class="field-well polish-judge-well">
+                        <Textarea
+                          id="polish-judge-criteria"
+                          rows={3}
+                          required
+                          placeholder={t("polish.judgeCriteriaPlaceholder")}
+                          value={jCur().judge}
+                          ref={(el) => {
+                            judgeCriteriaInput = el
+                            autosize(() => jCur().judge)(el)
+                          }}
+                          onValueChange={(v) => patch({ judge: v })}
+                        />
+                      </div>
+                    </Field>
+                  </>
+                )
+              }}
+            </Show>
+          </>
+        )}
+      </PackEditModal>
     </>
   )
 }

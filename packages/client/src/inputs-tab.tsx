@@ -4,12 +4,12 @@ import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { ask, DialogFoot, Field, Modal, type Option, Segment } from "./controls.tsx"
+import { Field, type Option, Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
-import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
+import { TabTransferMenu } from "./pack-transfer.tsx"
+import { PackDirectory, PackEditModal, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
 type InputFilter = "all" | "format" | "snippets"
 const FILTERS: readonly InputFilter[] = ["all", "format", "snippets"]
@@ -36,7 +36,7 @@ export const InputsTab = (props: {
   const [filter, setFilter] = createSignal<InputFilter>("all")
   const [query, setQuery] = createSignal("")
   const ed = usePackEditor<InputEditing>(packId)
-  const { editing, setEditing, formError, setFormError, saving, dlg } = ed
+  const { editing, setEditing, setFormError, dlg } = ed
 
   const setKeys = (edit: (list: readonly Format[]) => readonly Format[]) =>
     props.onSave((p) => {
@@ -222,7 +222,8 @@ export const InputsTab = (props: {
         </PackSection>
       </PackDirectory>
 
-      <Modal
+      <PackEditModal
+        editor={ed}
         title={
           editing()?.isNew
             ? editing()?.snippet
@@ -233,158 +234,104 @@ export const InputsTab = (props: {
               : t("writing.editKey")
         }
         narrow
-        controller={dlg}
-        onClose={ed.onClose}
-        extra={
-          <Show when={editing() && !editing()!.isNew ? editing()! : undefined}>
-            {(e) => (
-              <ItemTransferActions
-                pack={props.pack}
-                packs={props.packs ?? []}
-                section={e().snippet ? "snippets" : "format"}
-                itemId={e().draft.id}
-                itemName={e().draft.label}
-                beforeTransfer={persistDraft}
-                onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                onMoved={(_, renamed) => {
-                  ed.onMoved()
-                  props.onTransferred?.(props.pack.id, renamed)
-                }}
-                onError={setFormError}
-              />
-            )}
-          </Show>
-        }
+        transfer={{
+          pack: props.pack,
+          packs: props.packs,
+          when: (e) => !e.isNew,
+          section: (e) => (e.snippet ? "snippets" : "format"),
+          itemId: (e) => e.draft.id,
+          itemName: (e) => e.draft.label,
+          beforeTransfer: persistDraft,
+          onTransferred: props.onTransferred,
+        }}
+        delete={{
+          when: (e) => !e.isNew,
+          name: (e) => e.draft.label.trim() || e.draft.text.trim() || t("prompts.untitled"),
+          onDelete: removeEditing,
+        }}
+        saveDisabled={() => !made()}
+        onSubmit={saveEditor}
       >
-        <Show when={editing()}>
-          {(e) => (
-            <form
-              class="polish-modal-form contents"
-              novalidate
-              onSubmit={(ev) => {
-                ev.preventDefault()
-                void saveEditor()
-              }}
-            >
-              <div class="modal-body">
-                <Show when={e().isNew}>
-                  <Field label={t("polish.ruleType")}>
-                    <Segment
-                      full
-                      label={t("polish.ruleType")}
-                      value={e().snippet ? "snippets" : "format"}
-                      options={kindOptions()}
-                      onPick={switchNewKind}
-                    />
-                  </Field>
-                </Show>
-                <Field label={e().snippet ? t("writing.name") : t("writing.displayName")} for="input-label">
+        {(e) => (
+          <>
+            <Show when={e().isNew}>
+              <Field label={t("polish.ruleType")}>
+                <Segment
+                  full
+                  label={t("polish.ruleType")}
+                  value={e().snippet ? "snippets" : "format"}
+                  options={kindOptions()}
+                  onPick={switchNewKind}
+                />
+              </Field>
+            </Show>
+            <Field label={e().snippet ? t("writing.name") : t("writing.displayName")} for="input-label">
+              <Input
+                id="input-label"
+                class="field"
+                type="text"
+                required
+                enterkeyhint="next"
+                placeholder={e().snippet ? t("writing.menuName") : undefined}
+                value={e().draft.label}
+                onValueChange={(label) => patch({ label })}
+              />
+            </Field>
+            <Show when={e().snippet}>
+              <Field label={t("writing.channelLabel")}>
+                <Segment
+                  full
+                  label={t("writing.channelLabel")}
+                  value={e().draft.note ? "note" : "story"}
+                  options={channelOptions()}
+                  onPick={(v) => patch({ note: v === "note" })}
+                />
+              </Field>
+            </Show>
+            <Field label={t("writing.caret")}>
+              <Segment
+                full
+                label={t("writing.caretLabel")}
+                value={e().draft.between ? "middle" : "end"}
+                options={caretOptions()}
+                onPick={(v) => patch({ between: v === "middle" })}
+              />
+            </Field>
+            <div class="mpair">
+              <Field label={e().draft.between ? t("writing.beforeCaret") : t("writing.insertText")} for="input-before">
+                <Input
+                  id="input-before"
+                  class="field"
+                  type="text"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint={e().draft.between ? "next" : "done"}
+                  placeholder={e().draft.between ? t("writing.exampleOpenQuote") : t("writing.exampleEllipsis")}
+                  value={e().draft.text}
+                  onValueChange={(text) => patch({ text })}
+                />
+              </Field>
+              <Show when={e().draft.between}>
+                <Field label={t("writing.afterCaret")} for="input-after">
                   <Input
-                    id="input-label"
+                    id="input-after"
                     class="field"
                     type="text"
-                    required
-                    enterkeyhint="next"
-                    placeholder={e().snippet ? t("writing.menuName") : undefined}
-                    value={e().draft.label}
-                    onValueChange={(label) => patch({ label })}
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    enterkeyhint="done"
+                    placeholder={t("writing.exampleCloseQuote")}
+                    value={e().draft.after}
+                    onValueChange={(after) => patch({ after })}
                   />
                 </Field>
-                <Show when={e().snippet}>
-                  <Field label={t("writing.channelLabel")}>
-                    <Segment
-                      full
-                      label={t("writing.channelLabel")}
-                      value={e().draft.note ? "note" : "story"}
-                      options={channelOptions()}
-                      onPick={(v) => patch({ note: v === "note" })}
-                    />
-                  </Field>
-                </Show>
-                <Field label={t("writing.caret")}>
-                  <Segment
-                    full
-                    label={t("writing.caretLabel")}
-                    value={e().draft.between ? "middle" : "end"}
-                    options={caretOptions()}
-                    onPick={(v) => patch({ between: v === "middle" })}
-                  />
-                </Field>
-                <div class="mpair">
-                  <Field
-                    label={e().draft.between ? t("writing.beforeCaret") : t("writing.insertText")}
-                    for="input-before"
-                  >
-                    <Input
-                      id="input-before"
-                      class="field"
-                      type="text"
-                      autocapitalize="none"
-                      autocorrect="off"
-                      spellcheck="false"
-                      enterkeyhint={e().draft.between ? "next" : "done"}
-                      placeholder={e().draft.between ? t("writing.exampleOpenQuote") : t("writing.exampleEllipsis")}
-                      value={e().draft.text}
-                      onValueChange={(text) => patch({ text })}
-                    />
-                  </Field>
-                  <Show when={e().draft.between}>
-                    <Field label={t("writing.afterCaret")} for="input-after">
-                      <Input
-                        id="input-after"
-                        class="field"
-                        type="text"
-                        autocapitalize="none"
-                        autocorrect="off"
-                        spellcheck="false"
-                        enterkeyhint="done"
-                        placeholder={t("writing.exampleCloseQuote")}
-                        value={e().draft.after}
-                        onValueChange={(after) => patch({ after })}
-                      />
-                    </Field>
-                  </Show>
-                </div>
-                <Show when={formError()}>
-                  {(msg) => (
-                    <p class="warn" role="alert">
-                      {msg().text()}
-                    </p>
-                  )}
-                </Show>
-              </div>
-              <DialogFoot
-                held={saving()}
-                onCancel={() => dlg.close()}
-                start={
-                  <Show when={!e().isNew}>
-                    <Button
-                      class="btn ghost danger"
-                      disabled={saving()}
-                      onClick={() => {
-                        const item = e()
-                        const run = () => void removeEditing(item)
-                        ask(
-                          t("common.confirmDeleteItem", {
-                            name: item.draft.label.trim() || item.draft.text.trim() || t("prompts.untitled"),
-                          }),
-                          run,
-                        )
-                      }}
-                    >
-                      {t("common.delete")}
-                    </Button>
-                  </Show>
-                }
-              >
-                <Button type="submit" class="btn primary" disabled={saving() || !made()}>
-                  {t("common.save")}
-                </Button>
-              </DialogFoot>
-            </form>
-          )}
-        </Show>
-      </Modal>
+              </Show>
+            </div>
+          </>
+        )}
+      </PackEditModal>
     </>
   )
 }
