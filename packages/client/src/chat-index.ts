@@ -109,6 +109,18 @@ const draftStep = (c: ChatLiveToolCall): { made?: string; replaced?: string } =>
 export const supersededDrafts = (calls: readonly ChatLiveToolCall[]): ReadonlySet<string> =>
   new Set(calls.flatMap((c) => draftStep(c).replaced ?? []))
 
+/** The tools whose completed calls `chatIndex` reads; any other completing leaves the index as it was. */
+const INDEXED_TOOLS = new Set([
+  "cards_draft",
+  "cards_discard",
+  "cards_list",
+  "cards_read",
+  "config_apply",
+  "receipts_list",
+  "receipts_undo",
+])
+const indexed = (c: ChatLiveToolCall): boolean => c.status === "completed" && INDEXED_TOOLS.has(c.name)
+
 /** Build the conversation's draft/receipt index in one pass over the chosen branch's turns. */
 export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]): ChatIndex => {
   const retired = new Map<string, "replaced" | "withdrawn">()
@@ -131,7 +143,7 @@ export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]):
       for (const part of parts) {
         if (part.type !== "tool-call") continue
         const c = part.call
-        if (c.status !== "completed") continue
+        if (!indexed(c)) continue
         const input = rec(c.input)
         const output = c.output?.storage === "inline" ? rec(c.output.value) : {}
         if (c.name === "cards_draft") {
@@ -187,13 +199,13 @@ const completedTools = (turn: ChatLiveTurn | null): readonly ChatLiveToolCall[] 
   const out: ChatLiveToolCall[] = []
   for (const step of turn.steps) {
     for (const part of step.parts) {
-      if (part.type === "tool-call" && part.call.status === "completed") out.push(part.call)
+      if (part.type === "tool-call" && indexed(part.call)) out.push(part.call)
     }
   }
   return out
 }
 
-/** True when two live turn snapshots carry the exact same completed tool-call facts (all `chatIndex` inspects). */
+/** True when two live turn snapshots carry the exact same completed indexed calls (all `chatIndex` inspects). */
 export const sameCompletedTools = (a: ChatLiveTurn | null, b: ChatLiveTurn | null): boolean => {
   if (a === b) return true
   const ca = completedTools(a)

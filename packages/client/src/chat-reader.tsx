@@ -124,12 +124,15 @@ export const ChatPage = () => {
   })
   const row = () => rows().find((r) => r.id === target())
   const scroll = chatFollow()
+  const convId = createMemo(() => h()?.id)
   const [compared, setCompared] = createSignal<{ chat: StoryId; parent: ChatTurn["parent"] }>()
-  const comparing = (turn: ChatTurn) =>
-    turn.status !== "pending" && compared()?.chat === h()?.id && compared()?.parent === turn.parent
+  const comparing = (turn: ChatTurn) => {
+    const c = compared()
+    return c !== undefined && turn.status !== "pending" && c.parent === turn.parent && c.chat === convId()
+  }
   const compare = (turn: ChatTurn) => {
     scroll.pause()
-    setCompared(comparing(turn) ? undefined : { chat: h()!.id, parent: turn.parent })
+    setCompared(comparing(turn) ? undefined : { chat: convId()!, parent: turn.parent })
   }
   const retryCompare = async () => {
     const chat = registry.get(held)?.id
@@ -153,8 +156,8 @@ export const ChatPage = () => {
     }
   }
   const emptyAsks: readonly Ask[] = []
-  const convId = createMemo(() => h()?.id)
   const isAgent = createMemo(() => h()?.settings.mode === "agent")
+  const canAnalyze = createMemo(() => h() !== null && !h()!.grant)
   const liveTurn = () => lv()?.view.turn ?? null
   const liveId = createMemo(() => liveTurn()?.id)
   let prevLiveId: NodeId | undefined
@@ -297,6 +300,7 @@ export const ChatPage = () => {
                           }}
                           conv={convId()!}
                           agent={isAgent()}
+                          canAnalyze={canAnalyze()}
                           versions={versions()}
                           live={liveNow()}
                           busy={going()}
