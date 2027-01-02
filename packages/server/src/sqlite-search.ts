@@ -6,7 +6,7 @@
 // The line of a turn that failed or was never narrated is found too, unlike in-story search (it reads the transcript):
 // the timeline shows that line on its node, so a hit leads to what the player sees there.
 import { chatTurnProse, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
+import { foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput, prose as proseOf, type Turn } from "@effect-tavern/runtime/src/journal.ts"
 import { historyOf } from "@effect-tavern/runtime/src/history.ts"
@@ -148,44 +148,60 @@ end;
 `)
 }
 
-const MATCH_EXPR =
-  "(instr(lower(nt.text), ?1) > 0 or instr(lower(nt.note), ?1) > 0 or instr(lower(nt.prose), ?1) > 0 or instr(lower(nt.told), ?1) > 0)"
+const SNIPPET_BEFORE = 30
+const SNIPPET_AFTER = 90
+export const SEARCH_LIMIT = 50
+const FTS_CANDIDATE_MULTIPLIER = 4
 
-const FIELD_SELECT = `
-  case
-    when instr(lower(nt.text), ?1) > 0 then 'input'
-    when instr(lower(nt.note), ?1) > 0 then 'note'
-    when instr(lower(nt.prose), ?1) > 0 then 'reply'
-    else 'told'
-  end as kind,
-  case
-    when instr(lower(nt.text), ?1) > 0 then nt.text
-    when instr(lower(nt.note), ?1) > 0 then nt.note
-    when instr(lower(nt.prose), ?1) > 0 then nt.prose
-    else nt.told
-  end as field`
+const folded = (col: string, fold: boolean) => (fold ? `lower(${col})` : col)
 
-/** `line`: each seeded story's nodes from its head back to the root, with their turn numbers. `seed` names the story
- *  row `s`; `matched` adds a column read off the node's text `nt`. */
-const headLineCte = (
-  seed: string,
-  matched?: string,
-) => `line(story, id, parent, turn, is_turn${matched ? ", matched" : ""}) as (
-  select s.id, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0)${matched ? `, ${matched}` : ""}
-  from ${seed}
-  join node n on n.story = s.id and n.id = s.head
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-  union all
-  select l.story, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0)${matched ? `, ${matched}` : ""}
-  from line l
-  join node n on n.story = l.story and n.id = l.parent
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-)`
+const matchExpr = (fold: boolean) =>
+  `(instr(${folded("nt.text", fold)}, ?1) > 0 or instr(${folded("nt.note", fold)}, ?1) > 0 or instr(${folded("nt.prose", fold)}, ?1) > 0 or instr(${folded("nt.told", fold)}, ?1) > 0)`
+
+/** Extract `kind` (priority: input, note, reply, told) and a 30-before / 90-after code-point snippet in SQL for only
+ *  the bounded winning `(story, first_id)` rows in `ranked`, matching `extractSnippet(..., 30, 90)`. */
+const snippetProjection = (fold: boolean) => `picked as (
+  select
+    r.story,
+    r.turn,
+    r.count,
+    r.updated,
+    case
+      when instr(${folded("nt.text", fold)}, ?1) > 0 then 'input'
+      when instr(${folded("nt.note", fold)}, ?1) > 0 then 'note'
+      when instr(${folded("nt.prose", fold)}, ?1) > 0 then 'reply'
+      else 'told'
+    end as kind,
+    case
+      when instr(${folded("nt.text", fold)}, ?1) > 0 then nt.text
+      when instr(${folded("nt.note", fold)}, ?1) > 0 then nt.note
+      when instr(${folded("nt.prose", fold)}, ?1) > 0 then nt.prose
+      else nt.told
+    end as field
+  from ranked r
+  join node_text nt on nt.story = r.story and nt.node = r.first_id
+),
+located as (
+  select story, turn, count, updated, kind, field, instr(${folded("field", fold)}, ?1) as at
+  from picked
+)
+select
+  story,
+  turn,
+  count,
+  kind,
+  (case when at > ${SNIPPET_BEFORE + 1} then '…' else '' end) ||
+  substr(field, max(1, at - ${SNIPPET_BEFORE}), length(?1) + min(${SNIPPET_BEFORE}, at - 1) + ${SNIPPET_AFTER}) ||
+  (case when at + length(?1) + ${SNIPPET_AFTER - 1} < length(field) then '…' else '' end) as snippet
+from located
+order by updated desc, story desc`
 
 /** Which conversations a search reads: one card's stories (`?3`/`?2` the card), or every row of a kind (the kind). */
 const scoped = (byCard: boolean, p: string) => (byCard ? `kind = 'story' and card = ${p}` : `kind = ${p}`)
 
-const ftsSearchSql = (byCard: boolean) => `with recursive
+/** FTS5 trigram recall: bound candidate stories by recency before walking head lines (stopping at `min_hit` since
+ *  `parent < id` is a log-tree invariant), then limit winners before joining `node_text` to slice snippets. */
+const ftsSearchSql = (byCard: boolean, fold: boolean) => `with recursive
 hits as materialized (
   select nt.story, nt.node as id
   from node_fts
@@ -193,51 +209,83 @@ hits as materialized (
   join story s on s.id = nt.story
   where node_fts match ?2
     and s.${scoped(byCard, "?3")}
-    and ${MATCH_EXPR}
+    and ${matchExpr(fold)}
 ),
-candidate_stories as (
-  select distinct story from hits
+candidate_stories as materialized (
+  select s.id, s.head, s.turns, s.updated, min(h.id) as min_hit
+  from hits h
+  join story s on s.id = h.story
+  where s.head is not null
+  group by s.id
+  order by s.updated desc, s.id desc
+  limit ?4
 ),
-${headLineCte("candidate_stories cs join story s on s.id = cs.story")},
+line(story, id, parent, turn, is_turn, min_hit) as (
+  select s.id, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0), s.min_hit
+  from candidate_stories s
+  join node n on n.story = s.id and n.id = s.head
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  where n.id >= s.min_hit
+  union all
+  select l.story, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0), l.min_hit
+  from line l
+  join node n on n.story = l.story and n.id = l.parent
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  where l.parent >= l.min_hit
+),
 matched as (
   select h.story, h.id, l.turn
   from hits h
   join line l on l.story = h.story and l.id = h.id
 ),
 summary as (
-  select story, min(id) as first_id, count(*) as count
+  select story, min(id) as first_id, turn, count(*) as count
   from matched
   group by story
-)
-select s.story, m.turn, s.count, ${FIELD_SELECT}
-from summary s
-join matched m on m.story = s.story and m.id = s.first_id
-join node_text nt on nt.story = s.story and nt.node = s.first_id
-order by s.story`
+),
+ranked as (
+  select su.story, su.first_id, su.turn, su.count, cs.updated
+  from summary su
+  join candidate_stories cs on cs.id = su.story
+  order by cs.updated desc, su.story desc
+  limit ?5
+),
+${snippetProjection(fold)}`
 
-/** Short / NUL queries walk only each story's head line over `node_text`, avoiding off-branch scans and honoring
- *  `story_card_updated` / `story_kind_updated`. */
-const shortSearchSql = (byCard: boolean) => `with recursive
-${headLineCte(
-  `(select id, head, turns from story where ${scoped(byCard, "?2")}) s`,
-  `case when nt.id is not null and ${MATCH_EXPR} then 1 else 0 end`,
-)},
+/** Short / NUL queries walk only each story's head line without carrying text columns or re-joining `line`, honoring
+ *  `story_card_updated` / `story_kind_updated` and fetching `node_text` only for the bounded winning rows. */
+const shortSearchSql = (byCard: boolean, fold: boolean) => `with recursive
+line(story, updated, id, parent, turn, is_turn, matched) as (
+  select s.id, s.updated, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0),
+    case when nt.id is not null and ${matchExpr(fold)} then 1 else 0 end
+  from (select id, head, turns, updated from story where ${scoped(byCard, "?2")} and head is not null) s
+  join node n on n.story = s.id and n.id = s.head
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  union all
+  select l.story, l.updated, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0),
+    case when nt.id is not null and ${matchExpr(fold)} then 1 else 0 end
+  from line l
+  join node n on n.story = l.story and n.id = l.parent
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+),
 summary as (
-  select story, min(id) as first_id, count(*) as count
+  select story, updated, min(id) as first_id, turn, count(*) as count
   from line
   where matched = 1
   group by story
-)
-select s.story, l.turn, s.count, ${FIELD_SELECT}
-from summary s
-join line l on l.story = s.story and l.id = s.first_id
-join node_text nt on nt.story = s.story and nt.node = s.first_id
-order by s.story`
+),
+ranked as (
+  select story, first_id, turn, count, updated
+  from summary
+  order by updated desc, story desc
+  limit ?3
+),
+${snippetProjection(fold)}`
 
-const SEARCH_FTS_ALL = ftsSearchSql(false)
-const SEARCH_FTS_CARD = ftsSearchSql(true)
-const SEARCH_SHORT_ALL = shortSearchSql(false)
-const SEARCH_SHORT_CARD = shortSearchSql(true)
+const SEARCH_FTS_ALL = [ftsSearchSql(false, false), ftsSearchSql(false, true)] as const
+const SEARCH_FTS_CARD = [ftsSearchSql(true, false), ftsSearchSql(true, true)] as const
+const SEARCH_SHORT_ALL = [shortSearchSql(false, false), shortSearchSql(false, true)] as const
+const SEARCH_SHORT_CARD = [shortSearchSql(true, false), shortSearchSql(true, true)] as const
 
 const MAX_FTS_CODEPOINTS = 32
 
@@ -261,32 +309,35 @@ type SearchRow = {
   turn: number
   count: number
   kind: Hit["kind"]
-  field: string
+  snippet: string
 }
 
 /** Which conversations a search reads: the stories (one card's, or every card's), or the free chats. */
 export type SearchScope = { readonly kind: "story"; readonly card?: string } | { readonly kind: "chat" }
 
 /** Search conversations on their current head line, returning one Hit per matching one in a single query. */
-export const searchStories = (db: Database, scope: SearchScope, query: string): Hit[] => {
+export const searchStories = (db: Database, scope: SearchScope, query: string, limit = SEARCH_LIMIT): Hit[] => {
   const needle = foldAscii(query.trim())
   if (!needle) return []
+  const cap = Math.max(1, Math.floor(limit))
+  const candidateCap = cap * FTS_CANDIDATE_MULTIPLIER
+  const fold = /[a-z]/.test(needle) ? 1 : 0
   const phrase = ftsRecallPhrase(needle)
   const card = scope.kind === "story" ? scope.card : undefined
   const rows = (
     phrase !== null
       ? card !== undefined
-        ? db.query(SEARCH_FTS_CARD).all(needle, phrase, card)
-        : db.query(SEARCH_FTS_ALL).all(needle, phrase, scope.kind)
+        ? db.query(SEARCH_FTS_CARD[fold]).all(needle, phrase, card, candidateCap, cap)
+        : db.query(SEARCH_FTS_ALL[fold]).all(needle, phrase, scope.kind, candidateCap, cap)
       : card !== undefined
-        ? db.query(SEARCH_SHORT_CARD).all(needle, card)
-        : db.query(SEARCH_SHORT_ALL).all(needle, scope.kind)
+        ? db.query(SEARCH_SHORT_CARD[fold]).all(needle, card, cap)
+        : db.query(SEARCH_SHORT_ALL[fold]).all(needle, scope.kind, cap)
   ) as SearchRow[]
   return rows.map((r) => ({
     id: StoryId.make(Number(r.story)),
     turn: Number(r.turn),
     kind: r.kind,
-    text: extractSnippet(r.field ?? "", needle, 30, 90),
+    text: r.snippet ?? "",
     count: Number(r.count),
   }))
 }

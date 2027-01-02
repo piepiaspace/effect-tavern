@@ -227,7 +227,11 @@ const StoriesGroup = HttpApiGroup.make("stories")
   .add(get("list", "/stories", ok<Listing>(), withStory))
   .add(post("create", "/stories", ok<Listing>(), { headers: StoryHeader, payload: NewStoryPayload }))
   .add(del("deleteMany", "/stories", ok<Listing>(), { headers: StoryHeader, payload: StoryIdsPayload }))
-  .add(get("search", "/stories/search", ok<Hit[]>(), { query: { q: Schema.optionalKey(Schema.String) } }))
+  .add(
+    get("search", "/stories/search", ok<Hit[]>(), {
+      query: { q: Schema.optionalKey(Schema.String), card: Schema.optionalKey(Schema.String) },
+    }),
+  )
   .add(put("update", "/stories/:id", ok<Listing>(), { headers: StoryHeader, payload: StoryUpdatePayload }))
   .add(patch("patch", "/stories/:id", ok<{ story: StoryRow }>(), { payload: StoryPatchPayload }))
   .add(del("remove", "/stories/:id", ok<Listing>(), withStory))

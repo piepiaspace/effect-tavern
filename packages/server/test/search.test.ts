@@ -1,3 +1,4 @@
+import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { Database } from "bun:sqlite"
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
-import { extractNodeText } from "../src/sqlite-search.ts"
+import { extractNodeText, SEARCH_LIMIT, searchStories } from "../src/sqlite-search.ts"
 
 interface TestNode {
   id: NodeId
@@ -156,4 +157,153 @@ test("a chat turn is found by every line the player put in it, never by its reas
     extractNodeText({ input: { text: "" }, steps: [{ inputs: [put("steer", "停")], parts: [] }] }).text,
     "停",
   )
+})
+
+test("SQL snippet slicing matches extractSnippet across boundaries, surrogate pairs, case folding, and field priority", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-search-snippet-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const data = open(file)
+    try {
+      const cases = [
+        // exact 30-before / 90-after boundaries (no ellipsis) vs 31 / 91 (with ellipsis)
+        { field: `${"a".repeat(30)}KEY${"b".repeat(90)}`, q: "key" },
+        { field: `${"a".repeat(31)}KEY${"b".repeat(91)}`, q: "key" },
+        { field: `${"a".repeat(31)}灯${"b".repeat(91)}`, q: "灯" },
+        // surrogate pairs must never be split and count as 1 code point each
+        { field: `${"😀".repeat(31)}Lantern${"🌊".repeat(91)}`, q: "LANTERN" },
+        { field: `${"😀".repeat(30)}雾${"🌊".repeat(90)}`, q: "雾" },
+        { field: `${"😀".repeat(35)}雾${"🌊".repeat(95)}`, q: "雾" },
+      ]
+      for (const { field, q } of cases) {
+        const s = data.stories.create(CardId.make("c-snip"))
+        const h = L.hold(data.store<TestNode>(s))
+        h.commit(L.add(h.log, { parent: null, input: { text: "" }, reply: [{ type: "text", text: field }] }))
+        const hits = data.stories.search("c-snip", q)
+        assert.equal(hits.length, 1)
+        assert.equal(hits[0].text, extractSnippet(field, foldAscii(q), 30, 90))
+        data.stories.del(s)
+      }
+
+      // Field priority: input > note > reply > told, and earliest hit node (min(id)) with exact turn and count
+      const s = data.stories.create(CardId.make("c-prio"))
+      const h = L.hold(data.store<TestNode>(s))
+      h.commit(L.add(h.log, { parent: null, input: { text: "" }, reply: [{ type: "text", text: "opening scene" }] }))
+      h.commit(
+        L.add(h.log, {
+          parent: NodeId.make(0),
+          input: { text: "first turn", note: "note-token and shared-token" },
+          reply: [{ type: "text", text: "reply-token and shared-token" }],
+        }),
+      )
+      h.commit(
+        L.add(h.log, {
+          parent: NodeId.make(1),
+          input: { text: "shared-token in input" },
+          reply: [{ type: "text", text: "later reply" }],
+        }),
+      )
+      // Off-branch sibling under node 0 with higher id should be excluded
+      h.commit(
+        L.add(h.log, {
+          parent: NodeId.make(0),
+          input: { text: "offbranch-only shared-token" },
+          reply: [{ type: "text", text: "offbranch prose" }],
+        }),
+      )
+      h.commit(L.checkout(h.log, NodeId.make(2)))
+
+      assert.deepEqual(data.stories.search("c-prio", "offbranch-only"), [])
+      assert.deepEqual(data.stories.search("c-prio", "shared-token"), [
+        { id: s, turn: 1, kind: "note", text: "note-token and shared-token", count: 2 },
+      ])
+    } finally {
+      data.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("search enforces recency order, result limit, card scoping, and bounded SQLite payload size", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-search-limit-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const data = open(file)
+    const blob = "x".repeat(4000)
+    const total = SEARCH_LIMIT + 15
+    const ids: number[] = []
+    try {
+      for (let i = 0; i < total; i++) {
+        const card = CardId.make(i % 3 === 0 ? "card-a" : "card-b")
+        const s = data.stories.create(card)
+        ids.push(s)
+        const h = L.hold(data.store<TestNode>(s))
+        h.commit(
+          L.add(h.log, {
+            parent: null,
+            input: { text: "" },
+            reply: [{ type: "text", text: `${blob}beacon灯${blob}` }],
+          }),
+        )
+      }
+    } finally {
+      data.close()
+    }
+
+    const db = new Database(file)
+    try {
+      // Spread updated timestamps deterministically so recency order is strictly reverse of story id
+      for (let i = 0; i < ids.length; i++) {
+        db.query("update story set updated = ?1 where id = ?2").run(1000 + i, ids[i])
+      }
+
+      // Instrument db.query to verify raw SQLite JSON payload never carries full prose blobs
+      const origQuery = db.query.bind(db)
+      let lastRawBytes = 0
+      ;(db as unknown as { query: typeof db.query }).query = ((sql: string) => {
+        const stmt = origQuery(sql)
+        const origAll = stmt.all.bind(stmt)
+        stmt.all = (...args: unknown[]) => {
+          const rows = origAll(...(args as []))
+          lastRawBytes = Buffer.byteLength(JSON.stringify(rows), "utf8")
+          return rows
+        }
+        return stmt
+      }) as typeof db.query
+
+      const ftsAll = searchStories(db, { kind: "story" }, "beacon")
+      assert.equal(ftsAll.length, SEARCH_LIMIT)
+      assert.deepEqual(
+        ftsAll.slice(0, 3).map((h) => h.id),
+        ids.slice(-3).reverse(),
+      )
+      assert.ok(lastRawBytes < 20_000, `expected bounded FTS payload, got ${lastRawBytes} bytes`)
+
+      const shortAll = searchStories(db, { kind: "story" }, "灯")
+      assert.equal(shortAll.length, SEARCH_LIMIT)
+      assert.deepEqual(
+        shortAll.slice(0, 3).map((h) => h.id),
+        ids.slice(-3).reverse(),
+      )
+      assert.ok(lastRawBytes < 20_000, `expected bounded short payload, got ${lastRawBytes} bytes`)
+
+      // Card scoping returns only stories for card-a
+      const expectedCardA = ids.filter((_, i) => i % 3 === 0).reverse()
+      const ftsCard = searchStories(db, { kind: "story", card: "card-a" }, "beacon")
+      const shortCard = searchStories(db, { kind: "story", card: "card-a" }, "灯")
+      assert.deepEqual(
+        ftsCard.map((h) => h.id),
+        expectedCardA,
+      )
+      assert.deepEqual(
+        shortCard.map((h) => h.id),
+        expectedCardA,
+      )
+    } finally {
+      db.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

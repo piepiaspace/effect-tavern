@@ -83,9 +83,10 @@ export const Manager = (props: {
   // query than the one typed is dropped
   const { run, cancel: cancelSearch } = turnSearch(() => notify.error(t("common.loadFailed")))
   const ask = (text: string) => {
+    const card = at()
     setQ(text)
     setHits(new Map())
-    run(text, props.chats ? searchChats : searchStories, setHits)
+    run(text, props.chats ? searchChats : (query) => searchStories(query, card ?? undefined), setHits)
   }
   const list = createMemo(
     () =>
