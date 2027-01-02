@@ -13,8 +13,72 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# `verify` without verify:ui: that one watches behaviour on a development machine, fonts and all, and runs there alone
 jobs:
-  verify:
+  static-checks:
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    steps:
+      - name: Checkout repository
+        uses: useblacksmith/checkout@v1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint, format, and typecheck
+        run: bun run vp check
+
+      - name: Check unused files and exports
+        run: bun run knip --include files,exports --include-subpath-exports
+
+      - name: Check client i18n words
+        run: bun run --cwd packages/client words
+
+      - name: Lint Markdown emphasis
+        run: bun tools/mdlint/index.ts
+
+  build:
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    steps:
+      - name: Checkout repository
+        uses: useblacksmith/checkout@v1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build client
+        run: bun run --cwd packages/client build
+
+      - name: Build SDK
+        run: bun run --cwd packages/sdk build
+
+  test-ts:
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    steps:
+      - name: Checkout repository
+        uses: useblacksmith/checkout@v1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run TypeScript tests
+        run: bun run test
+
+  test-go-and-sandbox:
     runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout repository
@@ -34,9 +98,35 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # `verify` without verify:ui: that one watches behaviour on a development machine, fonts and all, and runs there alone
-      - name: Run verification
-        run: bun run verify:ci
+      - name: Run Go tests
+        run: bun run --cwd packages/app test:go
 
       - name: Verify compiled sandbox hosts
         run: bun run verify:sandbox
+
+  verify:
+    needs: [static-checks, build, test-ts, test-go-and-sandbox]
+    if: always()
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    steps:
+      - name: Check job results
+        env:
+          STATIC_CHECKS: ${{ needs.static-checks.result }}
+          BUILD: ${{ needs.build.result }}
+          TEST_TS: ${{ needs.test-ts.result }}
+          TEST_GO_AND_SANDBOX: ${{ needs.test-go-and-sandbox.result }}
+        run: |
+          status=0
+          for entry in \
+            "static-checks:${STATIC_CHECKS}" \
+            "build:${BUILD}" \
+            "test-ts:${TEST_TS}" \
+            "test-go-and-sandbox:${TEST_GO_AND_SANDBOX}"; do
+            job="${entry%%:*}"
+            result="${entry#*:}"
+            echo "${job}: ${result}"
+            if [ "${result}" != "success" ]; then
+              status=1
+            fi
+          done
+          exit "${status}"

@@ -37,7 +37,10 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 
 - `vp check` — lint, format, and typecheck.
 - `bun run test <name>` (at the root, or inside `provider`, `runtime`, `server`, `client` or `app`) — targeted test, Vitest on Bun (never bare `bun test` or `vp test`); `vp run verify` for the full suite. A new `test/<name>.test.ts` is found by itself (`<name>.node.test.ts` in the client runs without browser conditions). Use `it.effect` / `it.prop` from `@effect/vitest` for virtual time and properties.
+- `bun run verify:ci` — full CI verification suite (`vp check`, `knip`, client words, client and SDK builds, Vitest tests, Go tests, and `mdlint`, without local-only `verify:ui`).
+- `bun run verify:sandbox` — verify compiled sandbox hosts and shipped page assets (requires Chromium, or `CHROME=<path>`).
 - `vp run verify:ui` (in `packages/client`) — browser UI & Solid diagnostics checks alone (`vp run verify` includes them, CI's `verify:ci` does not; needs Chrome, or `CHROME=<path>`). One fixture: `bun test/ui.ts test/<name>.tsx`.
+- `bun run docs:check` — verify and build the Nimbus docs site (`nimbus-docs check`, typecheck, build, and `check:rendered`).
 - `bun run release` — preview unreleased changes or cut and push a release tag (`--help` for flags).
 
 ## Monorepo
