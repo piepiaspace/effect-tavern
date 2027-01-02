@@ -22,7 +22,7 @@ import { lintNames } from "./lint-names.ts"
 import { semanticLint } from "./semantic-lint.ts"
 import { HOLE } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
-import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
+import { patternProblem, type Rule as PolishRule, scan } from "./polish.ts"
 import {
   compileState,
   fieldMeta,
@@ -1075,20 +1075,20 @@ const rules: Rule[] = [
       "asks for an output format in the text",
       (hits) => INLINE.find((entry) => hits.some((h) => new RegExp(entry.pattern).test(h)))?.hint ?? TAIL,
     ),
-  // Lexicon entries must hold syntactically valid JS regular expressions.
+  // Lexicon entries must hold syntactically valid, linear-time-safe JS regular expressions.
   (card) =>
-    (card.lexicon ?? []).flatMap((entry, i) =>
-      isValidPattern(entry.pattern)
-        ? []
-        : [
-            {
-              rule: "lexicon-pattern",
-              level: "error" as const,
-              path: `lexicon[${i}].pattern`,
-              message: `invalid regular expression: ${entry.pattern}`,
-            },
-          ],
-    ),
+    (card.lexicon ?? []).flatMap((e, i) => {
+      const p = patternProblem(e.pattern)
+      if (!p) return []
+      return [
+        {
+          rule: "lexicon-pattern",
+          level: "error" as const,
+          path: `lexicon[${i}].pattern`,
+          message: `${p.message}: ${e.pattern}`,
+        },
+      ]
+    }),
   // External Storybook topology: start/end anchors, unique ids, valid targets, reachability, no dead ends.
   (card) => (card.storybook ? checkStorybook(card.storybook) : []),
   // Knots active together may not declare opposite values for one pipeline stage where the graph alone forces it, or

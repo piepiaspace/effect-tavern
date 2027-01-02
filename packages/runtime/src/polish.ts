@@ -2,6 +2,9 @@
 // Hits mark exact sentence coordinates. Adjacent hits in a paragraph may merge into one target group.
 import { Schema } from "effect"
 import { attribute } from "./prompt-input.ts"
+import { MAX_PATTERN_LENGTH, patternProblem, type PatternProblem } from "./regex-safety.ts"
+
+export { MAX_PATTERN_LENGTH, patternProblem, type PatternProblem }
 
 export const POLISH_TAGS = ["cliche", "filler", "density", "tone"] as const
 export const PolishTag = Schema.Literals(POLISH_TAGS)
@@ -255,17 +258,19 @@ export const parseProse = (text: string): ParsedProse => {
 /** Sentence spans [start, end) of `text`. */
 export const sentences = (text: string): [number, number][] => parseProse(text).spans
 
-/** Compile a standard JS RegExp pattern with bounded cache; returns `null` for empty or invalid syntax. */
+/** Compile a safe JS RegExp pattern with bounded cache; returns `null` for empty, invalid, overlong, or unsafe patterns. */
 const compileCache = new Map<string, RegExp | null>()
 
 const compile = (pattern: string): RegExp | null => {
   if (!pattern.trim()) return null
   if (compileCache.has(pattern)) return compileCache.get(pattern)!
-  let re: RegExp | null
-  try {
-    re = new RegExp(pattern, "g")
-  } catch {
-    re = null
+  let re: RegExp | null = null
+  if (!patternProblem(pattern)) {
+    try {
+      re = new RegExp(pattern, "g")
+    } catch {
+      re = null
+    }
   }
   if (compileCache.size >= CACHE_LIMIT) {
     const oldest = compileCache.keys().next().value
@@ -275,7 +280,7 @@ const compile = (pattern: string): RegExp | null => {
   return re
 }
 
-/** Whether `pattern` is a non-empty, syntactically valid JS RegExp. */
+/** Whether `pattern` is a non-empty, syntactically valid, linear-time-safe JS RegExp within length bounds. */
 export const isValidPattern = (pattern: string): boolean => compile(pattern) !== null
 
 const forEachNarrationSegment = (

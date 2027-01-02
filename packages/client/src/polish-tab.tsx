@@ -2,7 +2,6 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import {
   defaultTag,
-  isValidPattern,
   POLISH_TAGS,
   scanPreview,
   type Entry,
@@ -23,7 +22,7 @@ import { type Key, t, words } from "./i18n.ts"
 import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
-import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
+import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax, patternError } from "./lexicon.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
@@ -197,8 +196,9 @@ export const PolishTab = (props: {
         patternInput?.focus()
         return false
       }
-      if (!isValidPattern(pattern)) {
-        setFormError(words(() => t("polish.invalidPattern")))
+      const err = patternError(pattern)
+      if (err) {
+        setFormError(err)
         patternInput?.focus()
         return false
       }

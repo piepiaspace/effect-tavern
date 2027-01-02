@@ -19,8 +19,10 @@ import {
   FLOOR,
   guideOf,
   isValidPattern,
+  MAX_PATTERN_LENGTH,
   marked,
   mergeTargets,
+  patternProblem,
   PolishConfig,
   scan,
   scanEcho,
@@ -29,6 +31,7 @@ import {
   sentences,
   splice,
 } from "../src/polish.ts"
+import { createStarterPack } from "../src/starter-pack.ts"
 import {
   polishGateFilter,
   polishGateQuestions,
@@ -682,4 +685,58 @@ test("planPolish and polishOp thread minLength across lexicon, capped, echo, jud
   assert.equal(rewritten.callsMade, 1)
   assert.equal(rewritten.changed, true)
   assert.equal(rewritten.rawProse, shortProse)
+})
+
+test("rejects unsafe/ReDoS lexicon regexes while preserving starter-pack rules and non-stalling scan/scanPreview", () => {
+  // All starter-pack lexicon patterns must remain valid and safe
+  const starter = createStarterPack()
+  assert.ok((starter.lexicon?.length ?? 0) > 0)
+  for (const entry of starter.lexicon ?? []) {
+    assert.equal(patternProblem(entry.pattern), undefined, `starter pattern rejected: ${entry.id} (${entry.pattern})`)
+    assert.equal(isValidPattern(entry.pattern), true, `starter pattern invalid: ${entry.id}`)
+  }
+
+  // Known ReDoS / unsafe patterns must be rejected
+  const unsafePatterns = [
+    "(a+)+$",
+    "(a*)*$",
+    "([a-z]+)+$",
+    "(a|aa)+$",
+    "(a|a)+$",
+    "(a?)+$",
+    "(a{1,5}){2,}$",
+    "a+a+$",
+    ".*.*$",
+    "(?=a)a",
+    "(?!a)b",
+    "(?<=a)b",
+    "(?<!a)b",
+    "(a)\\1",
+    "(?<g>a)\\k<g>",
+    "a{1,200}",
+    "a?".repeat(20) + "a".repeat(20),
+    "(a|a)".repeat(16),
+  ]
+  for (const pattern of unsafePatterns) {
+    assert.equal(isValidPattern(pattern), false, `unsafe pattern accepted: ${pattern}`)
+    const problem = patternProblem(pattern)
+    assert.equal(problem?.kind, "unsafe", `expected unsafe kind for ${pattern}, got ${problem?.kind}`)
+  }
+
+  // Overlong pattern rejected
+  const tooLong = "a".repeat(MAX_PATTERN_LENGTH + 1)
+  assert.equal(isValidPattern(tooLong), false)
+  assert.equal(patternProblem(tooLong)?.kind, "too-long")
+
+  // Max-length literal still accepted
+  assert.equal(isValidPattern("a".repeat(MAX_PATTERN_LENGTH)), true)
+
+  // Execution path must skip unsafe rules without stalling even if loaded directly
+  const evilInput = "a".repeat(29) + "!"
+  const t0 = performance.now()
+  assert.deepEqual(scan(evilInput, [{ pattern: "(a+)+$" }], 0), [])
+  const preview = scanPreview(evilInput, { pattern: "(a+)+$" })
+  const elapsed = performance.now() - t0
+  assert.deepEqual(preview, [{ text: evilInput, hit: false }])
+  assert.ok(elapsed < 100, `scan/scanPreview stalled for ${elapsed}ms on unsafe pattern`)
 })

@@ -1639,6 +1639,7 @@ const en: Dict = {
     deleted: "Removed",
     patternRequired: "Enter a pattern",
     invalidPattern: "Invalid regular expression",
+    unsafePattern: "Regular expression is too complex or unsafe",
     testMatch: "Test match",
     testSample: "Sample text",
     duplicatePattern: "This pattern already exists",

@@ -9,6 +9,7 @@ import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { author } from "./author.ts"
 import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
+import { patternProblem } from "@effect-tavern/runtime/src/polish.ts"
 import { personaLabel, personaName } from "@effect-tavern/runtime/src/card.ts"
 import { USER_NAME } from "@effect-tavern/runtime/src/names.ts"
 import {
@@ -420,6 +421,10 @@ export const library = ({
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
+        for (const [index, item] of (r.lexicon ?? []).entries()) {
+          const problem = patternProblem(item.pattern)
+          if (problem) throw new InvalidRequest({ message: `lexicon[${index}]: ${problem.message}` })
+        }
         return data.packs.putAndList(r, mark, rev)
       },
       /** A settings copy with its own checkpoint. */

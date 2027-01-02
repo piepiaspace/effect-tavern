@@ -8,7 +8,7 @@ import { entryProblem, entryTexts, Layer, nameProblem, packIdCollections, palett
 import { schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { assetIdIssues, checkContextPolicies } from "./lore.ts"
 import { isManagedName, unfilled } from "./names.ts"
-import { isValidPattern } from "./polish.ts"
+import { patternProblem } from "./polish.ts"
 import { tokens } from "./tokens.ts"
 
 export const RESERVED_PACK_IDS = new Set(["card", "local", "story", "base", "harness"])
@@ -122,12 +122,13 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     }
   }
   for (const [index, item] of (pack.lexicon ?? []).entries()) {
-    if (!isValidPattern(item.pattern)) {
+    const problem = patternProblem(item.pattern)
+    if (problem) {
       diagnostics.push({
         rule: "lexicon-pattern",
         level: "error",
         path: `lexicon[${index}].pattern`,
-        message: `lexicon[${index}]: invalid regular expression`,
+        message: `lexicon[${index}]: ${problem.message}`,
       })
     }
   }

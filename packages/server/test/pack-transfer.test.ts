@@ -192,6 +192,64 @@ test("a pack exports and imports with its assets", async () => {
     })
     assert.deepEqual(data.packs.get(PackId.make("p-src"))?.polish, { echo: true, judges: [j1] })
     assert.equal(data.packs.get(PackId.make("p-dst"))?.polish?.judges?.length, 3)
+
+    // Unsafe ReDoS lexicon patterns are rejected at POST /pack-transfers, PUT /packs/:id, and POST /cards
+    const redosImport = await wire(
+      new Request("http://localhost/pack-transfers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "import",
+          target: null,
+          name: "redos-pack",
+          file: { lexicon: [{ id: "redos-rule", pattern: "(a+)+$", enabled: true }] },
+        }),
+      }),
+    )
+    assert.equal(redosImport.status, 400)
+    const redosImportErr = await redosImport.json()
+    assert.deepEqual(
+      [redosImportErr.code, redosImportErr.reason, redosImportErr.section, redosImportErr.index],
+      ["pack-transfer", "invalid-item", "lexicon", 0],
+    )
+    assert.match(redosImportErr.message, /unsafe regular expression/i)
+
+    const redosPut = await wire(
+      new Request("http://localhost/packs/a", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "A",
+          lexicon: [{ id: "redos-rule", pattern: "(a+)+$", enabled: true }],
+        }),
+      }),
+    )
+    assert.equal(redosPut.status, 400)
+    const redosPutErr = await redosPut.json()
+    assert.match(redosPutErr.message, /unsafe regular expression/i)
+
+    const redosCardYaml = [
+      "id: redos-card",
+      "title: ReDoS Card",
+      "fiction: []",
+      "greetings: []",
+      "lore: []",
+      "guard: []",
+      "lexicon:",
+      "  - id: redos-rule",
+      '    pattern: "(a+)+$"',
+    ].join("\n")
+    const redosCard = await wire(
+      new Request("http://localhost/cards", {
+        method: "POST",
+        headers: { "content-type": "application/yaml" },
+        body: redosCardYaml,
+      }),
+    )
+    assert.equal(redosCard.status, 400)
+    const redosCardErr = await redosCard.json()
+    assert.equal(redosCardErr.code, "card-invalid")
+    assert.match(redosCardErr.message, /unsafe regular expression/i)
   } finally {
     data.close()
   }

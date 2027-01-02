@@ -124,6 +124,17 @@ test("checkPackValue reports valid pack, unfilled holes, and rejects invalid str
     },
   })
   assert.ok(dupJudge.diagnostics.some((d) => d.rule === "asset-id" && d.path === "polish.judges[1].id"))
+
+  const unsafeLex = checkPackValue({
+    id: "x",
+    name: "X",
+    lexicon: [{ id: "redos", pattern: "(a+)+$" }],
+  })
+  const lexDiag = unsafeLex.diagnostics.find((d) => d.rule === "lexicon-pattern")
+  assert.ok(lexDiag)
+  assert.equal(lexDiag.level, "error")
+  assert.equal(lexDiag.path, "lexicon[0].pattern")
+  assert.match(lexDiag.message, /unsafe regular expression/i)
 })
 
 test("checkPack parses YAML, flow-style YAML, JSON packs and preserves raw ID uniqueness", () => {

@@ -1635,6 +1635,7 @@ const zh = {
     deleted: "已删去",
     patternRequired: "请填写匹配式",
     invalidPattern: "正则表达式语法有误",
+    unsafePattern: "正则表达式过于复杂或存在回溯风险",
     testMatch: "测试匹配",
     testSample: "测试文本",
     duplicatePattern: "已有相同的匹配式",

@@ -9,7 +9,7 @@ import {
   type PackItems,
   type RenamedItem,
 } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { isValidPattern } from "@effect-tavern/runtime/src/polish.ts"
+import { patternProblem } from "@effect-tavern/runtime/src/polish.ts"
 import type { Data } from "./data.ts"
 import { MissingPack } from "./sqlite-pack-edits.ts"
 
@@ -93,10 +93,11 @@ function applyTransfer(data: Data, raw: unknown) {
           })
       }
       for (const [index, item] of (imported.lexicon ?? []).entries()) {
-        if (!isValidPattern(item.pattern))
+        const problem = patternProblem(item.pattern)
+        if (problem)
           throw new PackTransferError({
             reason: "invalid-item",
-            message: `lexicon[${index}]: invalid regular expression`,
+            message: `lexicon[${index}]: ${problem.message}`,
             section: "lexicon",
             index,
           })

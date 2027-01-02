@@ -1,4 +1,14 @@
-import type { Entry, PolishConfig, PolishJudge } from "@effect-tavern/runtime/src/polish.ts"
+import { patternProblem, type Entry, type PolishConfig, type PolishJudge } from "@effect-tavern/runtime/src/polish.ts"
+import { t, type Words, words } from "./i18n.ts"
+
+/** Validate a lexicon pattern and return a reactive localized error, or `undefined` when valid and safe. */
+export const patternError = (pattern: string): Words | undefined => {
+  const problem = patternProblem(pattern)
+  if (!problem) return undefined
+  return problem.kind === "unsafe" || problem.kind === "too-long"
+    ? words(() => t("polish.unsafePattern"))
+    : words(() => t("polish.invalidPattern"))
+}
 
 /** Parse a per-1k-chars frequency cap input: blank or <= 0 means zero-tolerance (omitted). */
 export const parseMax = (raw: string): number | undefined => {
