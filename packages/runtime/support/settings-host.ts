@@ -5,6 +5,7 @@
 // receipts, a draft made outside any conversation is one of the newest few kept. `manual` is the player's own hand on a
 // setting (the settings page), which leaves no receipt.
 import { Effect, type Schema } from "effect"
+import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { BUILTIN_AGENTS, deltaProblems, resolveAgents, type AgentDeltas } from "../src/agents/index.ts"
 import type { ObjectId } from "../src/ids.ts"
@@ -36,6 +37,8 @@ export interface SettingsSeed {
   /** The MCP servers a role may be granted, each with the tools it lists. */
   readonly externalTools?: Readonly<Record<string, readonly string[]>>
   readonly testProvider?: WritePorts["testProvider"]
+  /** The model directory `config.read` reads claims from. */
+  readonly names?: Names
 }
 
 export const settingsHost = (seed: SettingsSeed = {}) => {
@@ -160,6 +163,8 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
   }
   return {
     ports,
+    /** The seeded directory, as a host lends it beside its writes (`OpPorts.modelNames`). */
+    modelNames: () => seed.names ?? {},
     /** The player's own hand on a setting, as the settings page writes it: no receipt. */
     manual: (t: TargetRef, value: Json) => put(t, value),
     /** A target's value as stored (a provider whole, its key reference with it). */

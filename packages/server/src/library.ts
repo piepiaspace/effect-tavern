@@ -41,7 +41,7 @@ import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { depots, type LocalDepotProvider } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
-import { cachedNames, pull } from "./names.ts"
+import { cachedNames, clientNames, pull } from "./names.ts"
 import { readHttpsBytes } from "./remote.ts"
 import { bytesSource } from "./read-source-https.ts"
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
@@ -270,6 +270,7 @@ export const library = ({
     })
   const bodies = (id: StoryId) => data.evidence(id).readNoteBodies
   const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session, bodies })
+  const currentNames = cachedNames(data)
   const ports = catalogPorts(
     cards,
     resolveRows,
@@ -278,8 +279,8 @@ export const library = ({
     conn.roles.check,
     conn.providers.test,
     data.conversations,
+    () => currentNames().names,
   )
-  const currentNames = cachedNames(data)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
   const shared = { data, conn, ports, sandbox, logbook }
@@ -440,10 +441,10 @@ export const library = ({
     setBudget: conn.setBudget,
     budget: conn.budget,
     decision: conn.decision,
-    /** The model-name table in force (names.ts), cached per configVersion. */
-    names: currentNames,
+    /** The model-name table in force (names.ts), as the browser is handed it. */
+    names: () => clientNames(currentNames()),
     /** The same, brought up to models.dev's first; throws when it cannot be read. */
-    pullNames: () => pull(data),
+    pullNames: async () => clientNames(await pull(data, cardFetch)),
     /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
     depots: depots({ data, shelf: cards, fetch, local: localDepot }),
