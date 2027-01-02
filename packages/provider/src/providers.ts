@@ -1,6 +1,7 @@
 import { type ConnectionCode, ConnectionError } from "./connection-errors.ts"
 export { ConnectionCode, ConnectionError, NoModel } from "./connection-errors.ts"
 import { ChatSamplingDefaults } from "./sampling.ts"
+import { EffortLevel } from "./effort.ts"
 import { ModelId, ProviderId, SecretId } from "./ids.ts"
 // The player's model providers, two levels (Cherry Studio's shape, issue #33): a provider is one service with one key
 // and an endpoint per format it speaks, and the models picked from it, each with its own overrides. A pick (provider,
@@ -18,7 +19,7 @@ const Endpoint = Schema.Struct({ url: Schema.String, exactPrefix: Schema.optiona
 export const ModelEntry = Schema.Struct({
   id: ModelId,
   format: Schema.optionalKey(Format), // over the provider's defaultFormat
-  effort: Schema.optionalKey(Schema.Literals(["off", "low", "medium", "high", "max"])),
+  effort: Schema.optionalKey(EffortLevel),
   maxOutputTokens: Schema.optionalKey(Schema.Number),
   chatSampling: Schema.optionalKey(ChatSamplingDefaults),
   capabilities: Schema.optionalKey(

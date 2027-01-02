@@ -5,6 +5,8 @@
 // the explicit target and revision it read (gated by its outside-access scope); Code Mode only reads and proposes, the
 // write left to a direct call. The mechanism is writes.ts.
 import { Effect, Schema } from "effect"
+import { BUILTIN_AGENTS } from "../agents/builtin.ts"
+import { languageWorks } from "../agents/delta.ts"
 import { CapabilityError } from "../capabilities/env.ts"
 import { ObjectId } from "../ids.ts"
 import { defineOp } from "./op.ts"
@@ -18,6 +20,7 @@ import {
   TargetRef,
 } from "./receipt.ts"
 import { diffTarget } from "./merge.ts"
+import { providerModelFacts, type ProviderFace } from "./provider-face.ts"
 import { applyWrite, plan, PlannedWrite, receiptViews, undoReceipt, writePorts } from "./writes.ts"
 import { maskText, untrustedForModel } from "./untrusted.ts"
 
@@ -61,11 +64,26 @@ const nameIn = (value: Schema.Json): { name?: string } => {
   return typeof name === "string" ? { name } : {}
 }
 
+/** What each language-model work of a role declares: how it ends, what it asks of its model, whether it takes a hat. */
+const agentFacts = (id: string): Target["facts"] => {
+  const role = BUILTIN_AGENTS.find((a) => a.id === id)
+  return (
+    role && {
+      works: Object.fromEntries(
+        languageWorks(role).map((work) => {
+          const { completion, demands, prompt } = role.works[work]
+          return [work, { completion: completion.kind, ...demands, hat: prompt.parts.some((p) => p.kind === "hat") }]
+        }),
+      ),
+    }
+  )
+}
+
 export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts (read-only endpoints, default/model formats, header names, proxy mode). An agent holds each work's own settings under /works/<work> (model, effort, hat, userAdditions); a work without a model has none to run on. Connection settings cannot be written; keys, header values and proxy addresses stay private.",
+    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and read-only facts. Provider facts: endpoints, header names, proxy mode, and models with the wire format and capabilities in force plus, where models.dev knows the name, what it claims (limits, reasoning options, USD per million tokens); a relay may map the name to another model or charge otherwise. Agent facts: works with completion shape, needs, prefers, cost tier and whether a hat fits. An agent holds each work's own settings under /works/<work> (model, effort, hat, userAdditions); a work without a model has none to run on. A work's effort (off | low | medium | high | max) overrides the model's default, so lower it first when a reasoning request is slow or times out; economy works default to the least reasoning that is safe. Connection settings cannot be written; keys, header values and proxy addresses stay private.",
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
@@ -76,17 +94,35 @@ export const configReadOp = /* @__PURE__ */ defineOp({
       const listed = (yield* Effect.forEach(LISTED, (kind) =>
         Effect.map(ports.targets.list(kind), (all) => all.map((t) => ({ kind, ...t }))),
       )).flat()
-      const whole = ({ kind, id, value, facts }: (typeof listed)[number]): Target => ({
-        kind,
-        id,
-        ...nameIn(value),
-        revision: snapshot(value),
-        value,
-        ...(facts && { facts }),
-      })
+      // read for the answer alone: no revision, write or receipt ever holds them
+      const factsOf = ({ kind, id, value, facts }: (typeof listed)[number]): Target["facts"] =>
+        kind === "provider"
+          ? {
+              ...facts,
+              models: providerModelFacts(value as typeof ProviderFace.Encoded, ctx.ports.modelNames?.() ?? {}),
+            }
+          : kind === "agent"
+            ? agentFacts(id)
+            : facts
+      const whole = (t: (typeof listed)[number]): Target => {
+        const facts = factsOf(t)
+        return {
+          kind: t.kind,
+          id: t.id,
+          ...nameIn(t.value),
+          revision: snapshot(t.value),
+          value: t.value,
+          ...(facts && { facts }),
+        }
+      }
       if (ids === undefined)
         return {
-          targets: listed.map((t) => ({ kind: t.kind, id: t.id, ...nameIn(t.value), revision: snapshot(t.value) })),
+          targets: listed.map((t): Target => ({
+            kind: t.kind,
+            id: t.id,
+            ...nameIn(t.value),
+            revision: snapshot(t.value),
+          })),
         }
       const unknown = ids.filter((id) => !listed.some((t) => t.id === id))
       if (unknown.length)

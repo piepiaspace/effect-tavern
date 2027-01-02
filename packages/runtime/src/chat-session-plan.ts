@@ -1,6 +1,7 @@
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { applyZoneBounds, uncompileCache } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { resolveEffort } from "@effect-tavern/provider/src/effort.ts"
 import {
   chatSamplingDefaults,
   checkProtocolCompatibility,
@@ -75,7 +76,7 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   const defaults =
     activeSettings.mode === "agent"
       ? undefined
-      : chatSamplingDefaults(model.format, activeSettings.effort ?? model.effort, model.chatSampling)
+      : chatSamplingDefaults(model.format, resolveEffort(model, activeSettings.effort), model.chatSampling)
   const settings = {
     ...activeSettings,
     ...(invocation?.effort && { effort: invocation.effort }),

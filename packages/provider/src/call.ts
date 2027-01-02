@@ -38,7 +38,7 @@ export type Message = ModelMessage
 export type Part = TextStreamPart<Record<string, never>>
 
 export * from "./deliver.ts"
-import { effortOptions, geminiThreshold, type Effort } from "./effort.ts"
+import { effortOptions, geminiThreshold, resolveEffort, type Effort } from "./effort.ts"
 export { effortOptions, geminiThreshold, type Effort } from "./effort.ts"
 export type DeliverMode = "text" | "tool"
 export interface CallOptions extends SendOptions {
@@ -178,12 +178,17 @@ const modelIdOf = (model: LanguageModel): string | undefined => {
   return id || undefined
 }
 
-/** A call's options over its model's own: its output cap and its effort, unless the call names its own. */
-export const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
-  ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
-  ...(m.effort !== undefined && { effort: m.effort }),
-  ...o,
-})
+/** A call's options over its model's own: its output cap and its effort, unless the call names its own. One
+ *  passed as `undefined` is not named. */
+export const effectiveOptions = (m: Model, { effort: named, maxOutputTokens: cap, ...o }: CallOptions): CallOptions => {
+  const effort = resolveEffort(m, named)
+  const maxOutputTokens = cap ?? m.maxOutputTokens
+  return {
+    ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+    ...(effort !== undefined && { effort }),
+    ...o,
+  }
+}
 
 /** A structured answer's one tool, asked for by name unless the model is asked to think: with thinking on, DeepSeek and
  *  Claude's manual mode answer 400 to a forced call. The tool stands alone, and an answer written as prose is read too. */
