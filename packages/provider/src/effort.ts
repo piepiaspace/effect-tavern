@@ -1,15 +1,30 @@
+// How hard a model is asked to think: the five levels, which one a call runs at, and what each is on a format's wire.
+// Browser-safe: no ai-sdk here.
+import { Schema } from "effect"
 import type { Format } from "./url.ts"
 
-export type Effort = "off" | "low" | "medium" | "high" | "max"
+/** Every level, lowest first. */
+export const EFFORTS = ["off", "low", "medium", "high", "max"] as const
+export type Effort = (typeof EFFORTS)[number]
+export const EffortLevel = Schema.Literals(EFFORTS)
+
+interface EffortModel {
+  readonly format: Format
+  readonly effort?: Effort | undefined
+}
 
 /** Lowest safe reasoning effort for a short utility call: disables thinking on native Anthropic and Gemini endpoints
- *  (Gemini 3 snaps to `"low"` without thoughts in `call.ts`); on OpenAI-compatible endpoints, steps an explicit effort
+ *  (Gemini 3 snaps to `"low"` without thoughts, `effortOptions`); on OpenAI-compatible endpoints, steps an explicit effort
  *  down to `"low"` and otherwise omits the field so relays that reject `reasoning_effort` do not fail with 400. */
-export const minEffort = (m: { format: Format; effort?: Effort }): Effort | undefined => {
+export const minEffort = (m: EffortModel): Effort | undefined => {
   if (m.format === "anthropic" || m.format === "gemini") return "off"
   if (m.effort && m.effort !== "off") return "low"
   return undefined
 }
+
+/** The effort a call runs at: the one it names, else the model's own, or with `minimum` the lowest safe one. */
+export const resolveEffort = (model: EffortModel, explicit?: Effort, minimum = false): Effort | undefined =>
+  explicit ?? (minimum ? minEffort(model) : model.effort)
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
 const GEMINI_1_RE = /(^|[/.])gemini-1(?:[.-]|$)/i
@@ -53,7 +68,7 @@ export const effortOptions = (
         anthropic:
           effort === "off"
             ? { thinking: { type: "disabled" } }
-            : { thinking: { type: "adaptive", display: "summarized" }, effort: effort === "max" ? "max" : effort },
+            : { thinking: { type: "adaptive", display: "summarized" }, effort },
       }
     case "gemini":
       return {
