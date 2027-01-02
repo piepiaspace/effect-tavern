@@ -18,8 +18,11 @@ import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { bunRunCodeModeEffect } from "@effect-tavern/runtime/support/sandbox.ts"
+import { Database } from "bun:sqlite"
 import { Effect } from "effect"
 import { openSqlite } from "../src/sqlite.ts"
+import { workspaceFtsSearchSql, workspaceShortSearchSql } from "../src/sqlite-chat-search.ts"
+import { upgrade } from "../src/sqlite-schema.ts"
 
 const chatTurn = (
   id: number,
@@ -410,4 +413,39 @@ describe("SQLite conversation.search and conversation.read", () => {
       }
     }),
   )
+
+  it("EXPLAIN QUERY PLAN avoids recursive CTEs and temp B-tree sorts on workspace search", () => {
+    const db = new Database(":memory:")
+    try {
+      upgrade(db, 0)
+      const explain = (sql: string, ...params: (string | number)[]) =>
+        (db.query(`explain query plan ${sql}`).all(...params) as { detail: string }[]).map((r) => r.detail)
+
+      for (const [exclude, params] of [
+        [false, [JSON.stringify(["lantern"]), 9, '"lantern"']],
+        [true, [JSON.stringify(["lantern"]), 9, '"lantern"', 1]],
+      ] as const) {
+        const plan = explain(workspaceFtsSearchSql(exclude), ...params)
+        expect(plan.some((d) => /node_fts/i.test(d))).toBe(true)
+        expect(plan.some((d) => /SEARCH nt USING INTEGER PRIMARY KEY/i.test(d))).toBe(true)
+        expect(plan.some((d) => /MATERIALIZE line|RECURSIVE/i.test(d))).toBe(false)
+      }
+
+      for (const [exclude, params] of [
+        [false, [JSON.stringify(["灯"]), 9]],
+        [true, [JSON.stringify(["灯"]), 9, 1]],
+      ] as const) {
+        const plan = explain(workspaceShortSearchSql(exclude), ...params)
+        const pageEnd = plan.indexOf("SCAN p")
+        expect(pageEnd).toBeGreaterThan(0)
+        const pagePlan = plan.slice(0, pageEnd)
+        expect(pagePlan.some((d) => /USING INDEX story_kind_updated/i.test(d))).toBe(true)
+        expect(pagePlan.some((d) => /USING INDEX node_text_active/i.test(d))).toBe(true)
+        expect(pagePlan.some((d) => /USE TEMP B-TREE FOR ORDER BY/i.test(d))).toBe(false)
+        expect(pagePlan.some((d) => /MATERIALIZE line|RECURSIVE/i.test(d))).toBe(false)
+      }
+    } finally {
+      db.close()
+    }
+  })
 })

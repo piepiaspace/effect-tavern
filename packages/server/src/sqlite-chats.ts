@@ -117,10 +117,11 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
           run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, json),
           ...nodeMediaSteps(NEW_CHAT, node.id, [], mediaNamed("chat", node)),
           run(
-            `insert into node_text (story, node, text, note, prose, told, is_turn) values (${newest}, 0, ?, ?, ?, '', ?)`,
+            `insert into node_text (story, node, text, note, prose, told, is_turn, active_depth, active_turn) values (${newest}, 0, ?, ?, ?, '', ?, 0, ?)`,
             text.text,
             text.note,
             text.prose,
+            text.isTurn,
             text.isTurn,
           ),
           ...refSteps("chat", NEW_CHAT, [node], bodies),

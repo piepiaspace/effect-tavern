@@ -51,23 +51,54 @@ export const extractNodeText = (node: unknown): NodeText => {
   }
 }
 
-export const nodeTextStep = (story: StoryId, nodeId: number, { text, note, prose, told, isTurn }: NodeText): Step =>
-  run(
-    `insert into node_text (story, node, text, note, prose, told, is_turn) values (?, ?, ?, ?, ?, ?, ?)
-     on conflict (story, node) do update set
-       text = excluded.text,
-       note = excluded.note,
-       prose = excluded.prose,
-       told = excluded.told,
-       is_turn = excluded.is_turn`,
-    story,
-    nodeId,
-    text,
-    note,
-    prose,
-    told,
-    isTurn,
-  )
+export interface ActiveMeta {
+  readonly depth: number | null
+  readonly turn: number | null
+}
+
+export const nodeTextStep = (
+  story: StoryId,
+  nodeId: number,
+  { text, note, prose, told, isTurn }: NodeText,
+  active?: ActiveMeta,
+): Step =>
+  active
+    ? run(
+        `insert into node_text (story, node, text, note, prose, told, is_turn, active_depth, active_turn) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict (story, node) do update set
+           text = excluded.text,
+           note = excluded.note,
+           prose = excluded.prose,
+           told = excluded.told,
+           is_turn = excluded.is_turn,
+           active_depth = excluded.active_depth,
+           active_turn = excluded.active_turn`,
+        story,
+        nodeId,
+        text,
+        note,
+        prose,
+        told,
+        isTurn,
+        active.depth,
+        active.turn,
+      )
+    : run(
+        `insert into node_text (story, node, text, note, prose, told, is_turn) values (?, ?, ?, ?, ?, ?, ?)
+         on conflict (story, node) do update set
+           text = excluded.text,
+           note = excluded.note,
+           prose = excluded.prose,
+           told = excluded.told,
+           is_turn = excluded.is_turn`,
+        story,
+        nodeId,
+        text,
+        note,
+        prose,
+        told,
+        isTurn,
+      )
 
 /** Extracted plain-text projection + external-content FTS5 trigram index over story lines. */
 export const SEARCH_TABLES_SQL = `
@@ -80,9 +111,12 @@ create table if not exists node_text (
   prose text not null default '',
   is_turn integer not null default 0,
   told text not null default '',
+  active_depth integer,
+  active_turn integer,
   unique (story, node),
   foreign key (story, node) references node (story, id) on delete cascade
 );
+create index if not exists node_text_active on node_text (story, active_depth desc, node) where active_depth is not null;
 create virtual table if not exists node_fts using fts5(
   text, note, prose, told,
   content='node_text',

@@ -29,7 +29,7 @@ const holdsAll = (field: string, termsParam: string) =>
 const holdsAny = (field: string, termsParam: string) =>
   `exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) > 0)`
 
-const snippetProjection = (termsParam: string, orderBy: string) => `roles as (
+const snippetProjection = (termsParam: string, orderBy?: string) => `roles as (
   select p.*, case
     when ${holdsAll("p.user_text", termsParam)} then 'user'
     when ${holdsAll("p.prose", termsParam)} then 'assistant'
@@ -56,8 +56,7 @@ select story, title, id, turn, role,
   (case when at > 41 then '…' else '' end) ||
   substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
   (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
-from located
-order by ${orderBy}`
+from located${orderBy ? `\norder by ${orderBy}` : ""}`
 
 const branchSearchSql = (fts: boolean) => `with recursive
 seed as (
@@ -110,17 +109,20 @@ ${
 ),
 ${snippetProjection("?3", "step asc")}`
 
-const workspaceFtsSearchSql = (exclude: boolean) => `with recursive
-fts_hits as materialized (
+export const workspaceFtsSearchSql = (exclude: boolean) => `with
+hits as materialized (
   select
-    nt.story,
+    nt.id as row_id,
+    s.id as story,
+    s.updated,
     nt.node as id,
-    ${USER_TEXT("nt")} as user_text,
-    coalesce(nt.prose, '') as prose
+    nt.active_depth as step,
+    nt.active_turn as turn
   from node_fts
   join node_text nt on nt.id = node_fts.rowid
   join story s on s.id = nt.story
   where node_fts match ?3
+    and nt.active_depth is not null
     and s.kind = 'chat'
     and s.head is not null${exclude ? "\n    and s.id != ?4" : ""}
     and not exists (
@@ -128,58 +130,49 @@ fts_hits as materialized (
       where instr(lower(${USER_TEXT("nt")}), t.value) = 0
         and instr(lower(coalesce(nt.prose, '')), t.value) = 0
     )
-),
-candidate_stories as (
-  select distinct story from fts_hits
-),
-line(story, title, updated, id, parent, step, turn, is_turn) as (
-  select s.id, s.title, s.updated, n.id, n.parent, 0, s.turns, coalesce(nt.is_turn, 0)
-  from candidate_stories cs
-  join story s on s.id = cs.story
-  join node n on n.story = s.id and n.id = s.head
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-  union all
-  select l.story, l.title, l.updated, n.id, n.parent, l.step + 1, l.turn - l.is_turn, coalesce(nt.is_turn, 0)
-  from line l
-  join node n on n.story = l.story and n.id = l.parent
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-),
-page as materialized (
-  select l.story, l.title, l.updated, h.id, l.step, l.turn, h.user_text, h.prose
-  from fts_hits h
-  join line l on l.story = h.story and l.id = h.id
-  order by l.updated desc, l.story desc, l.step asc
+  order by s.updated desc, s.id desc, nt.active_depth desc
   limit ?2
 ),
-${snippetProjection("?1", "updated desc, story desc, step asc")}`
+page as materialized (
+  select
+    h.story,
+    s.title,
+    h.updated,
+    h.id,
+    h.step,
+    h.turn,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose
+  from hits h
+  cross join node_text nt on nt.id = h.row_id
+  cross join story s on s.id = h.story
+),
+${snippetProjection("?1")}`
 
-const workspaceShortSearchSql = (exclude: boolean) => `with recursive
-line(story, title, updated, id, parent, step, turn, is_turn, user_text, prose) as (
-  select s.id, s.title, s.updated, n.id, n.parent, 0, s.turns, coalesce(nt.is_turn, 0),
-    ${USER_TEXT("nt")}, coalesce(nt.prose, '')
-  from story s
-  join node n on n.story = s.id and n.id = s.head
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-  where s.kind = 'chat' and s.head is not null${exclude ? " and s.id != ?3" : ""}
-  union all
-  select l.story, l.title, l.updated, n.id, n.parent, l.step + 1, l.turn - l.is_turn, coalesce(nt.is_turn, 0),
-    ${USER_TEXT("nt")}, coalesce(nt.prose, '')
-  from line l
-  join node n on n.story = l.story and n.id = l.parent
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-),
+export const workspaceShortSearchSql = (exclude: boolean) => `with
 page as materialized (
-  select l.story, l.title, l.updated, l.id, l.step, l.turn, l.user_text, l.prose
-  from line l
-  where not exists (
-    select 1 from json_each(?1) t
-    where instr(lower(l.user_text), t.value) = 0
-      and instr(lower(l.prose), t.value) = 0
-  )
-  order by l.updated desc, l.story desc, l.step asc
+  select
+    s.id as story,
+    s.title,
+    s.updated,
+    nt.node as id,
+    nt.active_depth as step,
+    nt.active_turn as turn,
+    ${USER_TEXT("nt")} as user_text,
+    coalesce(nt.prose, '') as prose
+  from story s
+  cross join node_text nt on nt.story = s.id and nt.active_depth is not null
+  where s.kind = 'chat'
+    and s.head is not null${exclude ? "\n    and s.id != ?3" : ""}
+    and not exists (
+      select 1 from json_each(?1) t
+      where instr(lower(${USER_TEXT("nt")}), t.value) = 0
+        and instr(lower(coalesce(nt.prose, '')), t.value) = 0
+    )
+  order by s.updated desc, s.id desc, nt.active_depth desc
   limit ?2
 ),
-${snippetProjection("?1", "updated desc, story desc, step asc")}`
+${snippetProjection("?1")}`
 
 const READ_WINDOW_SQL = `with recursive
 seed as (

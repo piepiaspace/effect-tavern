@@ -283,6 +283,46 @@ const steps: readonly UpgradeStep[] = [
   // v53 -> v54: a passage's boundary is a `chapter` or a `reset`, on every node and card revision; what a player said
   // while a free chat's turn ran is found by search
   { run: migratePassageBoundary },
+  // v54 -> v55: materialize active-branch depth (0 at root, increasing toward head, NULL off-branch) and turn numbers
+  // on node_text with a partial covering index so workspace chat search avoids recursive CTE ancestor walks.
+  {
+    run: (db) => {
+      const cols = new Set(
+        (db.query("select name from pragma_table_info('node_text')").all() as { name: string }[]).map((r) => r.name),
+      )
+      const ddl: string[] = []
+      if (!cols.has("active_depth")) ddl.push("alter table node_text add column active_depth integer")
+      if (!cols.has("active_turn")) ddl.push("alter table node_text add column active_turn integer")
+      db.exec(`
+      ${ddl.length ? `${ddl.join(";\n")};` : ""}
+      update node_text set active_depth = null, active_turn = null
+        where active_depth is not null or active_turn is not null;
+      with recursive
+      line(story, id, parent, step, is_turn) as (
+        select s.id, n.id, n.parent, 0, coalesce(nt.is_turn, 0)
+        from story s
+        join node n on n.story = s.id and n.id = s.head
+        left join node_text nt on nt.story = n.story and nt.node = n.id
+        where s.head is not null
+        union all
+        select l.story, n.id, n.parent, l.step + 1, coalesce(nt.is_turn, 0)
+        from line l
+        join node n on n.story = l.story and n.id = l.parent
+        left join node_text nt on nt.story = n.story and nt.node = n.id
+      ),
+      depths as (
+        select story, id,
+          max(step) over (partition by story) - step as active_depth,
+          sum(is_turn) over (partition by story order by step desc rows between unbounded preceding and current row) as active_turn
+        from line
+      )
+      update node_text
+      set active_depth = d.active_depth, active_turn = d.active_turn
+      from depths d
+      where node_text.story = d.story and node_text.node = d.id;
+      create index if not exists node_text_active on node_text (story, active_depth desc, node) where active_depth is not null;`)
+    },
+  },
 ]
 
 export const latest = baseline + steps.length

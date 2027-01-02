@@ -7,11 +7,12 @@ import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47, asV51 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
-/** The requests of v51 (6), v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot), v53 (3), and v54 (6). */
+/** The requests of v51 (6), v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot), v53 (3), v54 (6), and v55 (4). */
 export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 export const V52_MOVED = ["exec", "exec", "exec", "rows", "run", "exec", "rows", "run", "exec", "rows", "exec", "exec"]
 export const V53_MOVED = ["exec", "exec", "exec"]
 export const V54_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
+export const V55_MOVED = ["exec", "rows", "exec", "exec"]
 
 /** A companion as v50 had it, following another role. */
 const part = { kind: "hat" }
@@ -99,7 +100,7 @@ function checkV52(db: Database, modes: string[]) {
   db.exec("insert into secret values ('k1', 'K', '{}'); pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED, ...V54_MOVED])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED, ...V53_MOVED, ...V54_MOVED, ...V55_MOVED])
   assert.deepEqual(db.query("pragma user_version").values(), [[latest]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
   assert.deepEqual(rows(db, "select id as key, json from decision_provider"), [
@@ -275,7 +276,7 @@ function checkV54(db: Database, modes: string[]) {
     db.exec("pragma user_version=53")
     modes.length = 0
     upgrade(db, 53)
-    assert.deepEqual(modes, V54_MOVED)
+    assert.deepEqual(modes, [...V54_MOVED, ...V55_MOVED])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     for (const { id, was, now } of revisions) {
       const row = db.query<{ json: string; bytes: number }, [string]>("select json,bytes from card where id=?").get(id)!
@@ -386,6 +387,7 @@ export function checkV48(send: (body: string) => string) {
       ...V52_MOVED,
       ...V53_MOVED,
       ...V54_MOVED,
+      ...V55_MOVED,
     ])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(

@@ -12,7 +12,7 @@ import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 import { mediaNamed, REFS, refSteps, releasedHashes, type Kind } from "./sqlite-refs.ts"
-import { extractNodeText, nodeTextStep, type NodeText } from "./sqlite-search.ts"
+import { extractNodeText, nodeTextStep, type ActiveMeta, type NodeText } from "./sqlite-search.ts"
 
 /** Advance the shelf order and Inspector revision even for trace-only writes in the same tick. */
 export const nextStoryUpdate = "max(?, coalesce((select max(updated) from story), 0) + 1)"
@@ -68,6 +68,76 @@ export interface CommittedSummary {
   readonly first: unknown
 }
 
+interface ActiveEntry {
+  readonly depth: number
+  readonly turn: number
+}
+
+const activeBranchOf = <T extends Noded>(
+  nodes: ReadonlyMap<NodeId, T>,
+  head: NodeId | null,
+): Map<NodeId, ActiveEntry> => {
+  const chain: T[] = []
+  for (let n = head === null ? undefined : nodes.get(head); n; n = n.parent === null ? undefined : nodes.get(n.parent))
+    chain.push(n)
+  chain.reverse()
+  const out = new Map<NodeId, ActiveEntry>()
+  let turn = 0
+  for (let depth = 0; depth < chain.length; depth++) {
+    const n = chain[depth]
+    if (isTurnInput((n as { input?: unknown }).input)) turn++
+    out.set(n.id, { depth, turn })
+  }
+  return out
+}
+
+const NULL_ACTIVE: ActiveMeta = { depth: null, turn: null }
+
+const setActiveSteps = (
+  story: StoryId,
+  entries: readonly (readonly [NodeId, ActiveEntry])[],
+  guarded: boolean,
+): Step[] => {
+  if (!entries.length) return []
+  if (entries.length === 1) {
+    const [id, { depth, turn }] = entries[0]
+    return [
+      guarded
+        ? run(
+            "update node_text set active_depth = ?, active_turn = ? where story = ? and node = ? and (active_depth is not ? or active_turn is not ?)",
+            depth,
+            turn,
+            story,
+            id,
+            depth,
+            turn,
+          )
+        : run(
+            "update node_text set active_depth = ?, active_turn = ? where story = ? and node = ?",
+            depth,
+            turn,
+            story,
+            id,
+          ),
+    ]
+  }
+  const payload = JSON.stringify(entries.map(([n, { depth: d, turn: t }]) => ({ n, d, t })))
+  return [
+    run(
+      `update node_text
+       set active_depth = json_extract(j.value, '$.d'), active_turn = json_extract(j.value, '$.t')
+       from json_each(?) j
+       where node_text.story = ? and node_text.node = json_extract(j.value, '$.n')${
+         guarded
+           ? " and (node_text.active_depth is not json_extract(j.value, '$.d') or node_text.active_turn is not json_extract(j.value, '$.t'))"
+           : ""
+       }`,
+      payload,
+      story,
+    ),
+  ]
+}
+
 const sameNodeText = (a: NodeText, b: NodeText): boolean =>
   a.isTurn === b.isTurn && a.text === b.text && a.note === b.note && a.prose === b.prose && a.told === b.told
 
@@ -106,6 +176,8 @@ export const logStore = <T extends Noded, M extends Filing>(
 ): Store<T, M> => {
   // Existing IDs and the stored objects each names, so an ordinary append asks for no GC scan.
   let existing: Map<NodeId, readonly string[]> | undefined
+  let active: Map<NodeId, ActiveEntry> | undefined
+  let activeHead: NodeId | null | undefined
   let last: { id: NodeId; text: NodeText; refs?: Set<ObjectId> } | undefined
   return {
     read: (): Snapshot<T> => {
@@ -115,16 +187,21 @@ export const logStore = <T extends Noded, M extends Filing>(
       ])
       const [[head, next]] = (storyRes as { rows: [number | null, number][] }).rows
       const prior = new Map<NodeId, readonly string[]>()
+      const nodeMap = new Map<NodeId, T>()
       const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => {
         const node = decode(json)
         prior.set(node.id, mediaNamed(kind, node))
+        nodeMap.set(node.id, node)
         return node
       })
+      const headId = head === null ? null : NodeId.make(Number(head))
       existing = prior
+      active = activeBranchOf(nodeMap, headId)
+      activeHead = headId
       last = undefined
       return {
         nodes,
-        head: head === null ? null : NodeId.make(Number(head)),
+        head: headId,
         next: NodeId.make(Number(next)),
       }
     },
@@ -133,13 +210,42 @@ export const logStore = <T extends Noded, M extends Filing>(
       const dropped = c.dropped ?? []
       const steps = dropped.map((id) => run("delete from node where story=? and id=?", story, id))
       const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
+      const landedText = landed.map(extractNodeText)
       const single = !dropped.length && landed.length === 1 ? landed[0] : undefined
       const sameNode = single !== undefined && last?.id === single.id
       const allNew = existing !== undefined && dropped.length === 0 && landed.every((n) => !existing!.has(n.id))
+      const isAppendToHead =
+        active !== undefined &&
+        single !== undefined &&
+        !active.has(single.id) &&
+        single.parent === activeHead &&
+        log.head === single.id
+      let appendedEntry: ActiveEntry | undefined
+      let sameHeadSingleActive: ActiveMeta | undefined
+      let nextActive: Map<NodeId, ActiveEntry> | undefined
+      if (isAppendToHead) {
+        const parentEntry = activeHead === null ? { depth: -1, turn: 0 } : active!.get(activeHead!)!
+        appendedEntry = { depth: parentEntry.depth + 1, turn: parentEntry.turn + landedText[0].isTurn }
+      } else if (active !== undefined && dropped.length === 0 && log.head === activeHead && landed.length <= 1) {
+        if (single !== undefined) {
+          const prevEntry = active.get(single.id)
+          if (!prevEntry) sameHeadSingleActive = NULL_ACTIVE
+          else {
+            const parentTurn = single.parent === null ? 0 : active.get(single.parent)!.turn
+            if (landedText[0].isTurn === prevEntry.turn - parentTurn) sameHeadSingleActive = prevEntry
+            else nextActive = activeBranchOf(log.nodes, log.head)
+          }
+        }
+      } else {
+        nextActive = activeBranchOf(log.nodes, log.head)
+      }
       let collectMedia = dropped.length > 0
       const named = new Map<NodeId, readonly string[]>()
+      const writtenNodeText = new Set<NodeId>()
       let nextText: NodeText | undefined
-      for (const node of landed) {
+      for (let i = 0; i < landed.length; i++) {
+        const node = landed[i]
+        const extracted = landedText[i]
         const json = JSON.stringify(node)
         // REPLACE deletes the row and cascades to the trace that an amendment must keep.
         steps.push(
@@ -157,10 +263,66 @@ export const logStore = <T extends Noded, M extends Filing>(
         named.set(node.id, after)
         collectMedia ||= before.some((hash) => !after.includes(hash))
         steps.push(...nodeMediaSteps(story, node.id, before, after, filed?.mediaLease))
-        const extracted = extractNodeText(node)
         if (single === node) nextText = extracted
-        if (!(sameNode && single === node && sameNodeText(last!.text, extracted)))
-          steps.push(nodeTextStep(story, node.id, extracted))
+        const activeMeta: ActiveMeta = appendedEntry ?? sameHeadSingleActive ?? nextActive?.get(node.id) ?? NULL_ACTIVE
+        const prevActiveMeta = active?.get(node.id) ?? NULL_ACTIVE
+        const activeUnchanged =
+          active !== undefined && prevActiveMeta.depth === activeMeta.depth && prevActiveMeta.turn === activeMeta.turn
+        if (!(sameNode && single === node && sameNodeText(last!.text, extracted) && activeUnchanged)) {
+          steps.push(nodeTextStep(story, node.id, extracted, activeMeta))
+          writtenNodeText.add(node.id)
+        }
+      }
+      if (nextActive !== undefined) {
+        if (active === undefined) {
+          if (nextActive.size === 0)
+            steps.push(
+              run(
+                "update node_text set active_depth = null, active_turn = null where story = ? and active_depth is not null",
+                story,
+              ),
+            )
+          else
+            steps.push(
+              run(
+                "update node_text set active_depth = null, active_turn = null where story = ? and active_depth is not null and node not in (select value from json_each(?))",
+                story,
+                JSON.stringify([...nextActive.keys()]),
+              ),
+            )
+          steps.push(
+            ...setActiveSteps(
+              story,
+              [...nextActive].filter(([id]) => !writtenNodeText.has(id)),
+              true,
+            ),
+          )
+        } else {
+          const droppedSet = dropped.length ? new Set(dropped) : undefined
+          const cleared = [...active.keys()].filter((id) => !nextActive.has(id) && !droppedSet?.has(id))
+          if (cleared.length === 1)
+            steps.push(
+              run(
+                "update node_text set active_depth = null, active_turn = null where story = ? and node = ?",
+                story,
+                cleared[0],
+              ),
+            )
+          else if (cleared.length > 1)
+            steps.push(
+              run(
+                "update node_text set active_depth = null, active_turn = null where story = ? and node in (select value from json_each(?))",
+                story,
+                JSON.stringify(cleared),
+              ),
+            )
+          const toSet = [...nextActive].filter(([id, next]) => {
+            if (writtenNodeText.has(id)) return false
+            const prev = active!.get(id)
+            return !prev || prev.depth !== next.depth || prev.turn !== next.turn
+          })
+          steps.push(...setActiveSteps(story, toSet, false))
+        }
       }
       if (kind === "chat" && filed?.checkpoint === null)
         steps.push(run("delete from agent_checkpoint where story=? and node=?", story, filed.node))
@@ -257,6 +419,13 @@ export const logStore = <T extends Noded, M extends Filing>(
         if (existing !== undefined) {
           for (const id of dropped) existing.delete(id)
           for (const [id, hashes] of named) existing.set(id, hashes)
+        }
+        if (appendedEntry !== undefined && single !== undefined && active !== undefined) {
+          active.set(single.id, appendedEntry)
+          activeHead = log.head
+        } else if (nextActive !== undefined) {
+          active = nextActive
+          activeHead = log.head
         }
         if (onCommitted && kind === "chat") {
           const updatedRow = (results[updateIdx] as { rows?: [number][] } | undefined)?.rows?.[0]
