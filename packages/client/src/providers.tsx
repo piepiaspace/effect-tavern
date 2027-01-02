@@ -1,54 +1,27 @@
 // Settings 模型服务 section: LLM and Decision provider lists, detail panes, request & model-sync drawers, and add modals.
 import type { DecisionProvider } from "@effect-tavern/provider/src/decision.ts"
 import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
-import { identify } from "@effect-tavern/provider/src/names.ts"
-import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
+import type { ModelEntry, Probe, Provider } from "@effect-tavern/provider/src/providers.ts"
 import { normalize, plan, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
-import type { ProviderId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, omit, onSettled, Show, untrack } from "solid-js"
+import type { ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import {
-  ask,
   Avatar,
-  copyKey,
-  DialogFoot,
   Drawer,
   FORMAT,
   Menu,
-  Modal,
-  Name,
-  newId,
   type Opener,
-  InlineSearch,
   SearchField,
-  SecretInput,
   Segment,
   Switch,
-  TextInput,
   ToList,
   type Pane,
-  dialogHandle,
 } from "./controls.tsx"
 import { AddDecisionProviderDialog } from "./decision-dialogs.tsx"
 import { DecisionProviderDetail } from "./decision-providers.tsx"
 import { patchDecisionProvider } from "./decision-wire.ts"
-import {
-  Check,
-  Close,
-  Copy,
-  Eye,
-  EyeOff,
-  Fold,
-  Key,
-  Lightning,
-  Minus,
-  Settings as Gear,
-  Play,
-  Plus,
-  Stop,
-  Sync,
-  Trash,
-} from "./icons.tsx"
+import { Close, Key, Lightning, Minus, Settings as Gear, Plus, Sync } from "./icons.tsx"
 import { ModelFace, ModelGroups } from "./model-groups.tsx"
 import { byName, groupedModels } from "./model-name.ts"
 import { ProbeButton, ProbeError, verdict } from "./probe-view.tsx"
@@ -58,7 +31,22 @@ import { createProbing, IDLE, result, type Slot } from "./probe.ts"
 import { pendingTable } from "./pending.ts"
 import { decision, defaultProxy, nameTable, providers, secrets } from "./library.ts"
 import { registry } from "./atom.ts"
-import { notify } from "./toast.tsx"
+import {
+  AddProviderModal,
+  createProviderKey,
+  ERR_CLS,
+  ErrLine,
+  hit,
+  ProviderDetailHeader,
+  ProviderKeyRow,
+  ProviderModelsSection,
+  ProxyAddress,
+  ProxyField,
+  quiet,
+  RequestDrawerShell,
+  saveFail,
+  UrlInput,
+} from "./provider-parts.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
 import { wide } from "./viewport.ts"
@@ -66,20 +54,15 @@ import { t, type Words, words } from "./i18n.ts"
 import { CONNECTION_REFUSED, errorText } from "./response.ts"
 import { createTyped } from "./typed.ts"
 import {
-  addSecret,
   deleteProvider,
   listModels,
   patchProvider,
   providersSaved,
   putProvider,
-  secretValue,
-  setSecret,
   testProvider,
   type Listed,
 } from "./wire.ts"
 
-const saveFail = () => notify.error(t("common.saveFailed"))
-const deleteFail = () => notify.error(t("common.deleteFailed"))
 const isUrlError = (e: unknown): e is Error & { _tag: "tavern/UrlError"; code: UrlCode } =>
   e instanceof Error && "_tag" in e && e._tag === "tavern/UrlError" && "code" in e && typeof e.code === "string"
 const preview = (format: Format, url: string, exact: boolean | undefined, model = "{model}") => {
@@ -92,69 +75,13 @@ const preview = (format: Format, url: string, exact: boolean | undefined, model 
 }
 
 const providerOf = (id: string) => registry.get(providers).find((p) => p.id === id)
-/** For handlers and snapshots (the registry, not a tracked read); JSX reads `vault()` itself. */
-const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).find((s) => s.id === p.secret)
-/** A model id matches a search by itself or by its resolved display name. */
-const hit = (id: string, q: string) =>
-  `${id} ${identify(read(nameTable)().names, id).displayName}`.toLowerCase().includes(q.toLowerCase())
-/** A button inside a group's summary: it acts, the summary does not fold. */
-const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
 const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
   const { [f]: old, ...rest } = p.endpoints
   return url.trim() ? { ...rest, [f]: { ...old, url: url.trim() } } : rest
 }
 
-const ProxyField = (props: {
-  label: string
-  mode: "inherit" | "system" | "direct" | "custom"
-  inherit?: boolean
-  inline?: boolean
-  onMode: (mode: "inherit" | "system" | "direct" | "custom") => void
-}) => (
-  <div class={props.inline ? "general-pref-line" : "field-group"}>
-    <span class={props.inline ? "text-body font-medium text-ink" : "label"}>{props.label}</span>
-    <Menu
-      small
-      label={props.label}
-      value={props.mode}
-      options={[
-        ...(props.inherit ? [{ value: "inherit" as const, label: t("providers.proxyInherit") }] : []),
-        { value: "system", label: t("providers.proxySystem") },
-        { value: "direct", label: t("providers.proxyDirect") },
-        { value: "custom", label: t("providers.proxyCustom") },
-      ]}
-      onPick={props.onMode}
-    />
-  </div>
-)
-
-type InputProps = Parameters<typeof TextInput>[0]
-const CodeInput = (props: InputProps) => {
-  const rest = omit(props, "class")
-  return (
-    <TextInput
-      autocomplete="off"
-      autocapitalize="none"
-      autocorrect="off"
-      spellcheck="false"
-      class={["mono", props.class]}
-      {...rest}
-    />
-  )
-}
-const ERR_CLS = "pl-0.5 font-mono text-caption text-danger wrap-anywhere overflow-hidden"
-const ErrLine = (p: { text?: string }) => (
-  <Show when={p.text}>
-    {(m) => (
-      <div class={ERR_CLS} role="alert">
-        {m()}
-      </div>
-    )}
-  </Show>
-)
 const resolvedCls = (ok: boolean) =>
   ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
-const UrlInput = (p: InputProps) => <CodeInput type="url" inputmode="url" {...p} />
 
 /** Shared 3-format endpoint list used by both RequestDrawer and AddProviderDialog. */
 const EndpointFormats = (props: {
@@ -230,19 +157,6 @@ const EndpointFormats = (props: {
       )
     }}
   </For>
-)
-
-const ProxyAddress = (props: { value: string; onInput: (value: string) => void; onBlur?: (value: string) => void }) => (
-  <div class="input-box sm">
-    <UrlInput
-      bare
-      placeholder="http://127.0.0.1:7890"
-      aria-label={t("providers.proxyUrl")}
-      value={props.value}
-      onInput={(e) => props.onInput(e.currentTarget.value)}
-      onBlur={(e) => props.onBlur?.(e.currentTarget.value.trim())}
-    />
-  </div>
 )
 
 export const SavedProxy = (props: {
@@ -541,12 +455,7 @@ const ProviderDetail = (props: {
     },
     failed: saveFail,
   })
-  const [typed, setTyped] = createSignal("")
-  const [reveal, setReveal] = createSignal(false)
-  const [plain, setPlain] = createSignal<{ id: string; value: string } | null>(null)
-  const [copied, setCopied] = createSignal(false)
   const [mq, setMq] = createSignal("")
-  const [folded, setFolded] = createSignal(false)
   const [drawerOpen, setDrawerOpen] = createSignal(false)
   const [shown, setShown] = createSignal<"endpoint" | "sync">("endpoint")
   const open = (d: "endpoint" | "sync") => (setShown(d), setDrawerOpen(true))
@@ -554,49 +463,14 @@ const ProviderDetail = (props: {
   let openModel: (m: ModelEntry) => void = () => {}
   let openAddModel: () => void = () => {}
 
-  let savingKey: Promise<void> | undefined
-  const keySaved = () => savingKey ?? Promise.resolve()
-  const storeKey = (): Promise<void> => {
-    const run = writeKey()
-      .then((how) => {
-        if (how === "rekeyed") probing.restart()
-      }, saveFail)
-      .finally(() => savingKey === run && (savingKey = undefined))
-    return (savingKey = run)
-  }
-  const writeKey = async (): Promise<"rekeyed" | "added" | undefined> => {
-    const x = p()
-    const value = typed().trim()
-    if (!x || !value) return
-    const own = secretOf(x)
-    setTyped("")
-    setPlain(null)
-    if (own && own.name === x.name) {
-      await setSecret(own.id, { name: own.name, value })
-      return "rekeyed"
-    }
-    const s = await addSecret({ name: x.name, value })
-    await putProvider({ ...x, secret: s.id })
-    return "added"
-  }
-  /** What the field holds: the typed text, else the stored key while the eye is open on it. */
-  const shownKey = (x: Provider) => typed() || (reveal() && plain()?.id === x.secret ? plain()!.value : "")
-  const flipReveal = async () => {
-    const on = !reveal() // a write lands on the next microtask: read the new value from here, not the signal
-    setReveal(on)
-    const x = p()
-    if (!on) return setPlain(null)
-    if (x && !typed() && secretOf(x)) setPlain({ id: x.secret!, value: await secretValue(x.secret!) })
-  }
-  const stored = (x: Provider) => (secretOf(x) ? secretValue(x.secret!) : "")
-  /** What a probe waits for: a key still being typed goes up first, and an address just left is saved. */
-  const ready = async () => {
-    if (typed().trim()) void storeKey()
-    await keySaved()
-    await providersSaved()
-  }
+  const key = createProviderKey({
+    provider: p,
+    attachSecret: (x, secret) => putProvider({ ...x, secret }),
+    onRekeyed: () => probing.restart(),
+    settled: providersSaved,
+  })
   // the probes, this detail's (it remounts per provider): the connectivity's, and one per model tested
-  const probing = createProbing({ provider: p, defaultProxy: read(defaultProxy), ready, run: testProvider })
+  const probing = createProbing({ provider: p, defaultProxy: read(defaultProxy), ready: key.ready, run: testProvider })
   const reach = () => probing.probes().reach
   const test = (id: string): Slot<Probe> => probing.probes().tests[id] ?? IDLE
   const failed = (s: Slot<Probe>) => (result(s)?.ok === false ? result(s) : undefined)
@@ -609,33 +483,19 @@ const ProviderDetail = (props: {
     <Show when={p()}>
       {(x) => (
         <>
-          <header class="detail-header">
-            <ToList label={props.backLabel} onBack={props.onBack} />
-            <Name
-              record={x().id}
-              value={x().name}
-              label={t("providers.name")}
-              onCommit={(name) => {
-                props.onPin()
-                return patchProvider(x().id, (y) => ({ ...y, name }))
-              }}
-              onFailed={saveFail}
-            />
-            <span class="spacer" />
-            <Tip
-              class="icon sm"
-              label={t("providers.deleteProvider")}
-              onClick={() =>
-                ask(
-                  t("providers.confirmDelete", { name: x().name }),
-                  () => void deleteProvider(x().id).catch(deleteFail),
-                )
-              }
-            >
-              <Trash />
-            </Tip>
-            <Switch on={props.isEnabled(x())} label={t("providers.enabled")} onFlip={() => props.onFlipEnabled(x())} />
-          </header>
+          <ProviderDetailHeader
+            id={x().id}
+            name={x().name}
+            backLabel={props.backLabel}
+            onBack={props.onBack}
+            onRename={(name) => {
+              props.onPin()
+              return patchProvider(x().id, (y) => ({ ...y, name }))
+            }}
+            onDelete={() => deleteProvider(x().id)}
+            enabled={props.isEnabled(x())}
+            onFlipEnabled={() => props.onFlipEnabled(x())}
+          />
           <div class="detail-scroll scroller">
             <div class="flex flex-col gap-2">
               <div class="block-title">
@@ -667,58 +527,22 @@ const ProviderDetail = (props: {
                   </div>
                 </Show>
               </div>
-              <div
-                class="row"
-                onFocusOut={(e) =>
-                  !e.currentTarget.contains(e.relatedTarget as Node | null) && typed().trim() && void storeKey()
+              <ProviderKeyRow
+                provider={x()}
+                vault={vault()}
+                keyState={key}
+                onVault={props.onVault}
+                trailing={
+                  <Tip
+                    class="icon boxed"
+                    label={t("providers.probeLabel")}
+                    disabled={reach().state === "running"}
+                    onClick={() => void probing.reach()}
+                  >
+                    <Lightning />
+                  </Tip>
                 }
-              >
-                <div class="input-box grow">
-                  <SecretInput
-                    class="mono"
-                    masked={!reveal()}
-                    enterkeyhint="done"
-                    value={shownKey(x())}
-                    placeholder={vault().find((s) => s.id === x().secret)?.hint ?? t("providers.keyPlaceholder")}
-                    aria-label={t("providers.apiKey")}
-                    onInput={(e) => (setTyped(e.currentTarget.value), setPlain(null))}
-                    onKeyDown={(e) => e.key === "Enter" && void storeKey()}
-                  />
-                  <Tip
-                    class="icon sm"
-                    label={reveal() ? t("common.hideKey") : t("common.showKey")}
-                    onClick={() => void flipReveal()}
-                  >
-                    <Show when={reveal()} fallback={<Eye />}>
-                      <EyeOff />
-                    </Show>
-                  </Tip>
-                  <Tip
-                    class="icon sm"
-                    label={t("common.copyKey")}
-                    onClick={() => void copyKey(typed().trim() || stored(x()), setCopied)}
-                  >
-                    <Show when={copied()} fallback={<Copy />}>
-                      <Check />
-                    </Show>
-                  </Tip>
-                </div>
-                <Tip
-                  class="icon boxed"
-                  label={t("common.vault")}
-                  onClick={() => (typed().trim() && void storeKey(), props.onVault())}
-                >
-                  <Key />
-                </Tip>
-                <Tip
-                  class="icon boxed"
-                  label={t("providers.probeLabel")}
-                  disabled={reach().state === "running"}
-                  onClick={() => void probing.reach()}
-                >
-                  <Lightning />
-                </Tip>
-              </div>
+              />
               {/* a failed probe explains itself under the row; a 404 does not: the address answered, it just lists nothing */}
               <Show when={result(reach())}>
                 {(probes) => (
@@ -764,107 +588,66 @@ const ProviderDetail = (props: {
               </div>
             </div>
 
-            <div class="flex flex-col gap-2">
-              <div class="block-title">
-                <h3>{t("providers.models")}</h3>
-                <Tip
-                  class="icon sm"
-                  label={t("providers.toggleGroup")}
-                  aria-pressed={folded() ? "true" : "false"}
-                  onClick={() => setFolded(!folded())}
-                >
-                  <Fold />
-                </Tip>
-                <InlineSearch
-                  code
-                  value={mq()}
-                  onInput={setMq}
-                  placeholder={t("providers.searchModels")}
-                  label={t("providers.searchModelsLabel")}
-                />
-                <div class="right">
-                  <Show when={x().models.length}>
-                    <button
-                      type="button"
-                      class="btn sm"
-                      onClick={() => (probing.batch() ? probing.stop() : void testAll(x()))}
-                    >
-                      <Show when={probing.batch()} fallback={<Play aria-hidden="true" />}>
-                        <Stop aria-hidden="true" />
-                      </Show>
-                      <span>{probing.batch() ? t("providers.stop") : t("providers.probeAll")}</span>
-                    </button>
-                  </Show>
-                  <div class="btn-join">
-                    <button type="button" class="btn sm" onClick={() => open("sync")}>
-                      <Sync /> <span>{t("providers.sync")}</span>
-                    </button>
-                    <Tip class="btn sm" label={t("providers.addManually")} onClick={() => openAddModel()}>
-                      <Plus />
-                    </Tip>
-                  </div>
+            <ProviderModelsSection
+              total={x().models.length}
+              ids={models(x())}
+              showFilter
+              query={mq()}
+              onQuery={setMq}
+              batchProbing={probing.batch()}
+              onProbeAll={() => void testAll(x())}
+              onStopProbe={() => probing.stop()}
+              rightActions={
+                <div class="btn-join">
+                  <button type="button" class="btn sm" onClick={() => open("sync")}>
+                    <Sync /> <span>{t("providers.sync")}</span>
+                  </button>
+                  <Tip class="btn sm" label={t("providers.addManually")} onClick={() => openAddModel()}>
+                    <Plus />
+                  </Tip>
                 </div>
-              </div>
-              <div class="flex flex-col gap-3">
-                <ModelGroups
-                  ids={models(x())}
-                  open={!folded()}
-                  fallback={
-                    <div class="setting-card items-center text-ink-3">
-                      <span>{mq() ? t("providers.noMatch") : t("providers.noModels")}</span>
-                      <Show when={!mq()}>
-                        <button type="button" class="btn sm" onClick={() => open("sync")}>
-                          <Sync /> {t("providers.syncList")}
-                        </button>
-                      </Show>
+              }
+              emptyAction={
+                <button type="button" class="btn sm" onClick={() => open("sync")}>
+                  <Sync /> {t("providers.syncList")}
+                </button>
+              }
+              onRemoveGroup={(ids) => removeModels(x(), ids)}
+              row={(id, twin) => {
+                const probe = () => test(id())
+                return (
+                  <>
+                    <div class="m-row">
+                      {/* the whole row, under the keys beside it (settings.css) */}
+                      <button
+                        type="button"
+                        class="m-face m-open"
+                        aria-label={t("providers.modelSettings", { model: id() })}
+                        onClick={() => openModel(x().models.find((m) => m.id === id())!)}
+                      >
+                        <ModelFace id={id()} twin={twin()} />
+                      </button>
+                      {/* the test's slot: one width through its states, so the row never reflows; a
+                          result shows the time or 失败, and a press tests again */}
+                      <ProbeButton
+                        slot={probe()}
+                        label={t("providers.probeOne", { model: id() })}
+                        onClick={() => void probing.test(id())}
+                      />
+                      {/* a narrow list has no room for it: removing is in the model's settings */}
+                      <Tip
+                        class="icon sm m-remove"
+                        label={t("providers.removeModel")}
+                        onClick={() => removeModels(x(), [id()])}
+                      >
+                        <Minus />
+                      </Tip>
                     </div>
-                  }
-                  actions={(ids) => (
-                    <Tip
-                      class="icon sm"
-                      label={t("providers.removeGroup")}
-                      onClick={quiet(() => removeModels(x(), ids))}
-                    >
-                      <Trash />
-                    </Tip>
-                  )}
-                  row={(id, twin) => {
-                    const probe = () => test(id())
-                    return (
-                      <>
-                        <div class="m-row">
-                          {/* the whole row, under the keys beside it (settings.css) */}
-                          <button
-                            type="button"
-                            class="m-face m-open"
-                            aria-label={t("providers.modelSettings", { model: id() })}
-                            onClick={() => openModel(x().models.find((m) => m.id === id())!)}
-                          >
-                            <ModelFace id={id()} twin={twin()} />
-                          </button>
-                          {/* the test's slot: one width through its states, so the row never reflows; a
-                              result shows the time or 失败, and a press tests again */}
-                          <ProbeButton
-                            slot={probe()}
-                            label={t("providers.probeOne", { model: id() })}
-                            onClick={() => void probing.test(id())}
-                          />
-                          {/* a narrow list has no room for it: removing is in the model's settings */}
-                          <Tip
-                            class="icon sm m-remove"
-                            label={t("providers.removeModel")}
-                            onClick={() => removeModels(x(), [id()])}
-                          >
-                            <Minus />
-                          </Tip>
-                        </div>
-                        <Show when={failed(probe())}>{(pr) => <ProbeError probe={pr()} />}</Show>
-                      </>
-                    )
-                  }}
-                />
-              </div>
-            </div>
+                    <Show when={failed(probe())}>{(pr) => <ProbeError probe={pr()} />}</Show>
+                  </>
+                )
+              }}
+            />
           </div>
 
           <Drawer
@@ -873,10 +656,10 @@ const ProviderDetail = (props: {
             onClose={shut}
           >
             <Show when={shown() === "endpoint"}>
-              <RequestDrawer id={props.id} ready={keySaved} onClose={shut} />
+              <RequestDrawer id={props.id} ready={key.keySaved} onClose={shut} />
             </Show>
             <Show when={shown() === "sync"}>
-              <SyncDrawer id={props.id} ready={keySaved} onClose={shut} />
+              <SyncDrawer id={props.id} ready={key.keySaved} onClose={shut} />
             </Show>
           </Drawer>
           <ModelDialog id={props.id} opener={(f) => (openModel = f)} />
@@ -895,136 +678,57 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
   const setEndpoint = (f: Format, patch: Partial<Request["endpoints"][Format]>) =>
     edit((x) => ({ ...x, endpoints: { ...x.endpoints, [f]: { ...x.endpoints[f], ...patch } } }))
   const sample = () => providerOf(props.id)?.models[0]?.id
-  const [error, setError] = createSignal<Words | null>(null)
-  const invalid = () => {
-    const d = r()
-    return d?.proxy === "custom" && !!d.proxyUrl.trim() && !validProxyAddress(d.proxyUrl.trim())
-  }
   const save = async () => {
-    if (invalid()) return
     const d = r()
-    if (!d) return
-    try {
-      await props.ready()
-      const p = providerOf(props.id)
-      if (!p) return
-      await putProvider(applied(p, d))
-      props.onClose()
-    } catch (e) {
-      setError(words(() => errorText(e)))
-    }
+    if (!d) return false
+    await props.ready()
+    const p = providerOf(props.id)
+    if (!p) return false
+    await putProvider(applied(p, d))
   }
   return (
     <Show when={r()}>
       {(d) => (
-        <>
-          <div class="drawer-head">
-            <h3>{t("providers.requestConfig")}</h3>
-            <span class="spacer" />
-            <Tip class="icon sm" label={t("common.close")} onClick={() => props.onClose()}>
-              <Close />
-            </Tip>
-          </div>
-          <div class="drawer-body scroller">
-            <EndpointFormats
-              defaultFormat={d().defaultFormat}
-              onDefault={(defaultFormat) => edit((x) => ({ ...x, defaultFormat }))}
-              urlOf={(f) => d().endpoints[f].url}
-              onUrl={(f, url) => setEndpoint(f, { url })}
-              placeholderOf={() => t("providers.baseUrlExample")}
-              exactPrefix={{
-                value: (f) => d().endpoints[f].exactPrefix,
-                onFlip: (f) => setEndpoint(f, { exactPrefix: !d().endpoints[f].exactPrefix }),
-              }}
-              sample={sample()}
-            />
-            <div class="drawer-more">
-              {/* no auth menu here: how a key is sent is the key's (the vault's), not the endpoint's */}
-              <div class="grid grid-cols-2 gap-3">
-                <div class="field-group">
-                  <span class="label">{t("providers.cache")}</span>
-                  <Menu
-                    small
-                    label={t("providers.cache")}
-                    value={d().cache}
-                    options={[
-                      { value: "5m", label: t("providers.fiveMinutes") },
-                      { value: "1h", label: t("providers.oneHour") },
-                      { value: "off", label: t("providers.cacheOff") },
-                    ]}
-                    onPick={(cache) => edit((x) => ({ ...x, cache }))}
-                  />
-                </div>
-                <ProxyField
-                  label={t("providers.proxy")}
-                  inherit
-                  mode={d().proxy}
-                  onMode={(proxy) => edit((x) => ({ ...x, proxy }))}
-                />
-              </div>
-              <Show when={d().proxy === "custom"}>
-                <ProxyAddress value={d().proxyUrl} onInput={(proxyUrl) => edit((x) => ({ ...x, proxyUrl }))} />
-                <ErrLine text={invalid() ? t("providers.proxyInvalid") : undefined} />
-              </Show>
-              <div class="field-group">
-                <span class="label">{t("providers.headers")}</span>
-                <For each={d().headers} keyed={false}>
-                  {(h, i) => (
-                    <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
-                      <div class="input-box sm">
-                        <CodeInput
-                          bare
-                          placeholder={t("providers.headerName")}
-                          aria-label={t("providers.headerNameLabel")}
-                          value={h()[0]}
-                          onInput={(e) => {
-                            const k = e.currentTarget.value
-                            edit((x) => ({ ...x, headers: x.headers.map((y, j) => (j === i ? [k, y[1]] : y)) }))
-                          }}
-                        />
-                      </div>
-                      <div class="input-box sm">
-                        <CodeInput
-                          bare
-                          placeholder={t("providers.headerValue")}
-                          aria-label={t("providers.headerValueLabel")}
-                          value={h()[1]}
-                          onInput={(e) => {
-                            const v = e.currentTarget.value
-                            edit((x) => ({ ...x, headers: x.headers.map((y, j) => (j === i ? [y[0], v] : y)) }))
-                          }}
-                        />
-                      </div>
-                      <Tip
-                        class="icon sm"
-                        label={t("providers.removeHeader")}
-                        onClick={() => edit((x) => ({ ...x, headers: x.headers.filter((_, j) => j !== i) }))}
-                      >
-                        <Close />
-                      </Tip>
-                    </div>
-                  )}
-                </For>
-                <button
-                  type="button"
-                  class="btn sm ghost self-start"
-                  onClick={() => edit((x) => ({ ...x, headers: [...x.headers, ["", ""]] }))}
-                >
-                  <Plus aria-hidden="true" /> <span>{t("providers.addHeader")}</span>
-                </button>
-              </div>
+        <RequestDrawerShell
+          proxy={d().proxy}
+          proxyUrl={d().proxyUrl}
+          headers={d().headers}
+          onProxy={(proxy) => edit((x) => ({ ...x, proxy }))}
+          onProxyUrl={(proxyUrl) => edit((x) => ({ ...x, proxyUrl }))}
+          onHeaders={(f) => edit((x) => ({ ...x, headers: f(x.headers) }))}
+          onClose={props.onClose}
+          onSave={save}
+          proxyBeside={
+            /* no auth menu here: how a key is sent is the key's (the vault's), not the endpoint's */
+            <div class="field-group">
+              <span class="label">{t("providers.cache")}</span>
+              <Menu
+                small
+                label={t("providers.cache")}
+                value={d().cache}
+                options={[
+                  { value: "5m", label: t("providers.fiveMinutes") },
+                  { value: "1h", label: t("providers.oneHour") },
+                  { value: "off", label: t("providers.cacheOff") },
+                ]}
+                onPick={(cache) => edit((x) => ({ ...x, cache }))}
+              />
             </div>
-          </div>
-          <ErrLine text={error()?.text()} />
-          <div class="drawer-foot">
-            <button type="button" class="btn" onClick={() => props.onClose()}>
-              {t("common.cancel")}
-            </button>
-            <button type="button" class="btn primary" disabled={invalid()} onClick={() => void save()}>
-              {t("common.save")}
-            </button>
-          </div>
-        </>
+          }
+        >
+          <EndpointFormats
+            defaultFormat={d().defaultFormat}
+            onDefault={(defaultFormat) => edit((x) => ({ ...x, defaultFormat }))}
+            urlOf={(f) => d().endpoints[f].url}
+            onUrl={(f, url) => setEndpoint(f, { url })}
+            placeholderOf={() => t("providers.baseUrlExample")}
+            exactPrefix={{
+              value: (f) => d().endpoints[f].exactPrefix,
+              onFlip: (f) => setEndpoint(f, { exactPrefix: !d().endpoints[f].exactPrefix }),
+            }}
+            sample={sample()}
+          />
+        </RequestDrawerShell>
       )}
     </Show>
   )
@@ -1170,7 +874,6 @@ const BASE_URL: Record<Format, string> = {
   gemini: "https://generativelanguage.googleapis.com",
 }
 const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: string) => void }) => {
-  const el = dialogHandle()
   const fresh = () => ({
     name: "",
     key: "",
@@ -1178,87 +881,48 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
     urls: { "openai-compatible": "", anthropic: "", gemini: "" } as Record<Format, string>,
   })
   const [draft, setDraft] = createSignal(fresh())
-  const [submitting, setSubmitting] = createSignal(false)
-  onSettled(() => {
-    props.opener(() => (setDraft(fresh()), void el.open()))
-  })
-  const submit = async (e: SubmitEvent) => {
-    e.preventDefault()
-    if (submitting()) return
-    setSubmitting(true)
-    try {
-      const d = draft()
-      const id = newId("provider")
-      const s = d.key.trim()
-        ? await addSecret({ name: d.name.trim(), type: "api_key", value: d.key.trim() })
-        : undefined
-      const filled = FORMATS.filter((f) => d.urls[f]?.trim())
-      await putProvider({
-        id,
-        name: d.name.trim(),
-        enabled: true,
-        defaultFormat: d.def ?? filled[0] ?? "openai-compatible",
-        endpoints: Object.fromEntries(filled.map((f) => [f, { url: d.urls[f].trim() }])),
-        ...(s && { secret: s.id }),
-        models: [],
-      })
-      el.close()
-      props.onAdded(id)
-    } catch {
-      saveFail()
-    } finally {
-      setSubmitting(false)
-    }
+  const create = async (id: ProviderId, secret: SecretId | undefined) => {
+    const d = draft()
+    const filled = FORMATS.filter((f) => d.urls[f]?.trim())
+    await putProvider({
+      id,
+      name: d.name.trim(),
+      enabled: true,
+      defaultFormat: d.def ?? filled[0] ?? "openai-compatible",
+      endpoints: Object.fromEntries(filled.map((f) => [f, { url: d.urls[f].trim() }])),
+      ...(secret && { secret }),
+      models: [],
+    })
   }
   return (
-    <Modal title={t("providers.addCustom")} controller={el}>
-      <form onSubmit={(e) => void submit(e)}>
-        <div class="modal-body scroller">
-          <div class="grid grid-cols-2 gap-3">
-            <label class="field-group">
-              <span class="label">
-                {t("providers.name")} <span class="text-danger">*</span>
-              </span>
-              <TextInput
-                required
-                placeholder={t("providers.nameExample")}
-                value={draft().name}
-                onInput={(e) => setDraft((d) => ({ ...d, name: e.currentTarget.value }))}
-              />
-            </label>
-            <label class="field-group">
-              <span class="label">{t("providers.apiKey")}</span>
-              <SecretInput
-                class="field mono"
-                placeholder={t("providers.enterKey")}
-                value={draft().key}
-                onInput={(e) => setDraft((d) => ({ ...d, key: e.currentTarget.value }))}
-              />
-            </label>
-          </div>
-          <div class="flex flex-col gap-3 pt-3">
-            <span class="label text-ink-2">{t("providers.endpoints")}</span>
-            <EndpointFormats
-              defaultFormat={draft().def}
-              onDefault={(def) => setDraft((d) => ({ ...d, def }))}
-              urlOf={(f) => draft().urls[f] ?? ""}
-              placeholderOf={(f) => t("providers.baseUrlOf", { url: BASE_URL[f] })}
-              onUrl={(fmt, url) =>
-                setDraft((d) => {
-                  const urls = { ...d.urls, [fmt]: url }
-                  const def = url.trim() ? (d.def ?? fmt) : d.def === fmt ? FORMATS.find((x) => urls[x]?.trim()) : d.def
-                  return { ...d, def, urls }
-                })
-              }
-            />
-          </div>
-        </div>
-        <DialogFoot onCancel={() => el.close()}>
-          <button type="submit" class="btn primary" disabled={submitting()}>
-            {t("common.add")}
-          </button>
-        </DialogFoot>
-      </form>
-    </Modal>
+    <AddProviderModal
+      title={t("providers.addCustom")}
+      opener={props.opener}
+      onOpen={() => setDraft(fresh())}
+      name={draft().name}
+      namePlaceholder={t("providers.nameExample")}
+      onName={(name) => setDraft((d) => ({ ...d, name }))}
+      keyValue={draft().key}
+      onKey={(key) => setDraft((d) => ({ ...d, key }))}
+      onAdded={props.onAdded}
+      onCreate={create}
+    >
+      <div class="flex flex-col gap-3 pt-3">
+        <span class="label text-ink-2">{t("providers.endpoints")}</span>
+        <EndpointFormats
+          defaultFormat={draft().def}
+          onDefault={(def) => setDraft((d) => ({ ...d, def }))}
+          urlOf={(f) => draft().urls[f] ?? ""}
+          placeholderOf={(f) => t("providers.baseUrlOf", { url: BASE_URL[f] })}
+          onUrl={(fmt, url) =>
+            setDraft((d) => {
+              const urls = { ...d.urls, [fmt]: url }
+              const def = url.trim() ? (d.def ?? fmt) : d.def === fmt ? FORMATS.find((x) => urls[x]?.trim()) : d.def
+              return { ...d, def, urls }
+            })
+          }
+        />
+      </div>
+    </AddProviderModal>
   )
 }

@@ -1,5 +1,4 @@
 import { checkProtocolCompatibility } from "@effect-tavern/provider/src/protocol.ts"
-import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // A provider's models (the settings page's 模型服务 section, providers.tsx): the writes to its list, and the dialogs
 // about one model, which take only the provider's id and an opener: one model's settings (a draft of its entry,
 // written when the dialog closes) and a model added by id. Every write goes through wire.ts and comes back as the list.
@@ -11,7 +10,7 @@ import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid
 import { ModelTasks } from "./agent-models.tsx"
 import { builtinRoles } from "./agents.ts"
 import { read } from "./bridge.ts"
-import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, TextInput, dialogHandle } from "./controls.tsx"
+import { FORMAT, Menu, Modal, type Opener, Switch, TextInput, dialogHandle } from "./controls.tsx"
 import {
   capOf,
   FORMATS,
@@ -27,8 +26,8 @@ import { EffortSlider } from "./effort-slider.tsx"
 import { formatTokens, ModelFactsBar } from "./model-badges.tsx"
 import { agents, nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
+import { AddModelModal, saveFail } from "./provider-parts.tsx"
 import { putProvider, type Listed } from "./wire.ts"
-import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 const OUTPUT_PRESETS: readonly [string, number][] = [
@@ -41,9 +40,9 @@ const OUTPUT_PRESETS: readonly [string, number][] = [
 /** Added as listed, one already there with no format of its own taking the listing's too (添加全部 fixes what 更正
  *  would; connections.ts `withModels`). */
 export const addModels = (p: Provider, models: readonly Listed[]) =>
-  void putProvider(withModels(p, models)).catch(() => notify.error(t("common.saveFailed")))
+  void putProvider(withModels(p, models)).catch(saveFail)
 export const removeModels = (p: Provider, ids: readonly string[]) =>
-  void putProvider(withoutModels(p, ids)).catch(() => notify.error(t("common.saveFailed")))
+  void putProvider(withoutModels(p, ids)).catch(saveFail)
 
 // ───────── The model dialog: a draft of one entry, written when the dialog closes ─────────
 
@@ -93,9 +92,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
     }
     const stored = x?.models.find((y) => y.id === m?.id)
     if (m && x && JSON.stringify(m) !== JSON.stringify(stored))
-      void putProvider({ ...x, models: x.models.map((y) => (y.id === m.id ? m : y)) }).catch(() =>
-        notify.error(t("common.saveFailed")),
-      )
+      void putProvider({ ...x, models: x.models.map((y) => (y.id === m.id ? m : y)) }).catch(saveFail)
   }
   const remove = () => {
     removing = true
@@ -336,46 +333,14 @@ const TokenField = (props: {
 }
 
 // ───────── Add a model by id ─────────
-export const AddModelDialog = (props: { id: string; opener: Opener<undefined> }) => {
-  const el = dialogHandle()
-  const [id, setId] = createSignal("")
-  onSettled(() => {
-    props.opener(() => (setId(""), void el.open()))
-  })
-  return (
-    <Modal title={t("models.addModel")} narrow controller={el}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          const p = registry.get(providers).find((x) => x.id === props.id)
-          if (p && id().trim())
-            // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
-            addModels(p, [{ id: id().trim() as ModelId }])
-          el.close()
-        }}
-      >
-        <div class="modal-body scroller">
-          <label class="field-group">
-            <span class="label">
-              {t("models.modelId")} <span class="text-danger">*</span>
-            </span>
-            <TextInput
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              required
-              placeholder={t("models.modelIdExample")}
-              value={id()}
-              onInput={(e) => setId(e.currentTarget.value)}
-            />
-          </label>
-        </div>
-        <DialogFoot onCancel={() => el.close()}>
-          <button type="submit" class="btn primary">
-            {t("common.add")}
-          </button>
-        </DialogFoot>
-      </form>
-    </Modal>
-  )
-}
+export const AddModelDialog = (props: { id: string; opener: Opener<undefined> }) => (
+  <AddModelModal
+    opener={props.opener}
+    label={t("models.modelId")}
+    placeholder={t("models.modelIdExample")}
+    onAdd={(modelId) => {
+      const p = registry.get(providers).find((x) => x.id === props.id)
+      if (p) addModels(p, [{ id: modelId }])
+    }}
+  />
+)

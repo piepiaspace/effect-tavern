@@ -48,6 +48,8 @@ const MONO_TECHNICAL_FILES = [
   "packages/client/src/inspector.tsx",
   "packages/client/src/probe-view.tsx",
   "packages/client/src/prompt-tree.tsx",
+  "packages/client/src/provider-modals.tsx",
+  "packages/client/src/provider-parts.tsx",
   "packages/client/src/providers.tsx",
   "packages/client/src/request-view.tsx",
   "packages/client/src/timeline.tsx",
