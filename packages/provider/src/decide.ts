@@ -49,7 +49,6 @@ export type ScoreAnswer = {
   readonly probabilities?: Readonly<Record<string, number>>
   readonly confidence?: number
 }
-export type DecisionAnswer = BooleanAnswer | ChoiceAnswer | ScoreAnswer
 export type AnswerOf<Q extends Question> = Q extends BooleanQuestion
   ? BooleanAnswer
   : Q extends ChoiceQuestion<infer O>

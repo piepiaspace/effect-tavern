@@ -1,13 +1,11 @@
 // A free chat's title, asked of a model once: what it reads (the turns that landed, each side cut short), what it is
-// told, and its answer made a title or refused. No hat, no tools, and no cache written: the call runs outside a
-// session's cadence, so it is a `oneshot` (provider cache.ts). When it is asked and where the title goes is the host's
-// (server library-chats.ts).
+// told, and its answer made a title or refused. No hat, no tools, and no cache written: the work's cadence is
+// `oneshot` (provider cache.ts). When it is asked and where the title goes is the host's (server library-chats.ts).
 import { TITLE_TASK } from "./agents/builtin.ts"
 export { TITLE_TASK }
 import { openHandle, resolveAgents, type PreparedInvocation, type ResolvedAgent } from "./agents/index.ts"
 import { layOut, textMessage } from "./prompt-layout.ts"
-import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
-import { utilityText } from "@effect-tavern/provider/src/utility.ts"
+import { text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect } from "effect"
 import { chatTurnProse, chatTurnWrote, type ChatTurn } from "./chat.ts"
 import { attachmentExcerpt, type PromptInput } from "./prompt-input.ts"
@@ -121,13 +119,18 @@ export const askTitle = (
   turns: readonly ChatTurn[],
   invocation: PreparedInvocation = prepareTitle(resolveAgents({})["builtin:sweep"], model),
 ): Effect.Effect<string | null> =>
-  utilityText(model, titleMessages(turns, invocation), {
-    ...invocation.call,
-    name: "title",
-    effort: invocation.effort,
-  }).pipe(
-    Effect.map((reply) => cleanTitle(reply.text)),
-    Effect.filterOrFail((title) => title !== null),
-    Effect.retry({ times: ATTEMPTS - 1 }),
-    Effect.orElseSucceed(() => null),
-  )
+  invocation
+    .run(
+      text(model, titleMessages(turns, invocation), {
+        ...invocation.call,
+        name: "title",
+        maxRetries: 0,
+        ...(invocation.effort !== undefined && { effort: invocation.effort }),
+      }),
+    )
+    .pipe(
+      Effect.map((reply) => cleanTitle(reply.text)),
+      Effect.filterOrFail((title) => title !== null),
+      Effect.retry({ times: ATTEMPTS - 1 }),
+      Effect.orElseSucceed(() => null),
+    )

@@ -7,6 +7,7 @@
 // What an operation runs against is its context, lent per call by the host: the surface it came through, the incident a
 // conversation is bound to, and narrow ports onto the host's stores. Secrets are not in it at all: no port reads one.
 // Browser-safe: no value import from @effect-tavern/provider.
+import type { Names } from "@effect-tavern/provider/src/names.ts"
 import { Cause, Effect, Schema } from "effect"
 import type { ChatIncidentGrant } from "../chat.ts"
 import type { Card } from "../card.ts"
@@ -107,6 +108,8 @@ export interface OpPorts {
   readonly conversations?: ConversationPort
   /** The player's settings and assets as targets of a write, their receipts and the card drafts (writes.ts). */
   readonly writes?: WritePorts
+  /** The model directory in force: what models.dev claims of a model, for reading only. */
+  readonly modelNames?: () => Names
 }
 
 export type ConversationSearchScopePort =

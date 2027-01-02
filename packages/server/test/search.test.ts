@@ -8,7 +8,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
-import { extractNodeText, SEARCH_LIMIT, searchStories } from "../src/sqlite-search.ts"
+import {
+  extractNodeText,
+  ftsRecallPhrase,
+  ftsRecallQuery,
+  MAX_FTS_PHRASES,
+  SEARCH_LIMIT,
+  searchStories,
+} from "../src/sqlite-search.ts"
 
 interface TestNode {
   id: NodeId
@@ -306,4 +313,21 @@ test("search enforces recency order, result limit, card scoping, and bounded SQL
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("ftsRecallQuery filters ineligible terms, joins phrases with AND, and caps at MAX_FTS_PHRASES", () => {
+  assert.equal(ftsRecallPhrase("ab"), null)
+  assert.equal(ftsRecallPhrase("ab\0cd"), null)
+  assert.equal(ftsRecallPhrase('say "hi"'), '"say ""hi"""')
+
+  assert.equal(ftsRecallQuery([]), null)
+  assert.equal(ftsRecallQuery(["a", "bb", "x\0yz"]), null)
+  assert.equal(ftsRecallQuery(["a", "alpha", "bb", "beta"]), '"alpha" AND "beta"')
+
+  const terms = Array.from({ length: MAX_FTS_PHRASES + 3 }, (_, i) => `term${i}`)
+  const expected = terms
+    .slice(0, MAX_FTS_PHRASES)
+    .map((t) => `"${t}"`)
+    .join(" AND ")
+  assert.equal(ftsRecallQuery(terms), expected)
 })

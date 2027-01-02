@@ -1005,11 +1005,27 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal(probe.url, "http://127.0.0.1:1/v1beta/decisions")
     assert.equal(probe.status, 0) // nothing answered: a finding, not a 400
     assert.equal(probe.ok, false)
+    assert.equal((await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })).status, 400) // disabled provider cannot be activated
+    assert.deepEqual(
+      (await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: true, secret: made.id })).body,
+      {
+        providers: [{ id: "dec-g", ...dec, enabled: true, secret: made.id }],
+        active: null,
+      },
+    )
     assert.deepEqual(
       (await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })).body.active,
       { provider: "dec-g", model: "gemini-decision-1" },
     )
     assert.equal((await call("PUT", "/decision/active", { provider: "dec-g", model: "missing" })).status, 400)
+    // disabling preserves active; clearing with null works even while disabled
+    assert.deepEqual(
+      (await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: false, secret: made.id })).body.active,
+      { provider: "dec-g", model: "gemini-decision-1" },
+    )
+    assert.deepEqual((await call("PUT", "/decision/active", null)).body.active, null)
+    await call("PUT", "/decision/providers/dec-g", { ...dec, enabled: true, secret: made.id })
+    await call("PUT", "/decision/active", { provider: "dec-g", model: "gemini-decision-1" })
     // exact URL skips appending protocol path
     await call("PUT", "/decision/providers/dec-cf", {
       name: "Cloudflare Clef",
@@ -1507,6 +1523,30 @@ test("Path params are decoded once, long IDs work past 100 chars, and sync read 
   assert.equal(failed.status, 500)
   assert.deepEqual(await failed.json(), { code: "internal", message: "" })
   assert.equal(defects.length, 1)
+})
+
+test("the model names a browser is handed leave out what only an agent reads, read or refreshed", async () => {
+  const data = open(":memory:")
+  const one = {
+    name: "One",
+    tool_call: true,
+    structured_output: true,
+    reasoning_options: [{ type: "toggle" }],
+    cost: { input: 1, output: 2 },
+  }
+  const lib = library({ data, fetch: async () => Response.json({ acme: { models: { one } } }) })
+  const wire = handle(lib)
+  try {
+    const handed = { version: "", names: { "acme/one": { name: "One", family: "", tools: true } } }
+    for (const method of ["POST", "GET"]) {
+      const res = await wire(new Request("http://tavern/models/names", { method }))
+      assert.deepEqual(await res.json(), handed, method)
+    }
+    // the catalog's own reader keeps them
+    assert.deepEqual(lib.ports.modelNames?.()["acme/one"]?.cost, { input: 1, output: 2 })
+  } finally {
+    data.close()
+  }
 })
 
 test("POST /storybook/parse returns 400 on bad YAML/schema without reporting defects and accepts bodies past 1 MiB", async () => {

@@ -105,6 +105,37 @@ end;`
 export const SPACE =
   "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)"
 
+/** `json_each` term predicates shared by branch and workspace search queries. */
+export const holdsAll = (field: string, termsParam: string) =>
+  `not exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) = 0)`
+export const holdsAny = (field: string, termsParam: string) =>
+  `exists (select 1 from json_each(${termsParam}) t where instr(lower(${field}), t.value) > 0)`
+
+/** Materialized FTS5 recall CTE scoped to one story/chat branch. */
+export const branchFtsHitsCte = (storyParam: string, ftsParam: string) => `fts_hits as materialized (
+  select nt.node as id
+  from node_fts
+  join node_text nt on nt.id = node_fts.rowid
+  where nt.story = ${storyParam} and node_fts match ${ftsParam}
+)`
+
+/** Shared 40/120-character snippet extraction CTEs and projection reading from `fields`. */
+export const snippetSelectSql = (termsParam: string, columns: string, orderBy: string) => `terms as (
+  select f.*, (
+    select t.value from json_each(${termsParam}) t where instr(lower(f.field), t.value) > 0 order by t.key limit 1
+  ) as term
+  from fields f
+),
+located as (
+  select *, instr(lower(field), term) as at from terms
+)
+select ${columns},
+  (case when at > 41 then '…' else '' end) ||
+  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
+  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
+from located
+order by ${orderBy}`
+
 /** v33 (#348), in the cut's one step after `migrateCausalNodes` (it reads the nodes' new shape): a node's told lines
  *  beside its text, note and prose, `historyOf`'s told lines in SQL (pre narrative, then the facts when the prose is blank, then each
  *  act's narrative, a line each), and the FTS index rebuilt over all four. */
@@ -288,6 +319,8 @@ const SEARCH_SHORT_ALL = [shortSearchSql(false, false), shortSearchSql(false, tr
 const SEARCH_SHORT_CARD = [shortSearchSql(true, false), shortSearchSql(true, true)] as const
 
 const MAX_FTS_CODEPOINTS = 32
+/** Enough phrases to narrow the recall; the exact check reads every term. */
+export const MAX_FTS_PHRASES = 8
 
 /** Trigram FTS5 needs >=3 code points and rejects NUL bytes; cap recall phrase length so long repetitive queries stay fast while `instr` verifies the full needle. */
 export const ftsRecallPhrase = (needle: string): string | null => {
@@ -302,6 +335,12 @@ export const ftsRecallPhrase = (needle: string): string | null => {
   }
   if (count < 3) return null
   return `"${needle.slice(0, end).replaceAll('"', '""')}"`
+}
+
+/** Build an FTS5 recall query from search terms, capped at `MAX_FTS_PHRASES`, or `null` if no term qualifies. */
+export const ftsRecallQuery = (terms: readonly string[]): string | null => {
+  const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
+  return phrases.length ? phrases.join(" AND ") : null
 }
 
 type SearchRow = {

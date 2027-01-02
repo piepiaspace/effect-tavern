@@ -6,7 +6,6 @@ import { bind, type Fetch } from "../src/connection.ts"
 import { compileNativeDecision } from "../src/decide.ts"
 import {
   redactOutboundBody,
-  redactOutboundText,
   redactSecretPatterns,
   replaceKnownSecrets,
   replaceKnownSecretsInJson,
@@ -21,7 +20,7 @@ test("replaces known secrets longest-first and leaves short local placeholder ke
   // Short placeholders (e.g. local Ollama keys "k", "none", "ollama") must not corrupt prose in outbound bodies.
   const prose = "book none ollama local test-key-123456"
   assert.equal(
-    redactOutboundText(prose, ["k", "none", "ollama", "local", "test-key-123456"]),
+    redactOutboundBody(prose, ["k", "none", "ollama", "local", "test-key-123456"]),
     "book none ollama local ****",
   )
 })

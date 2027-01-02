@@ -7,7 +7,8 @@
 // not be what the settings say). No guessing by model name: a combination only some models refuse is left to the
 // upstream's own error. Browser-safe: no ai-sdk here.
 import { Schema } from "effect"
-import type { Effort, Sampling } from "./call.ts"
+import type { Sampling } from "./call.ts"
+import { resolveEffort, type Effort } from "./effort.ts"
 import type { Format } from "./url.ts"
 
 /** The connection as bound (call.ts `Model` is one). */
@@ -111,7 +112,7 @@ export const checkProtocolCompatibility = (
   // @ai-sdk/anthropic drops temperature and top_p from a request with thinking on, and top_p beside a temperature,
   // with a warning nobody reads: the knob never leaves, so the run would not be what the settings say.
   if (model.format === "anthropic") {
-    const effort = call.effort ?? model.effort
+    const effort = resolveEffort(model, call.effort)
     const knobs = (["temperature", "topP"] as const).filter((k) => call.sampling?.[k] !== undefined)
     if (excludesSampling(model.format, effort) && knobs.length)
       add(

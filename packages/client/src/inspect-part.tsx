@@ -3,17 +3,46 @@ import { dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { Segment } from "./controls.tsx"
 import { externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
 import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
-import type { Pill } from "./inspect.ts"
+import { fmt, type Pill } from "./inspect.ts"
+export { fmt }
 import { Marked } from "./request-view.tsx"
 import { packs } from "./library.ts"
 
 export type Glyph = typeof Check
+export type Pane = "pipeline" | "node"
 export const PTEXT = "m-0 text-body leading-prose whitespace-pre-wrap"
 export const FROM = "from shrink-0 inline-flex items-center gap-1 text-ink-3 text-caption font-normal"
+
+/** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has
+ *  any. */
+export const Slot = (p: { mark: string; value?: number }) => (
+  <span class="empty:hidden">
+    <Show when={p.value !== undefined}>
+      <i class="not-italic opacity-70">{p.mark}</i>
+      {fmt(p.value!)}
+    </Show>
+  </span>
+)
+
+export const PaneSwitcher = (props: { value: Pane; onPick: (v: Pane) => void }) => (
+  <span class="panes">
+    <Segment
+      small
+      label={t("common.view")}
+      value={props.value}
+      options={[
+        { value: "pipeline", label: t("inspector.pipeline") },
+        { value: "node", label: t("inspector.detail") },
+      ]}
+      onPick={props.onPick}
+    />
+  </span>
+)
 
 export const Icon = (props: { of: Glyph }) => {
   const Shown = dynamic(() => props.of)

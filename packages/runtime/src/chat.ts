@@ -4,6 +4,7 @@
 // what the conversation's panel edits now; `ChatRunSnapshot` is what one turn actually ran with, so two siblings under
 // one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
 // Browser-safe: the client reads these schemas without the AI SDK.
+import { EffortLevel } from "@effect-tavern/provider/src/effort.ts"
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
 import { attachmentHashes, PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
@@ -20,8 +21,7 @@ export {
 } from "./agent-core/tool-output.ts"
 import { IncidentEvidence } from "./catalog/evidence.ts"
 
-export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
-export type EffortLevel = typeof EffortLevel.Type
+export { EffortLevel }
 
 export const ChatModelPair = Pair
 export type ChatModelPair = Pair
